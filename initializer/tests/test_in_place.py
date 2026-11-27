@@ -80,6 +80,14 @@ def test_repeated_in_place_initialization_is_rejected(make_checkout, capsys):
     assert tree_digest(checkout) == committed
 
 
+def test_initialized_checkout_is_rejected_before_asking_for_a_name(make_checkout, monkeypatch, capsys):
+    checkout = make_checkout(APP_ORIGINS["https"])
+    assert main(ARGS, root=checkout) == 0
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert main([], root=checkout) == 1
+    assert "already initialized" in capsys.readouterr().err
+
+
 def test_in_place_keeps_ignored_files(make_checkout):
     checkout = make_checkout(APP_ORIGINS["https"])
     cache = checkout / "initializer/__pycache__/init_project.pyc"
@@ -129,3 +137,40 @@ def test_failed_rollback_prints_recovery_commands(make_checkout, fail_write, mon
     assert main(ARGS, root=checkout) == 1
     err = capsys.readouterr().err
     assert "git restore --source=HEAD --staged --worktree -- ." in err and "git clean -fd" in err
+    assert "restore failed" in err.partition("Restore the checkout with:")[0]
+
+
+def test_tracked_symlink_at_application_path_is_replaced_not_followed(make_checkout, tmp_path):
+    checkout = make_checkout(APP_ORIGINS["https"])
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"precious\n")
+    (checkout / "README.md").unlink()
+    (checkout / "README.md").symlink_to(outside)
+    git(checkout, "commit", "-qam", "chore: link the README outside the checkout")
+    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
+    assert main(ARGS, root=checkout) == 0
+    assert outside.read_bytes() == b"precious\n"
+    assert file_map(checkout) == expected
+
+
+def test_ignored_symlinked_ancestor_is_rejected(make_checkout, tmp_path, capsys):
+    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (checkout / ".git/info/exclude").write_text(".github\n")
+    (checkout / ".github").symlink_to(scratch)
+    before = tree_digest(checkout)
+    assert main(ARGS, root=checkout) == 1
+    assert ".github/workflows/pj06-fixture.yml" in capsys.readouterr().err
+    assert tree_digest(checkout) == before
+    assert not any(scratch.iterdir())
+
+
+def test_rollback_removes_new_files_that_excludes_match(make_checkout, fail_write):
+    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
+    first = next(iter(render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))))  # fail_write lets only this write through
+    (checkout / ".git/info/exclude").write_text(f"/{first}\n")
+    before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
+    fail_write(OSError("disk full"))
+    assert main(ARGS, root=checkout) == 1
+    assert_restored(checkout, before, stage)

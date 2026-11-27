@@ -207,24 +207,27 @@ def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
     """Replace the tracked template checkout with files; on any failure restore it from HEAD."""
     tracked = set(git(root, "ls-files", "-z").split("\0")) - {""}
     for relative in files:
+        if link := next((parent for parent in reversed((root / relative).parents) if root in parent.parents and parent.is_symlink()), None):
+            raise InitError(f"{relative}: {link.relative_to(root)} on this path is a symbolic link, and init does not write through links. Remove the symlink or replace it with a directory, then run init again.")
         if relative not in tracked and os.path.lexists(root / relative):
             raise InitError(f"{relative}: an untracked or ignored local file is where the application needs this file. Move or delete it, then run init again.")
     try:
-        removed = sorted(tracked - files.keys())
-        for relative in removed:
+        for relative in tracked:  # rendered paths too, so no write follows a tracked symlink
             (root / relative).unlink()
         for relative, (data, mode) in files.items():
             write_file(root / relative, data, mode)
-        parents = {parent for relative in removed for parent in (root / relative).parents if parent != root and root in parent.parents}
+        parents = {parent for relative in tracked - files.keys() for parent in (root / relative).parents if parent != root and root in parent.parents}
         for parent in sorted(parents, key=lambda p: len(p.parts), reverse=True):
             if parent.is_dir() and not any(parent.iterdir()):
                 parent.rmdir()
     except BaseException:
         try:
+            for relative in files.keys() - tracked:  # validation found nothing here, and git clean -fd keeps files the user's excludes match
+                (root / relative).unlink(missing_ok=True)
             for command in ROLLBACK_COMMANDS:
                 git(root, *command)
-        except BaseException:  # a second Ctrl-C must not hide the recovery commands
-            print("Restore the checkout with:", *(f"git {' '.join(command)}" for command in ROLLBACK_COMMANDS), sep="\n", file=sys.stderr)
+        except BaseException as error:  # a second Ctrl-C must not hide the recovery commands
+            print(f"The rollback failed: {str(error) or type(error).__name__}", "Restore the checkout with:", *(f"git {' '.join(command)}" for command in ROLLBACK_COMMANDS), sep="\n", file=sys.stderr)
         else:
             print("The write failed; the checkout was restored to HEAD.", file=sys.stderr)
         raise
@@ -241,8 +244,8 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
         for flag, given, actual in (("--owner", args.owner, owner), ("--repo", args.repo, repo)):
             if given is not None and given.lower() != actual:
                 raise InitError(f"{flag}: {given!r} differs from origin's {actual!r}, and an in-place initialization takes it from origin. Drop {flag}, or change origin with `git remote set-url origin <url>`.")
-        ids = derive(ask(args.name, "name"), owner, repo)
         check_in_place(root)
+        ids = derive(ask(args.name, "name"), owner, repo)
         write_in_place(root, render(root, ids))
         print(f"Initialized {root} in place as {ids.image}.\nNext: review the changes with `git status`, then commit them.")
         return
