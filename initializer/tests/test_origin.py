@@ -1,0 +1,53 @@
+import pytest
+
+import init_project
+from init_project import InitError, parse_origin, redact, ssh_hostname
+
+TEMPLATE = ("trackness", "spa-react-python")
+APP = ("example-owner", "example.app_name")
+
+
+@pytest.fixture
+def aliases(monkeypatch):
+    # the ssh -G resolver is substituted (design §7); gh-work stands for a ~/.ssh/config alias of github.com
+    monkeypatch.setattr(init_project, "ssh_hostname", lambda host: {"gh-work": "github.com"}.get(host, host.lower()))
+
+
+@pytest.mark.parametrize(("url", "identity"), [
+    ("https://github.com/trackness/spa-react-python.git", TEMPLATE),
+    ("https://github.com/Trackness/SPA-React-Python/", TEMPLATE),
+    ("https://github.com/trackness/spa-react-python", TEMPLATE),
+    ("git@github.com:trackness/spa-react-python.git", TEMPLATE),
+    ("ssh://git@github.com/trackness/spa-react-python.git", TEMPLATE),
+    ("github.com:Example-Owner/Example.App_Name", APP),
+    ("git@ssh.github.com:Example-Owner/Example.App_Name.git", APP),
+    ("ssh://git@ssh.github.com:443/Example-Owner/Example.App_Name.git", APP),
+    ("git@gh-work:Example-Owner/Example.App_Name.git", APP),
+    ("ssh://git@gh-work/Example-Owner/Example.App_Name.git", APP),
+])
+def test_parse_origin_accepts_github_forms(aliases, url, identity):
+    assert parse_origin(url) == identity
+
+
+@pytest.mark.parametrize("url", [
+    "", "not a url", "/srv/git/r.git", "file:///srv/git/r.git",
+    "https://gitlab.com/o/r.git", "git@gitlab.com:o/r.git", "ssh://git@gitlab.com/o/r.git",
+    "https://github.com/onlyowner", "https://github.com/o/r/extra", "https://user@github.com/o/r.git",
+    "git@-oProxyCommand=x:o/r.git",
+])
+def test_parse_origin_rejects_with_accepted_forms(aliases, url):
+    with pytest.raises(InitError) as error:
+        parse_origin(url)
+    assert redact(url) in str(error.value)
+    assert "https://github.com/<owner>/<repo>" in str(error.value)
+
+
+def test_errors_never_echo_credentials(aliases):
+    with pytest.raises(InitError) as error:
+        parse_origin("https://x-access-token:ghs_secret@gitlab.com/o/r.git")
+    assert "ghs_secret" not in str(error.value)
+    assert "https://***@gitlab.com/o/r.git" in str(error.value)
+
+
+def test_ssh_hostname_reads_the_resolved_configuration():
+    assert ssh_hostname("Spa-Initializer-Probe.INVALID") == "spa-initializer-probe.invalid"

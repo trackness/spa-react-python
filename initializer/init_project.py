@@ -1,6 +1,7 @@
 """Turn template/ into a new React + FastAPI application (standard library only)."""
 
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 
@@ -15,6 +16,10 @@ SEGMENT = r"[A-Za-z0-9._-]+"
 OCI_COMPONENT = r"[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*"
 SLUG = r"[a-z0-9]+(-[a-z0-9]+)*"
 MAX_LENGTH = 64
+
+# The canonical template identity; mode selection never reads the directory name or the current remote.
+TEMPLATE_IDENTITY = ("trackness", "spa-react-python")
+GITHUB_SSH_HOSTS = frozenset({"github.com", "ssh.github.com"})
 
 
 class InitError(Exception):
@@ -55,6 +60,50 @@ def derive(name: str, owner: str, repo: str) -> Identifiers:
         raise InitError(f"--repo: {repo!r} gives the slug {slug!r}, which must be at most {MAX_LENGTH} characters of lowercase letters and digits joined by single '-'. Choose a repository name that derives a valid slug.")
     _reject_sentinel("--repo", slug, found=repo)
     return Identifiers(name, slug, f"ghcr.io/{owner.lower()}/{repo.lower()}")
+
+
+def redact(url: str) -> str:
+    return re.sub(r"(?<=://)[^@/]*@", "***@", url)
+
+
+def ssh_hostname(host: str) -> str:
+    """The hostname `ssh -G` resolves for host, so ~/.ssh/config aliases of GitHub are recognised."""
+    try:
+        result = subprocess.run(["ssh", "-G", host], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return host.lower()
+    for line in result.stdout.splitlines():
+        if line.startswith("hostname "):
+            return line.removeprefix("hostname ").strip().lower()
+    return host.lower()
+
+
+def _origin_error(url: str) -> InitError:
+    return InitError(
+        f"origin: cannot determine a GitHub owner and repository from {redact(url)!r}. "
+        "Set origin to one of https://github.com/<owner>/<repo>, git@github.com:<owner>/<repo> "
+        "or ssh://git@github.com/<owner>/<repo> (a ~/.ssh/config alias of github.com also works), "
+        "for example with `git remote set-url origin <url>`."
+    )
+
+
+def parse_origin(url: str) -> tuple[str, str]:
+    """Return the lowercased (owner, repo) of a GitHub origin URL."""
+    ssh_user = r"(?:[^@/:]+@)?"
+    host = r"([A-Za-z0-9][A-Za-z0-9._-]*)"
+    path = rf"({SEGMENT})/({SEGMENT})/?"
+    if match := re.fullmatch(rf"https://github\.com/{path}", url):
+        owner, repo = match.groups()
+    elif match := re.fullmatch(rf"ssh://{ssh_user}{host}(?::\d+)?/{path}", url) or re.fullmatch(rf"{ssh_user}{host}:{path}", url):
+        ssh_host, owner, repo = match.groups()
+        if ssh_host.lower() not in GITHUB_SSH_HOSTS and ssh_hostname(ssh_host) not in GITHUB_SSH_HOSTS:
+            raise _origin_error(url)
+    else:
+        raise _origin_error(url)
+    repo = repo.removesuffix(".git")
+    if not repo:
+        raise _origin_error(url)
+    return owner.lower(), repo.lower()
 
 
 def ask(value: str | None, flag: str) -> str:
