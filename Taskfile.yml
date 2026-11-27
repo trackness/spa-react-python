@@ -12,3 +12,9 @@ tasks:
     dir: initializer
     cmds:
       - uv run pytest -m "not verify"
+
+  verify:
+    desc: Initialize an application in a temporary directory and run its own setup and check tasks
+    dir: initializer
+    cmds:
+      - uv run pytest -m verify -s
