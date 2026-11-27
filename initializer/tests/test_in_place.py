@@ -1,0 +1,131 @@
+import io
+import sys
+
+import pytest
+
+import init_project
+from init_project import SENTINEL_TEXT, InitError, derive, git, main, render
+from support import (APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, PJ06_FILES,
+                     TEMPLATE_ORIGINS, file_map, tree_digest)
+
+ARGS = ["--name", EXAMPLE_NAME]
+
+
+def test_in_place_initializes_without_changing_git(make_checkout):
+    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)  # named spa-react-python: the name is not the identity
+    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
+    git_before = tree_digest(checkout / ".git")
+    assert main(ARGS, root=checkout) == 0
+    assert tree_digest(checkout / ".git") == git_before
+    assert file_map(checkout) == expected
+    assert not (checkout / "template").exists() and not (checkout / "initializer").exists()
+    assert git(checkout, "rev-list", "--count", "HEAD").strip() == "1"
+    assert git(checkout, "status", "--porcelain") != ""
+
+
+@pytest.mark.parametrize("form", ["https", "scp", "ssh"])
+def test_both_paths_write_identical_application_files(make_checkout, form):
+    template = make_checkout(TEMPLATE_ORIGINS[form], dirname="template-clone", extra=PJ06_FILES)
+    application = make_checkout(APP_ORIGINS[form], extra=PJ06_FILES)
+    assert main([*ARGS, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_REPO], root=template) == 0
+    assert main(ARGS, root=application) == 0
+    adjacent = file_map(template.parent / EXAMPLE_SLUG)
+    assert adjacent == file_map(application)
+    assert {"AGENTS.md", "Taskfile.yml", ".github/workflows/pj06-fixture.yml"} <= adjacent.keys()
+    assert not any(p.startswith(("template/", "initializer/", "docs/")) or p.endswith(".tmpl") or p == "LICENSE" for p in adjacent)
+    assert not any(SENTINEL_TEXT.search(data) for data, _ in adjacent.values())
+
+
+def modify_tracked(c): (c / "Taskfile.yml").write_text("edited\n")
+def add_untracked(c): (c / "notes.txt").write_text("draft\n")
+def hide_untracked(c): git(c, "config", "status.showUntrackedFiles", "no"); add_untracked(c)
+def ignored_at_application_path(c):
+    (c / ".git/info/exclude").write_text("THIRD-PARTY-NOTICES\n")
+    (c / "THIRD-PARTY-NOTICES").write_text("local\n")
+
+
+@pytest.mark.parametrize(("setup", "args", "message"), [
+    (modify_tracked, ARGS, "Taskfile.yml"),
+    (add_untracked, ARGS, "notes.txt"),
+    (hide_untracked, ARGS, "notes.txt"),
+    (ignored_at_application_path, ARGS, "THIRD-PARTY-NOTICES"),
+    (None, [*ARGS, "--owner", "someone-else"], "--owner"),
+    (None, [*ARGS, "--repo", "other-repo"], "--repo"),
+    (None, ["--name", "a<b"], "--name"),
+    (None, [], "--name"),
+], ids=["modified-tracked", "untracked", "untracked-hidden-by-config", "ignored-at-application-path",
+        "owner-differs", "repo-differs", "invalid-name", "missing-name"])
+def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, setup, args, message):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    checkout = make_checkout(APP_ORIGINS["https"])
+    if setup:
+        setup(checkout)
+    before = tree_digest(checkout)
+    assert main(args, root=checkout) == 1
+    assert message in capsys.readouterr().err
+    assert tree_digest(checkout) == before
+
+
+def test_repeated_in_place_initialization_is_rejected(make_checkout, capsys):
+    checkout = make_checkout(APP_ORIGINS["https"])
+    assert main(ARGS, root=checkout) == 0
+    dirty = tree_digest(checkout)
+    assert main(ARGS, root=checkout) == 1
+    assert tree_digest(checkout) == dirty
+    git(checkout, "add", "-A")
+    git(checkout, "commit", "-m", "feat: initialize application")
+    committed = tree_digest(checkout)
+    assert main(ARGS, root=checkout) == 1
+    assert "already initialized" in capsys.readouterr().err
+    assert tree_digest(checkout) == committed
+
+
+def test_in_place_keeps_ignored_files(make_checkout):
+    checkout = make_checkout(APP_ORIGINS["https"])
+    cache = checkout / "initializer/__pycache__/init_project.pyc"
+    cache.parent.mkdir()
+    cache.write_bytes(b"cached")
+    assert main(ARGS, root=checkout) == 0
+    assert cache.read_bytes() == b"cached"
+
+
+def assert_restored(checkout, before, stage):
+    after = tree_digest(checkout)
+    # git restore refreshes the index's stat cache (E1-14); its entries are compared through ls-files --stage
+    assert {k: v for k, v in after.items() if k != ".git/index"} == {k: v for k, v in before.items() if k != ".git/index"}
+    assert git(checkout, "ls-files", "--stage") == stage
+    assert git(checkout, "status", "--porcelain") == ""
+
+
+def test_in_place_write_error_rolls_back(make_checkout, fail_write, capsys):
+    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
+    before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
+    fail_write(OSError("disk full"))
+    assert main(ARGS, root=checkout) == 1
+    assert "disk full" in capsys.readouterr().err
+    assert_restored(checkout, before, stage)
+
+
+def test_in_place_interrupt_rolls_back(make_checkout, fail_write):
+    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
+    before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
+    fail_write(KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        main(ARGS, root=checkout)
+    assert_restored(checkout, before, stage)
+
+
+def test_failed_rollback_prints_recovery_commands(make_checkout, fail_write, monkeypatch, capsys):
+    checkout = make_checkout(APP_ORIGINS["https"])
+    fail_write(OSError("disk full"))
+    real_git = init_project.git
+
+    def git_failing_restore(cwd, *args):
+        if args[:1] == ("restore",):
+            raise InitError("restore failed")
+        return real_git(cwd, *args)
+
+    monkeypatch.setattr(init_project, "git", git_failing_restore)
+    assert main(ARGS, root=checkout) == 1
+    err = capsys.readouterr().err
+    assert "git restore --source=HEAD --staged --worktree -- ." in err and "git clean -fd" in err

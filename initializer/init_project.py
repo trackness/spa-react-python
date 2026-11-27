@@ -192,6 +192,44 @@ def write_adjacent(dest: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
         raise
 
 
+ROLLBACK_COMMANDS = (("restore", "--source=HEAD", "--staged", "--worktree", "--", "."), ("clean", "-fd"))
+
+
+def check_in_place(root: Path) -> None:
+    if not (root / "template").is_dir():
+        raise InitError(f"{root}: has no template/ directory, so it is already initialized. Run init in a fresh checkout of the template.")
+    dirty = git(root, "status", "--porcelain", "--untracked-files=normal").rstrip("\n")
+    if dirty:
+        raise InitError(f"{root}: the working tree is not clean:\n{dirty}\nCommit, stash or remove these changes, then run init again.")
+
+
+def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
+    """Replace the tracked template checkout with files; on any failure restore it from HEAD."""
+    tracked = set(git(root, "ls-files", "-z").split("\0")) - {""}
+    for relative in files:
+        if relative not in tracked and os.path.lexists(root / relative):
+            raise InitError(f"{relative}: an untracked or ignored local file is where the application needs this file. Move or delete it, then run init again.")
+    try:
+        removed = sorted(tracked - files.keys())
+        for relative in removed:
+            (root / relative).unlink()
+        for relative, (data, mode) in files.items():
+            write_file(root / relative, data, mode)
+        parents = {parent for relative in removed for parent in (root / relative).parents if parent != root and root in parent.parents}
+        for parent in sorted(parents, key=lambda p: len(p.parts), reverse=True):
+            if parent.is_dir() and not any(parent.iterdir()):
+                parent.rmdir()
+    except BaseException:
+        try:
+            for command in ROLLBACK_COMMANDS:
+                git(root, *command)
+        except BaseException:  # a second Ctrl-C must not hide the recovery commands
+            print("Restore the checkout with:", *(f"git {' '.join(command)}" for command in ROLLBACK_COMMANDS), sep="\n", file=sys.stderr)
+        else:
+            print("The write failed; the checkout was restored to HEAD.", file=sys.stderr)
+        raise
+
+
 def _run(argv: Sequence[str] | None, root: Path) -> None:
     parser = argparse.ArgumentParser(prog="task init --", description="Create an application from template/.")
     parser.add_argument("--name", help="application name")
@@ -200,7 +238,14 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
     args = parser.parse_args(argv)
     owner, repo = parse_origin(read_origin(root))
     if (owner, repo) != TEMPLATE_IDENTITY:
-        raise InitError(f"origin: {owner}/{repo} is not the template, so this would initialize the checkout in place, which is not available yet. Run init in a fresh checkout of {'/'.join(TEMPLATE_IDENTITY)}.")
+        for flag, given, actual in (("--owner", args.owner, owner), ("--repo", args.repo, repo)):
+            if given is not None and given.lower() != actual:
+                raise InitError(f"{flag}: {given!r} differs from origin's {actual!r}, and an in-place initialization takes it from origin. Drop {flag}, or change origin with `git remote set-url origin <url>`.")
+        ids = derive(ask(args.name, "name"), owner, repo)
+        check_in_place(root)
+        write_in_place(root, render(root, ids))
+        print(f"Initialized {root} in place as {ids.image}.\nNext: review the changes with `git status`, then commit them.")
+        return
     ids = derive(ask(args.name, "name"), ask(args.owner, "owner"), ask(args.repo, "repo"))
     dest = root.parent / ids.slug
     if os.path.lexists(dest):
