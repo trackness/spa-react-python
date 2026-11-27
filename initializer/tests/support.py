@@ -38,7 +38,7 @@ def copy_checkout(dest: Path, origin: str, extra: Mapping[str, tuple[bytes, int]
     """Copy the checkout under test (cached plus untracked, minus ignored) into dest as a fresh git repository."""
     for relative in filter(None, git(REPO_ROOT, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")):
         source = REPO_ROOT / relative
-        if source.exists() or source.is_symlink():
+        if source.is_symlink() or source.is_file():
             (dest / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, dest / relative, follow_symlinks=False)
     for relative, (data, mode) in (extra or {}).items():
