@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 IMAGE_SENTINEL = "ghcr.io/spa-template-owner/spa-template-app"
 NAME_SENTINEL = "SPA Template App"
@@ -104,6 +105,45 @@ def parse_origin(url: str) -> tuple[str, str]:
     if not repo:
         raise _origin_error(url)
     return owner.lower(), repo.lower()
+
+
+def git(cwd: Path, *args: str) -> str:
+    """Run git in cwd and return stdout; --no-optional-locks keeps read-only calls from rewriting the index."""
+    command = ["git", "--no-optional-locks", *args]
+    result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise InitError(f"`{' '.join(command)}` failed in {cwd}: {result.stderr.strip()}. Fix the cause git reports and run the command again.")
+    return result.stdout
+
+
+def file_mode(st_mode: int) -> int:
+    """The one mode rule for application files: executable if any execute bit is set."""
+    return 0o755 if st_mode & 0o111 else 0o644
+
+
+def render(root: Path, ids: Identifiers) -> dict[str, tuple[bytes, int]]:
+    """Map each application-relative POSIX path to its substituted bytes and mode, from root's template/ working tree."""
+    listed = dict.fromkeys(git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "template/").split("\0"))
+    files: dict[str, tuple[bytes, int]] = {}
+    for source in listed:
+        if not source or not (root / source).is_file():
+            continue
+        target = source.removeprefix("template/")
+        if target == "AGENTS.md.tmpl":
+            target = "AGENTS.md"
+        if target in files:
+            raise InitError(f"{target}: two files under template/ map to this output path. Remove one of them.")
+        data = (root / source).read_bytes()
+        try:
+            data = data.decode().replace(IMAGE_SENTINEL, ids.image).replace(NAME_SENTINEL, ids.name).replace(SLUG_SENTINEL, ids.slug).encode()
+        except UnicodeDecodeError:
+            pass
+        if SENTINEL_TEXT.search(data):
+            raise InitError(f"{target}: still contains 'spa-template' or 'SPA Template' after substitution. Write the identity only as the three sentinels in template/ files.")
+        files[target] = (data, file_mode((root / source).stat().st_mode))
+    if "AGENTS.md" not in files:
+        raise InitError(f"{root}: template/AGENTS.md.tmpl is missing, so this checkout is already initialized or has no template/ sources. Run init in a fresh checkout of the template.")
+    return files
 
 
 def ask(value: str | None, flag: str) -> str:

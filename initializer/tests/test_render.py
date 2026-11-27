@@ -1,0 +1,53 @@
+import pytest
+
+from init_project import InitError, derive, render
+from support import EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, REPO_ROOT, TEMPLATE_ORIGIN
+
+IDS = derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO)
+
+
+def test_render_reroots_template_and_renames_agents(make_checkout):
+    files = render(make_checkout(TEMPLATE_ORIGIN), IDS)
+    assert {"README.md", "AGENTS.md", "Taskfile.yml", "THIRD-PARTY-NOTICES", ".gitignore"} <= files.keys()
+    assert not any(p.startswith(("template/", "initializer/", "docs/")) or p.endswith(".tmpl") for p in files)
+    assert files["README.md"][0].startswith("# Example Café App\n".encode())
+
+
+def test_render_substitutes_image_before_name_and_slug(make_checkout):
+    files = render(make_checkout(TEMPLATE_ORIGIN, extra=PJ06_FILES), IDS)
+    expected = "name: Example Café App\nenv:\n  IMAGE: ghcr.io/example-owner/example.app_name\n  SLUG: example-app-name\n"
+    assert files[".github/workflows/pj06-fixture.yml"] == (expected.encode(), 0o644)
+
+
+def test_render_copies_binary_bytes_and_keeps_executable_bit(make_checkout):
+    files = render(make_checkout(TEMPLATE_ORIGIN, extra=PJ06_FILES), IDS)
+    assert files["assets/logo.bin"] == PJ06_FILES["template/assets/logo.bin"]
+    assert files["scripts/hello.sh"] == (b"#!/bin/sh\necho example-app-name\n", 0o755)
+
+
+def test_render_reads_the_working_tree(make_checkout):
+    checkout = make_checkout(TEMPLATE_ORIGIN, extra=PJ06_FILES)
+    (checkout / "template/untracked.txt").write_text("SPA Template App\n", encoding="utf-8")
+    (checkout / "template/__pycache__").mkdir()
+    (checkout / "template/__pycache__/x.pyc").write_bytes(b"\0")
+    (checkout / "template/assets/logo.bin").unlink()
+    files = render(checkout, IDS)
+    assert files["untracked.txt"] == ("Example Café App\n".encode(), 0o644)
+    assert "__pycache__/x.pyc" not in files and "assets/logo.bin" not in files
+
+
+@pytest.mark.parametrize(("path", "content", "message"), [
+    ("template/stray.txt", b"spa template app\n", "stray.txt"),
+    ("template/AGENTS.md", b"duplicate\n", "AGENTS.md"),
+], ids=["sentinel-survives", "two-sources-one-path"])
+def test_render_rejects(make_checkout, path, content, message):
+    with pytest.raises(InitError, match=message):
+        render(make_checkout(TEMPLATE_ORIGIN, extra={path: (content, 0o644)}), IDS)
+
+
+def test_notices_carry_the_template_licence(make_checkout):
+    files = render(make_checkout(TEMPLATE_ORIGIN), IDS)
+    notices = files["THIRD-PARTY-NOTICES"][0].decode()
+    assert "https://github.com/trackness/spa-react-python" in notices.split("\n\n", 1)[0]
+    assert (REPO_ROOT / "LICENSE").read_text(encoding="utf-8") in notices
+    assert "LICENSE" not in files
