@@ -1,0 +1,8 @@
+version: '3'
+
+tasks:
+  test:
+    desc: Run the initializer behaviour tests
+    dir: initializer
+    cmds:
+      - uv run pytest -m "not verify"
