@@ -28,9 +28,10 @@ class Identifiers:
     image: str
 
 
-def _reject_sentinel(flag: str, value: str) -> None:
+def _reject_sentinel(flag: str, value: str, found: str | None = None) -> None:
     if SENTINEL_TEXT.search(value.encode()):
-        raise InitError(f"{flag}: {value!r} contains 'spa-template' or 'SPA Template', which the template reserves for its own identity. Choose a different value.")
+        shown = repr(value) if found is None else f"{found!r} (derived slug {value!r})"
+        raise InitError(f"{flag}: {shown} contains 'spa-template' or 'SPA Template', which the template reserves for its own identity. Choose a different value.")
 
 
 def _check_name(name: str) -> None:
@@ -52,6 +53,7 @@ def derive(name: str, owner: str, repo: str) -> Identifiers:
     slug = repo.lower().replace(".", "-").replace("_", "-")
     if len(slug) > MAX_LENGTH or not re.fullmatch(SLUG, slug):
         raise InitError(f"--repo: {repo!r} gives the slug {slug!r}, which must be at most {MAX_LENGTH} characters of lowercase letters and digits joined by single '-'. Choose a repository name that derives a valid slug.")
+    _reject_sentinel("--repo", slug, found=repo)
     return Identifiers(name, slug, f"ghcr.io/{owner.lower()}/{repo.lower()}")
 
 
