@@ -55,6 +55,15 @@ def test_repeated_adjacent_initialization_is_rejected(make_checkout):
     assert tree_digest(checkout.parent) == before
 
 
+def test_clone_named_like_the_slug_is_never_offered_for_removal(make_checkout, capsys):
+    checkout = make_checkout(TEMPLATE_ORIGIN, dirname=EXAMPLE_SLUG)
+    before = tree_digest(checkout.parent)
+    assert main(ARGS, root=checkout) == 1
+    err = capsys.readouterr().err
+    assert EXAMPLE_SLUG in err and "Remove" not in err
+    assert tree_digest(checkout.parent) == before
+
+
 def test_adjacent_write_error_removes_destination(make_checkout, fail_write, capsys):
     checkout = make_checkout(TEMPLATE_ORIGIN)
     before = tree_digest(checkout.parent)

@@ -80,6 +80,15 @@ def test_repeated_in_place_initialization_is_rejected(make_checkout, capsys):
     assert tree_digest(checkout) == committed
 
 
+def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkout, capsys):
+    checkout = make_checkout("https://github.com/Example-Owner/my__app.git")
+    before = tree_digest(checkout)
+    assert main(ARGS, root=checkout) == 1
+    err = capsys.readouterr().err
+    assert "origin" in err and "git remote set-url" in err and "--repo" not in err
+    assert tree_digest(checkout) == before
+
+
 def test_initialized_checkout_is_rejected_before_asking_for_a_name(make_checkout, monkeypatch, capsys):
     checkout = make_checkout(APP_ORIGINS["https"])
     assert main(ARGS, root=checkout) == 0
@@ -138,6 +147,7 @@ def test_failed_rollback_prints_recovery_commands(make_checkout, fail_write, mon
     err = capsys.readouterr().err
     assert "git restore --source=HEAD --staged --worktree -- ." in err and "git clean -fd" in err
     assert "restore failed" in err.partition("Restore the checkout with:")[0]
+    assert "disk full" in err
 
 
 def test_tracked_symlink_at_application_path_is_replaced_not_followed(make_checkout, tmp_path):

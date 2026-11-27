@@ -49,5 +49,15 @@ def test_errors_never_echo_credentials(aliases):
     assert "https://***@gitlab.com/o/r.git" in str(error.value)
 
 
+def test_option_like_host_never_reaches_the_resolver(monkeypatch):
+    monkeypatch.setattr(init_project, "ssh_hostname", lambda host: pytest.fail(f"resolver called with {host!r}"))
+    with pytest.raises(InitError):
+        parse_origin("git@-oProxyCommand=x:o/r.git")
+
+
+def test_redact_masks_through_the_last_at_before_the_path():
+    assert redact("https://u:p@ss@h/x") == "https://***@h/x"
+
+
 def test_ssh_hostname_reads_the_resolved_configuration():
     assert ssh_hostname("Spa-Initializer-Probe.INVALID") == "spa-initializer-probe.invalid"

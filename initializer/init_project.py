@@ -46,7 +46,7 @@ def _reject_sentinel(flag: str, value: str, found: str | None = None) -> None:
 
 def _check_name(name: str) -> None:
     if len(name) > MAX_LENGTH or name.endswith(" ") or not re.fullmatch(r"\w[\w .-]*", name):
-        raise InitError(f"--name: {name!r} must be 1-{MAX_LENGTH} characters: letters, digits, spaces, '.', '_' or '-', starting with a letter or digit and not ending with a space. Pass a name that follows this rule.")
+        raise InitError(f"--name: {name!r} must be 1-{MAX_LENGTH} characters: letters, digits, spaces, '.', '_' or '-', starting with a letter, digit or underscore and not ending with a space. Pass a name that follows this rule.")
     _reject_sentinel("--name", name)
 
 
@@ -68,7 +68,7 @@ def derive(name: str, owner: str, repo: str) -> Identifiers:
 
 
 def redact(url: str) -> str:
-    return re.sub(r"(?<=://)[^@/]*@", "***@", url)
+    return re.sub(r"(?<=://)[^/]*@", "***@", url)
 
 
 def ssh_hostname(host: str) -> str:
@@ -135,6 +135,8 @@ def render(root: Path, ids: Identifiers) -> dict[str, tuple[bytes, int]]:
         target = source.removeprefix("template/")
         if target == "AGENTS.md.tmpl":
             target = "AGENTS.md"
+        if SENTINEL_TEXT.search(target.encode()):
+            raise InitError(f"{target}: this output path contains 'spa-template' or 'SPA Template'. Rename the file or directory under template/ so its path does not.")
         if target in files:
             raise InitError(f"{target}: two files under template/ map to this output path. Remove one of them.")
         data = (root / source).read_bytes()
@@ -245,12 +247,22 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
             if given is not None and given.lower() != actual:
                 raise InitError(f"{flag}: {given!r} differs from origin's {actual!r}, and an in-place initialization takes it from origin. Drop {flag}, or change origin with `git remote set-url origin <url>`.")
         check_in_place(root)
+        try:
+            derive("App", owner, repo)  # a valid stand-in name, so a failure here is origin's owner or repo
+        except InitError as error:
+            raise InitError(
+                f"origin: the GitHub repository {owner}/{repo} does not give a valid application identity (the rules are under Identifiers in README.md), "
+                "and an in-place initialization takes its owner and name from origin. "
+                "Rename the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
+            ) from error
         ids = derive(ask(args.name, "name"), owner, repo)
         write_in_place(root, render(root, ids))
         print(f"Initialized {root} in place as {ids.image}.\nNext: review the changes with `git status`, then commit them.")
         return
     ids = derive(ask(args.name, "name"), ask(args.owner, "owner"), ask(args.repo, "repo"))
     dest = root.parent / ids.slug
+    if dest.exists() and dest.samefile(root):  # samefile, not ==: on a case-insensitive filesystem My-App is my-app
+        raise InitError(f"{root}: this template clone's own directory is named after the application's slug {ids.slug!r}, so the application cannot be created next to it. Clone the template into a directory with another name, or choose a different --repo.")
     if os.path.lexists(dest):
         raise InitError(f"{dest}: already exists. Remove it or choose a different --repo.")
     write_adjacent(dest, render(root, ids))
