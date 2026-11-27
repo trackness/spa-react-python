@@ -46,6 +46,8 @@ def copy_checkout(dest: Path, origin: str, extra: Mapping[str, tuple[bytes, int]
         if source.is_symlink() or source.is_file():
             (dest / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, dest / relative, follow_symlinks=False)
+            if not source.is_symlink():  # a clone made under umask 002 holds 0664 files that git restore would not reproduce
+                (dest / relative).chmod(file_mode(source.stat().st_mode))
     for relative, (data, mode) in (extra or {}).items():
         (dest / relative).parent.mkdir(parents=True, exist_ok=True)
         (dest / relative).write_bytes(data)

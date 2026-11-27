@@ -1,4 +1,5 @@
 import itertools
+import os
 import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -11,13 +12,18 @@ from support import TEMPLATE_ORIGIN, VERIFY_NAME, VERIFY_OWNER, VERIFY_REPO, VER
 
 @pytest.fixture(autouse=True)
 def isolated_git(monkeypatch, tmp_path_factory):
-    """Keep a developer's git config, hooks, signing and aliases out of every result."""
+    """Keep a developer's git environment, config, hooks, signing, aliases and umask out of every result."""
+    # a git hook exports GIT_DIR and GIT_INDEX_FILE, which would aim every test's git at the developer's repository
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
     config = tmp_path_factory.mktemp("gitconfig") / "config"
-    config.write_bytes(b"")
+    # git still reads ~/.config/git/ignore and attributes under GIT_CONFIG_GLOBAL unless these are set
+    config.write_text(f"[core]\n\texcludesFile = {os.devnull}\n\tattributesFile = {os.devnull}\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
-    monkeypatch.delenv("GIT_CONFIG_PARAMETERS", raising=False)
+    previous = os.umask(0o022)  # under umask 002 git restore writes 0664 and 0775, which no copied checkout holds
+    yield
+    os.umask(previous)
 
 
 @pytest.fixture
