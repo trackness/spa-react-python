@@ -1,8 +1,12 @@
 """Turn template/ into a new React + FastAPI application (standard library only)."""
 
+import argparse
+import os
 import re
+import shutil
 import subprocess
 import sys
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -155,3 +159,64 @@ def ask(value: str | None, flag: str) -> str:
         except EOFError:
             pass
     raise InitError(f"--{flag}: no value given and no terminal to ask on. Pass --{flag} <value>.")
+
+
+def read_origin(root: Path) -> str:
+    try:
+        return git(root, "remote", "get-url", "origin").strip()
+    except InitError as error:
+        raise InitError(
+            f"origin: cannot read the origin remote of {root}: {error}. "
+            "Run init from a git checkout whose origin is one of https://github.com/<owner>/<repo>, "
+            "git@github.com:<owner>/<repo> or ssh://git@github.com/<owner>/<repo>, "
+            "for example after `git remote add origin <url>`."
+        ) from error
+
+
+def write_file(path: Path, data: bytes, mode: int) -> None:
+    """The only function that writes an application file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    path.chmod(mode)
+
+
+def write_adjacent(dest: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
+    """Create dest as a fresh repository holding files; remove dest again if anything fails."""
+    dest.mkdir()
+    try:
+        git(dest, "init", "--initial-branch=main")
+        for relative, (data, mode) in files.items():
+            write_file(dest / relative, data, mode)
+    except BaseException:
+        shutil.rmtree(dest)
+        raise
+
+
+def _run(argv: Sequence[str] | None, root: Path) -> None:
+    parser = argparse.ArgumentParser(prog="task init --", description="Create an application from template/.")
+    parser.add_argument("--name", help="application name")
+    parser.add_argument("--owner", help="GitHub owner (adjacent mode)")
+    parser.add_argument("--repo", help="GitHub repository (adjacent mode)")
+    args = parser.parse_args(argv)
+    owner, repo = parse_origin(read_origin(root))
+    if (owner, repo) != TEMPLATE_IDENTITY:
+        raise InitError(f"origin: {owner}/{repo} is not the template, so this would initialize the checkout in place, which is not available yet. Run init in a fresh checkout of {'/'.join(TEMPLATE_IDENTITY)}.")
+    ids = derive(ask(args.name, "name"), ask(args.owner, "owner"), ask(args.repo, "repo"))
+    dest = root.parent / ids.slug
+    if os.path.lexists(dest):
+        raise InitError(f"{dest}: already exists. Remove it or choose a different --repo.")
+    write_adjacent(dest, render(root, ids))
+    print(f"Created {dest}\nNext: cd {dest}, add a remote with `git remote add origin <url>`, then commit.")
+
+
+def main(argv: Sequence[str] | None = None, *, root: Path | None = None) -> int:
+    try:
+        _run(argv, Path.cwd() if root is None else root)
+    except (InitError, OSError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

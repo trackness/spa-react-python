@@ -27,6 +27,11 @@ APP_ORIGINS = {
 }
 TEMPLATE_ORIGIN = TEMPLATE_ORIGINS["https"]
 
+VERIFY_NAME = "Ærøskøbing Café " + "漢字" * 24
+VERIFY_OWNER = "Verify-Owner"
+VERIFY_REPO = "Verify.Max_Length-Repository-" + "x" * 35
+VERIFY_SLUG = "verify-max-length-repository-" + "x" * 35
+
 PJ06_FILES = {
     "template/.github/workflows/pj06-fixture.yml": (b"name: SPA Template App\nenv:\n  IMAGE: ghcr.io/spa-template-owner/spa-template-app\n  SLUG: spa-template-app\n", 0o644),
     "template/scripts/hello.sh": (b"#!/bin/sh\necho spa-template-app\n", 0o755),
