@@ -6,3 +6,5 @@ Run `task --list` in the repository root to see this application's tasks.
 
 - Request bodies that accept one of several shapes use a discriminated union (`Annotated[A | B, Field(discriminator="kind")]`), so validation errors point at the field and not at a union branch.
 - Every route declares its error statuses with `error_responses(...)` from `app.problems`.
+- Database-backed endpoints are plain `def` handlers that take `SessionDep`. The handler or service that writes owns the transaction with `with session.begin():`.
+- Use FastAPI `BackgroundTasks` only for short, best-effort work after a response. Each task opens its own session and transaction with `owned_session(request.app.state.session_factory)`; never hand the request's session to a task.

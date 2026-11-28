@@ -1,6 +1,8 @@
+from collections.abc import Iterator
 from contextlib import AbstractContextManager
-from typing import Any
+from typing import Annotated, Any
 
+from fastapi import Depends, Request
 from sqlalchemy import Engine, MetaData, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -43,3 +45,12 @@ def create_engine_for(settings: Settings) -> Engine:
 def owned_session(factory: sessionmaker[Session]) -> AbstractContextManager[Session]:
     """Open a session in a transaction: commit on success, roll back on error, always close."""
     return factory.begin()
+
+
+def get_session(request: Request) -> Iterator[Session]:
+    """Yield a request-scoped session that always closes. It begins no transaction: the code that writes owns `with session.begin():`."""
+    with request.app.state.session_factory() as session:
+        yield session
+
+
+SessionDep = Annotated[Session, Depends(get_session)]

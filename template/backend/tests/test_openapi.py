@@ -47,6 +47,15 @@ def test_operation_ids_are_unique_function_names_and_every_operation_is_tagged(a
     assert app.openapi()["paths"]["/healthz"]["get"]["operationId"] == "healthz"
 
 
+def test_owners_operations_are_named_after_their_functions(app):
+    by_id = {
+        operation["operationId"]: operation
+        for _, _, operation in operations(app.openapi())
+    }
+    assert {"create_owner", "list_owners"} <= by_id.keys()
+    assert {"201", "409", "422", "500"} == by_id["create_owner"]["responses"].keys()
+
+
 def test_routes_with_input_document_validation_problems(app):
     app.include_router(items)
     schema = app.openapi()

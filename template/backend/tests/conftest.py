@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import io
 import json
 import os
@@ -9,6 +11,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx2
@@ -16,6 +19,8 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 
 from app.db import create_engine_for
 from app.logging import configure_logging
@@ -52,6 +57,37 @@ def app(settings, alembic_config):
     app = create_app(settings)
     yield app
     app.state.engine.dispose()
+
+
+@pytest.fixture
+def sessions(app, monkeypatch):
+    seen = SimpleNamespace(begun=[], closed=[], outcomes=[], on_event_loop=0)
+    factory = app.state.session_factory
+
+    @event.listens_for(factory, "after_begin")
+    def record_begin(session, transaction, connection):
+        seen.begun.append(session)
+        with contextlib.suppress(RuntimeError):
+            asyncio.get_running_loop()
+            seen.on_event_loop += 1
+
+    @event.listens_for(factory, "after_commit")
+    def record_commit(session):
+        seen.outcomes.append("commit")
+
+    @event.listens_for(factory, "after_rollback")
+    def record_rollback(session):
+        seen.outcomes.append("rollback")
+
+    close = Session.close
+
+    def record_close(self):
+        seen.closed.append(self)
+        close(self)
+
+    # SQLAlchemy has no session close event.
+    monkeypatch.setattr(Session, "close", record_close)
+    return seen
 
 
 @pytest.fixture
