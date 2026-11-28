@@ -38,10 +38,10 @@ class Identifiers:
     image: str
 
 
-def _reject_sentinel(flag: str, value: str, found: str | None = None) -> None:
+def _reject_sentinel(flag: str, value: str, found: str | None = None, advice: str | None = None) -> None:
     if SENTINEL_TEXT.search(value.encode()):
         shown = repr(value) if found is None else f"{found!r} (derived slug {value!r})"
-        raise InitError(f"{flag}: {shown} contains 'spa-template' or 'SPA Template', which the template reserves for its own identity. Choose a different value.")
+        raise InitError(f"{flag}: {shown} contains 'spa-template' or 'SPA Template', which the template reserves for its own identity. {advice or 'Choose a different value.'}")
 
 
 def _check_name(name: str) -> None:
@@ -50,23 +50,27 @@ def _check_name(name: str) -> None:
     _reject_sentinel("--name", name)
 
 
-def _check_segment(flag: str, value: str) -> None:
+def _check_segment(flag: str, value: str, advice: str | None = None) -> None:
     if not re.fullmatch(SEGMENT, value):
-        raise InitError(f"{flag}: {value!r} must be non-empty and use only letters, digits, '.', '_' and '-'. Pass a value that follows this rule.")
+        raise InitError(f"{flag}: {value!r} must be non-empty and use only letters, digits, '.', '_' and '-'. {advice or 'Pass a value that follows this rule.'}")
     if not re.fullmatch(OCI_COMPONENT, value.lower()):
-        raise InitError(f"{flag}: {value!r} must start and end with a letter or digit, and separate them only with '.', '_', '__' or one or more '-'. Pass a value that follows this rule.")
-    _reject_sentinel(flag, value)
+        raise InitError(f"{flag}: {value!r} must start and end with a letter or digit, and separate them only with '.', '_', '__' or one or more '-'. {advice or 'Pass a value that follows this rule.'}")
+    _reject_sentinel(flag, value, advice=advice)
+
+
+def _derive_slug(flag: str, repo: str, advice: str | None = None) -> str:
+    slug = repo.lower().replace(".", "-").replace("_", "-")
+    if len(slug) > MAX_LENGTH or not re.fullmatch(SLUG, slug):
+        raise InitError(f"{flag}: {repo!r} gives the slug {slug!r}, which must be at most {MAX_LENGTH} characters of lowercase letters and digits joined by single '-'. {advice or 'Choose a repository name that derives a valid slug.'}")
+    _reject_sentinel(flag, slug, found=repo, advice=advice)
+    return slug
 
 
 def derive(name: str, owner: str, repo: str) -> Identifiers:
     _check_name(name)
     _check_segment("--owner", owner)
     _check_segment("--repo", repo)
-    slug = repo.lower().replace(".", "-").replace("_", "-")
-    if len(slug) > MAX_LENGTH or not re.fullmatch(SLUG, slug):
-        raise InitError(f"--repo: {repo!r} gives the slug {slug!r}, which must be at most {MAX_LENGTH} characters of lowercase letters and digits joined by single '-'. Choose a repository name that derives a valid slug.")
-    _reject_sentinel("--repo", slug, found=repo)
-    return Identifiers(name, slug, f"ghcr.io/{owner.lower()}/{repo.lower()}")
+    return Identifiers(name, _derive_slug("--repo", repo), f"ghcr.io/{owner.lower()}/{repo.lower()}")
 
 
 def redact(url: str) -> str:
@@ -225,6 +229,9 @@ def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
             raise InitError(f"{relative}: {link.relative_to(root)} on this path is a symbolic link, and init does not write through links. Remove the symlink or replace it with a directory, then run init again.")
         if relative not in tracked and os.path.lexists(root / relative):
             raise InitError(f"{relative}: an untracked or ignored local file is where the application needs this file. Move or delete it, then run init again.")
+    new = files.keys() - tracked
+    # the directories this run will create; git clean -fd keeps them when the user's excludes match
+    created = {parent for relative in new for parent in (root / relative).parents if root in parent.parents and not os.path.lexists(parent)}
     try:
         for relative in tracked:  # rendered paths too, so no write follows a tracked symlink
             (root / relative).unlink()
@@ -236,8 +243,11 @@ def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
                 parent.rmdir()
     except BaseException:
         try:
-            for relative in files.keys() - tracked:  # validation found nothing here, and git clean -fd keeps files the user's excludes match
+            for relative in new:  # validation found nothing here, and git clean -fd keeps files the user's excludes match
                 (root / relative).unlink(missing_ok=True)
+            for directory in sorted(created, key=lambda p: len(p.parts), reverse=True):
+                if os.path.lexists(directory):  # rmdir only: a directory holding anything else fails the rollback
+                    directory.rmdir()
             for command in ROLLBACK_COMMANDS:
                 git(root, *command)
         except BaseException as error:  # a second Ctrl-C must not hide the recovery commands
@@ -259,14 +269,10 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
             if given is not None and given.lower() != actual:
                 raise InitError(f"{flag}: {given!r} differs from origin's {actual!r}, and an in-place initialization takes it from origin. Drop {flag}, or change origin with `git remote set-url origin <url>`.")
         check_in_place(root)
-        try:
-            derive("App", owner, repo)  # a valid stand-in name, so a failure here is origin's owner or repo
-        except InitError as error:
-            raise InitError(
-                f"origin: the GitHub repository {owner}/{repo} does not give a valid application identity (the rules are under Identifiers in README.md), "
-                "and an in-place initialization takes its owner and name from origin. "
-                "Rename the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
-            ) from error
+        advice = "An in-place initialization takes the owner and repository from origin, so rename or transfer the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
+        _check_segment("origin's owner", owner, advice)
+        _check_segment("origin's repository", repo, advice)
+        _derive_slug("origin's repository", repo, advice)
         ids = derive(ask(args.name, "name"), owner, repo)
         write_in_place(root, render(root, ids))
         print(f"Initialized {root} in place as {ids.image}.\nNext: review the changes with `git status`, then commit them.")

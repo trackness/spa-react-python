@@ -80,12 +80,18 @@ def test_repeated_in_place_initialization_is_rejected(make_checkout, capsys):
     assert tree_digest(checkout) == committed
 
 
-def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkout, capsys):
-    checkout = make_checkout("https://github.com/Example-Owner/my__app.git")
+@pytest.mark.parametrize(("repository", "rule"), [
+    ("my-app-", "must start and end with a letter or digit"),
+    ("my__app", "gives the slug 'my--app', which must be at most 64 characters"),
+    ("spa-template-trial", "contains 'spa-template' or 'SPA Template'"),
+], ids=["separators", "slug", "sentinel"])  # parse_origin admits only the character set, so that rule cannot fail here
+def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkout, capsys, repository, rule):
+    checkout = make_checkout(f"https://github.com/Example-Owner/{repository}.git")
     before = tree_digest(checkout)
     assert main(ARGS, root=checkout) == 1
     err = capsys.readouterr().err
     assert "origin" in err and "git remote set-url" in err and "--repo" not in err
+    assert rule in err
     assert tree_digest(checkout) == before
 
 
@@ -195,4 +201,14 @@ def test_rollback_removes_new_files_that_excludes_match(make_checkout, fail_writ
     before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
     fail_write(OSError("disk full"))
     assert main(ARGS, root=checkout) == 1
+    assert_restored(checkout, before, stage)
+
+
+def test_rollback_removes_directories_it_created_that_excludes_match(make_checkout, fail_write):
+    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
+    (checkout / ".git/info/exclude").write_text(".github/\n")
+    before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
+    fail_write(OSError("disk full"))
+    assert main(ARGS, root=checkout) == 1
+    assert not (checkout / ".github").exists()
     assert_restored(checkout, before, stage)
