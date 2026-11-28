@@ -38,6 +38,13 @@ def test_derive_rejects_repo(repo):
         derive(EXAMPLE_NAME, EXAMPLE_OWNER, repo)
 
 
+@pytest.mark.parametrize(("owner", "rule", "other"), [("bad owner", "only letters", "start and end"), ("a..b", "start and end", "only letters")])
+def test_segment_error_names_only_the_rule_that_failed(owner, rule, other):
+    with pytest.raises(InitError) as error:
+        derive(EXAMPLE_NAME, owner, EXAMPLE_REPO)
+    assert rule in str(error.value) and other not in str(error.value)
+
+
 def test_ask_returns_given_value_without_prompting(monkeypatch):
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     assert ask("given", "name") == "given"

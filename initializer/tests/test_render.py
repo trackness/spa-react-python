@@ -47,6 +47,26 @@ def test_render_rejects(make_checkout, path, content, message):
         render(make_checkout(TEMPLATE_ORIGIN, extra={path: (content, 0o644)}), IDS)
 
 
+def test_render_names_both_sources_of_a_duplicate_output_path(make_checkout):
+    with pytest.raises(InitError) as error:
+        render(make_checkout(TEMPLATE_ORIGIN, extra={"template/AGENTS.md": (b"duplicate\n", 0o644)}), IDS)
+    assert "template/AGENTS.md and template/AGENTS.md.tmpl" in str(error.value)
+
+
+def test_render_keeps_a_carriage_return_in_a_file_name(make_checkout):
+    files = render(make_checkout(TEMPLATE_ORIGIN, extra={"template/a\rb.txt": (b"text\n", 0o644)}), IDS)
+    assert files["a\rb.txt"] == (b"text\n", 0o644)
+
+
+@pytest.mark.parametrize("target", ["README.md", "../docs", "{outside}", "missing"], ids=["file", "directory", "outside", "dangling"])
+def test_render_rejects_symlink_sources(make_checkout, tmp_path, target):
+    (tmp_path / "outside.txt").write_text("outside\n")
+    checkout = make_checkout(TEMPLATE_ORIGIN)
+    (checkout / "template/link").symlink_to(target.format(outside=tmp_path / "outside.txt"))
+    with pytest.raises(InitError, match="template/link"):
+        render(checkout, IDS)
+
+
 def test_notices_carry_the_template_licence(make_checkout):
     files = render(make_checkout(TEMPLATE_ORIGIN), IDS)
     notices = files["THIRD-PARTY-NOTICES"][0].decode()

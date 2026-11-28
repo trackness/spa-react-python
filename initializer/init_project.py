@@ -51,8 +51,10 @@ def _check_name(name: str) -> None:
 
 
 def _check_segment(flag: str, value: str) -> None:
-    if not re.fullmatch(SEGMENT, value) or not re.fullmatch(OCI_COMPONENT, value.lower()):
-        raise InitError(f"{flag}: {value!r} must use only letters, digits, '.', '_' and '-', start and end with a letter or digit, and not repeat separators (a single '_' or '__' is allowed). Pass a value that follows this rule.")
+    if not re.fullmatch(SEGMENT, value):
+        raise InitError(f"{flag}: {value!r} must be non-empty and use only letters, digits, '.', '_' and '-'. Pass a value that follows this rule.")
+    if not re.fullmatch(OCI_COMPONENT, value.lower()):
+        raise InitError(f"{flag}: {value!r} must start and end with a letter or digit, and separate them only with '.', '_', '__' or one or more '-'. Pass a value that follows this rule.")
     _reject_sentinel(flag, value)
 
 
@@ -74,8 +76,8 @@ def redact(url: str) -> str:
 def ssh_hostname(host: str) -> str:
     """The hostname `ssh -G` resolves for host, so ~/.ssh/config aliases of GitHub are recognised."""
     try:
-        result = subprocess.run(["ssh", "-G", host], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
+        result = subprocess.run(["ssh", "-G", host], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, timeout=10)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return host.lower()
     for line in result.stdout.splitlines():
         if line.startswith("hostname "):
@@ -97,7 +99,7 @@ def parse_origin(url: str) -> tuple[str, str]:
     ssh_user = r"(?:[^@/:]+@)?"
     host = r"([A-Za-z0-9][A-Za-z0-9._-]*)"
     path = rf"({SEGMENT})/({SEGMENT})/?"
-    if match := re.fullmatch(rf"https://github\.com/{path}", url):
+    if match := re.fullmatch(rf"https://(?i:github\.com)/{path}", url):
         owner, repo = match.groups()
     elif match := re.fullmatch(rf"ssh://{ssh_user}{host}(?::\d+)?/{path}", url) or re.fullmatch(rf"{ssh_user}{host}:{path}", url):
         ssh_host, owner, repo = match.groups()
@@ -114,10 +116,10 @@ def parse_origin(url: str) -> tuple[str, str]:
 def git(cwd: Path, *args: str) -> str:
     """Run git in cwd and return stdout; --no-optional-locks keeps read-only calls from rewriting the index."""
     command = ["git", "--no-optional-locks", *args]
-    result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
     if result.returncode != 0:
-        raise InitError(f"`{' '.join(command)}` failed in {cwd}: {result.stderr.strip()}. Fix the cause git reports and run the command again.")
-    return result.stdout
+        raise InitError(f"`{' '.join(command)}` failed in {cwd}: {result.stderr.decode(errors='replace').strip()}. Fix the cause git reports and run the command again.")
+    return os.fsdecode(result.stdout)  # bytes mode keeps a \r inside a -z file name; fsdecode round-trips a non-UTF-8 one
 
 
 def file_mode(st_mode: int) -> int:
@@ -127,18 +129,22 @@ def file_mode(st_mode: int) -> int:
 
 def render(root: Path, ids: Identifiers) -> dict[str, tuple[bytes, int]]:
     """Map each application-relative POSIX path to its substituted bytes and mode, from root's template/ working tree."""
-    listed = dict.fromkeys(git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "template/").split("\0"))
+    listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate", "--", "template/").split("\0")
     files: dict[str, tuple[bytes, int]] = {}
-    for source in listed:
-        if not source or not (root / source).is_file():
+    sources: dict[str, str] = {}
+    for source in filter(None, listed):
+        if (root / source).is_symlink():
+            raise InitError(f"{source}: is a symbolic link, and init copies only regular files from template/. Replace it with a regular file that holds the content the application needs.")
+        if not (root / source).is_file():
             continue
         target = source.removeprefix("template/")
         if target == "AGENTS.md.tmpl":
             target = "AGENTS.md"
-        if SENTINEL_TEXT.search(target.encode()):
+        if SENTINEL_TEXT.search(os.fsencode(target)):
             raise InitError(f"{target}: this output path contains 'spa-template' or 'SPA Template'. Rename the file or directory under template/ so its path does not.")
-        if target in files:
-            raise InitError(f"{target}: two files under template/ map to this output path. Remove one of them.")
+        if target in sources:
+            raise InitError(f"{target}: {sources[target]} and {source} both map to this output path. Remove one of them.")
+        sources[target] = source
         data = (root / source).read_bytes()
         try:
             data = data.decode().replace(IMAGE_SENTINEL, ids.image).replace(NAME_SENTINEL, ids.name).replace(SLUG_SENTINEL, ids.slug).encode()
@@ -190,7 +196,10 @@ def write_adjacent(dest: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
         for relative, (data, mode) in files.items():
             write_file(dest / relative, data, mode)
     except BaseException:
-        shutil.rmtree(dest)
+        try:
+            shutil.rmtree(dest)
+        except BaseException as error:  # the cleanup error must not replace the original one
+            print(f"Could not remove {dest}: {str(error) or type(error).__name__}. Remove it by hand.", file=sys.stderr)
         raise
 
 
@@ -208,6 +217,9 @@ def check_in_place(root: Path) -> None:
 def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
     """Replace the tracked template checkout with files; on any failure restore it from HEAD."""
     tracked = set(git(root, "ls-files", "-z").split("\0")) - {""}
+    for relative in tracked:
+        if (root / relative).is_dir(follow_symlinks=False):
+            raise InitError(f"{relative}: is a submodule, and in-place initialization does not support submodules. Remove it with `git rm {relative}`, commit, then run init again.")
     for relative in files:
         if link := next((parent for parent in reversed((root / relative).parents) if root in parent.parents and parent.is_symlink()), None):
             raise InitError(f"{relative}: {link.relative_to(root)} on this path is a symbolic link, and init does not write through links. Remove the symlink or replace it with a directory, then run init again.")

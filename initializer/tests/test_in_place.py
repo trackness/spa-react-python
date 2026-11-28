@@ -97,6 +97,18 @@ def test_initialized_checkout_is_rejected_before_asking_for_a_name(make_checkout
     assert "already initialized" in capsys.readouterr().err
 
 
+def test_tracked_submodule_is_rejected(make_checkout, capsys):
+    checkout = make_checkout(APP_ORIGINS["https"])
+    (checkout / "sub").mkdir()
+    git(checkout, "update-index", "--add", "--cacheinfo", f"160000,{git(checkout, 'rev-parse', 'HEAD').strip()},sub")
+    git(checkout, "commit", "-qm", "chore: add a submodule")
+    before = tree_digest(checkout)
+    assert main(ARGS, root=checkout) == 1
+    err = capsys.readouterr().err
+    assert "error: sub:" in err and "submodule" in err
+    assert tree_digest(checkout) == before
+
+
 def test_in_place_keeps_ignored_files(make_checkout):
     checkout = make_checkout(APP_ORIGINS["https"])
     cache = checkout / "initializer/__pycache__/init_project.pyc"

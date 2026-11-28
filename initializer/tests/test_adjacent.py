@@ -3,6 +3,7 @@ import sys
 
 import pytest
 
+import init_project
 from init_project import derive, git, main, render
 from support import (EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, PJ06_FILES, TEMPLATE_ORIGIN,
                      VERIFY_NAME, VERIFY_SLUG, file_map, tree_digest)
@@ -71,6 +72,20 @@ def test_adjacent_write_error_removes_destination(make_checkout, fail_write, cap
     assert main(ARGS, root=checkout) == 1
     assert "disk full" in capsys.readouterr().err
     assert tree_digest(checkout.parent) == before
+
+
+def test_adjacent_cleanup_failure_keeps_the_original_error(make_checkout, fail_write, monkeypatch, capsys):
+    checkout = make_checkout(TEMPLATE_ORIGIN)
+    fail_write(OSError("disk full"))
+
+    def rmtree(path, *args, **kwargs):
+        raise OSError("cleanup blocked")
+
+    monkeypatch.setattr(init_project.shutil, "rmtree", rmtree)
+    assert main(ARGS, root=checkout) == 1
+    err = capsys.readouterr().err
+    assert str(checkout.parent / EXAMPLE_SLUG) in err and "cleanup blocked" in err and "by hand" in err
+    assert "error: disk full" in err
 
 
 def test_adjacent_interrupt_removes_destination(make_checkout, fail_write):

@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 import init_project
@@ -61,3 +63,15 @@ def test_redact_masks_through_the_last_at_before_the_path():
 
 def test_ssh_hostname_reads_the_resolved_configuration():
     assert ssh_hostname("Spa-Initializer-Probe.INVALID") == "spa-initializer-probe.invalid"
+
+
+def test_ssh_hostname_gives_up_on_a_hanging_ssh(monkeypatch):
+    def hang(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(init_project.subprocess, "run", hang)
+    assert ssh_hostname("Gh-Work") == "gh-work"
+
+
+def test_parse_origin_accepts_an_uppercase_https_host():
+    assert parse_origin("https://GitHub.COM/Example-Owner/Example.App_Name.git") == APP
