@@ -62,13 +62,21 @@ On GitHub, choose **Use this template**. The new repository starts from a single
 task init -- --name "My App"
 ```
 
-Review `git status`, then commit. Owner and repository come from the clone's `origin`, so `--owner` and `--repo` are not needed, and a value that differs from `origin` is rejected. The working tree must be clean, ignored files are never touched, and a failed run is rolled back. `.git` is never changed, except that rolling back a failed run may refresh the index's cached stat data, with its entries unchanged.
+Review `git status`, then commit. In this mode:
+
+- Owner and repository come from the clone's `origin` and follow the rules under [Identifiers](#identifiers), so `--owner` and `--repo` are not needed.
+- An `--owner` or `--repo` that differs from `origin` is rejected.
+- The working tree must be clean.
+- Ignored files are never touched.
+- A submodule, or a symbolic link where an application file's directory belongs, stops the run before anything is written.
+- A failed run is rolled back.
+- `.git` is never changed, except that rolling back a failed run may refresh the index's cached stat data, with its entries unchanged.
 
 ## Identifiers
 
 - `--name`: the display name. It is 1–64 characters: letters, digits, spaces, `.`, `-` or `_`, starting with a letter, digit or `_` and not ending with a space.
 - `--owner` and `--repo`: the GitHub owner and repository. They are required only from a template clone, and together they must form a valid container image path.
-- The slug is the repository name lowercased, with `.` and `_` turned into `-`, at most 64 characters. It names the directory, the Python and npm projects, and the default telemetry service name.
+- The slug is the repository name lowercased, with `.` and `_` turned into `-`. It must be at most 64 characters of letters and digits joined by single `-`, so `my__app` is rejected. It names the directory, the Python and npm projects, and the default telemetry service name.
 - The image is `ghcr.io/<owner>/<repo>`, lowercased.
 
 Running `task init` without arguments in a terminal prompts for anything missing. Nothing is written until every check passes.
