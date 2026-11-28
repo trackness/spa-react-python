@@ -1,7 +1,9 @@
-from sqlalchemy import func, select
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import event, func, select
 
 from app.db import owned_session
-from app.owners.models import Pet
+from app.owners.models import Owner, Pet
 
 TOM = {"kind": "cat", "name": "Tom", "lives": 9}
 REX = {"kind": "dog", "name": "Rex"}
@@ -13,6 +15,40 @@ def test_created_owner_is_listed(client):
     owner = created.json()
     assert (owner["name"], owner["pets"]) == ("Ada", [TOM, REX])
     assert client.get("/api/owners").json() == [owner]
+
+
+def test_owner_without_pets_is_listed_in_creation_order(client):
+    first = client.post("/api/owners", json={"name": "Ada", "pets": []})
+    second = client.post("/api/owners", json={"name": "Bob", "pets": [REX]})
+    assert first.json()["pets"] == []
+    assert client.get("/api/owners").json() == [first.json(), second.json()]
+
+
+def test_other_integrity_errors_are_not_reported_as_duplicates(app):
+    factory = app.state.session_factory
+
+    @event.listens_for(factory, "before_flush")
+    def add_pet_without_owner(session, flush_context, instances):
+        session.add(Pet(owner_id=999, kind="dog", name="Orphan"))
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post("/api/owners", json={"name": "Ada", "pets": [TOM]})
+    event.remove(factory, "before_flush", add_pet_without_owner)
+    assert response.status_code == 500
+    assert response.headers["content-type"] == "application/problem+json"
+    with owned_session(factory) as session:
+        assert session.scalar(select(func.count()).select_from(Owner)) == 0
+        assert session.scalar(select(func.count()).select_from(Pet)) == 0
+
+
+@pytest.mark.parametrize(
+    "pet", [Pet(kind="bird", name="Tweety"), Pet(kind="cat", name="Tom", lives=None)]
+)
+def test_a_stored_pet_that_is_not_a_valid_cat_or_dog_is_not_coerced(app, pet):
+    with owned_session(app.state.session_factory) as session:
+        session.add(Owner(name="Ada", pets=[pet]))
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert client.get("/api/owners").status_code == 500
 
 
 def test_duplicate_name_is_a_409_and_keeps_nothing_from_that_request(app, client):

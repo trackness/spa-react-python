@@ -1,6 +1,7 @@
 import sqlite3
 
 from fastapi import APIRouter, HTTPException
+from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -17,11 +18,12 @@ def to_pet(pet: schemas.Cat | schemas.Dog) -> Pet:
     return Pet(kind=pet.kind, name=pet.name, lives=lives)
 
 
+pet_adapter = TypeAdapter(schemas.AnyPet)
+
+
 def from_pet(kind: str, name: str, lives: int | None) -> schemas.Cat | schemas.Dog:
-    if kind == "cat":
-        assert lives is not None
-        return schemas.Cat(kind="cat", name=name, lives=lives)
-    return schemas.Dog(kind="dog", name=name)
+    # Validating through the union rejects an unknown kind or a cat without lives.
+    return pet_adapter.validate_python({"kind": kind, "name": name, "lives": lives})
 
 
 @router.post("", status_code=201, responses=error_responses(422, 409))
