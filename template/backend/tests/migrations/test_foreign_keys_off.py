@@ -101,3 +101,39 @@ def test_shared_connection_inside_a_transaction_is_refused(alembic_config):
     )
     assert [row[0] for row in tables] == ["caller"]
     connection.rollback()
+
+
+def test_commands_without_steps_leave_the_shared_connection_outside_a_transaction(
+    alembic_config,
+):
+    config = use_chain(alembic_config, "clean")
+    connection = config.attributes["connection"]
+    command.upgrade(config, "head")
+    command.upgrade(config, "head")
+    command.current(config)
+    assert not connection.in_transaction()
+    command.downgrade(config, "-1")
+    assert database(config)["version"] == "a1"
+
+
+def test_a_failing_command_leaves_the_shared_connection_outside_a_transaction(
+    alembic_config,
+):
+    config = use_chain(alembic_config, "clean")
+    connection = config.attributes["connection"]
+    with pytest.raises(CommandError, match="nonexistent"):
+        command.upgrade(config, "nonexistent")
+    assert not connection.in_transaction()
+    command.upgrade(config, "head")
+    assert database(config)["version"] == "b2"
+
+
+def test_ensure_version_creates_the_version_table(alembic_config):
+    connection = alembic_config.attributes["connection"]
+    command.ensure_version(alembic_config)
+    # Closing the connection would roll back anything left uncommitted.
+    connection.rollback()
+    tables = connection.exec_driver_sql(
+        "SELECT name FROM sqlite_master WHERE type = 'table'"
+    )
+    assert [row[0] for row in tables] == ["alembic_version"]

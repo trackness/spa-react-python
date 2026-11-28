@@ -47,7 +47,7 @@ def set_foreign_keys(connection: Connection, enabled: bool) -> int:
         dbapi.autocommit = autocommit
 
 
-def run(connection: Connection) -> None:
+def migrate(connection: Connection) -> None:
     configure = partial(
         context.configure,
         connection=connection,
@@ -66,8 +66,11 @@ def run(connection: Connection) -> None:
     # SQLite's procedure for other schema changes: enforcement off, one transaction,
     # foreign_key_check before committing, enforcement back on in every outcome.
     configure(transactional_ddl=True)
-    set_foreign_keys(connection, False)
     try:
+        if set_foreign_keys(connection, False) != 0:
+            raise CommandError(
+                "foreign key enforcement could not be disabled for the migration"
+            )
         with context.begin_transaction():
             context.run_migrations()
             rows = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
@@ -80,6 +83,18 @@ def run(connection: Connection) -> None:
             raise CommandError(
                 "foreign key enforcement was not restored after the migration"
             )
+
+
+def run(connection: Connection) -> None:
+    """Migrate, then leave the connection outside a transaction in every outcome."""
+    # Alembic reads the heads, and may create the version table, in a transaction
+    # that only a migration step ends; end it here when no step did.
+    try:
+        migrate(connection)
+    except BaseException:
+        connection.rollback()
+        raise
+    connection.commit()
 
 
 # A caller-provided connection (Alembic's connection sharing) is used as is.
