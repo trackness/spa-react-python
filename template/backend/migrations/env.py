@@ -1,4 +1,9 @@
+import sqlite3
+from functools import partial
+
 from alembic import context
+from alembic.runtime.migration import MigrationContext, RevisionStep
+from alembic.util import CommandError
 from sqlalchemy import Connection
 
 import app.owners.models  # noqa: F401
@@ -9,15 +14,76 @@ from app.settings import get_settings
 config = context.config
 
 
-def run(connection: Connection) -> None:
-    context.configure(
-        connection=connection, target_metadata=Base.metadata, render_as_batch=True
+def needs_foreign_keys_off(migration_context: MigrationContext) -> bool:
+    """Whether a revision about to run, in either direction, declares `foreign_keys_off = True`."""
+    # Only upgrade, downgrade and stamp pass destination_rev; their work function is
+    # pure and returns exactly the steps about to run.
+    if "destination_rev" not in migration_context.opts:
+        return False
+    steps = migration_context.opts["fn"](
+        migration_context.get_current_heads(), migration_context
     )
-    with context.begin_transaction():
-        context.run_migrations()
+    return any(
+        isinstance(step, RevisionStep)
+        and getattr(step.revision.module, "foreign_keys_off", False)
+        for step in steps
+    )
 
 
-# A caller-provided connection (Alembic's connection sharing) is used as is.
+def set_foreign_keys(connection: Connection, enabled: bool) -> int:
+    """Switch SQLite foreign-key enforcement outside any transaction and return what it reads."""
+    # SQLAlchemy's foreign-key recipe: the driver ignores the pragma inside its
+    # implicit transaction, so switch autocommit on around it.
+    dbapi = connection.connection.driver_connection
+    assert isinstance(dbapi, sqlite3.Connection)
+    autocommit = dbapi.autocommit
+    dbapi.autocommit = True
+    try:
+        dbapi.execute(
+            "PRAGMA foreign_keys=ON" if enabled else "PRAGMA foreign_keys=OFF"
+        )
+        return dbapi.execute("PRAGMA foreign_keys").fetchone()[0]
+    finally:
+        dbapi.autocommit = autocommit
+
+
+def run(connection: Connection) -> None:
+    configure = partial(
+        context.configure,
+        connection=connection,
+        target_metadata=Base.metadata,
+        render_as_batch=True,
+    )
+    configure()
+    off = needs_foreign_keys_off(context.get_context())
+    # Reading the current heads began a transaction; enforcement only changes outside one.
+    connection.rollback()
+    if not off:
+        with context.begin_transaction():
+            context.run_migrations()
+        return
+
+    # SQLite's procedure for other schema changes: enforcement off, one transaction,
+    # foreign_key_check before committing, enforcement back on in every outcome.
+    configure(transactional_ddl=True)
+    set_foreign_keys(connection, False)
+    try:
+        with context.begin_transaction():
+            context.run_migrations()
+            rows = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+            if rows:
+                raise CommandError(
+                    f"PRAGMA foreign_key_check reported violations; the migration was rolled back: {rows}"
+                )
+    finally:
+        if set_foreign_keys(connection, True) != 1:
+            raise CommandError(
+                "foreign key enforcement was not restored after the migration"
+            )
+
+
+# A caller-provided connection (Alembic's connection sharing) is used as is. It must
+# not be inside a transaction: run() rolls back before it changes enforcement.
 shared_connection = config.attributes.get("connection")
 if shared_connection is not None:
     run(shared_connection)
