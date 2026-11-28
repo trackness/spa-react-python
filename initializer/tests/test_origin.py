@@ -44,6 +44,13 @@ def test_parse_origin_rejects_with_accepted_forms(aliases, url):
     assert "https://github.com/<owner>/<repo>" in str(error.value)
 
 
+@pytest.mark.parametrize("url", ["https://github.com/o/.git", ""], ids=["dot-git-only", "empty"])
+def test_parse_origin_rejects_a_dot_git_only_repository_and_an_empty_origin(url):
+    with pytest.raises(InitError) as error:
+        parse_origin(url)
+    assert str(error.value).startswith("origin:") and "https://github.com/<owner>/<repo>" in str(error.value)
+
+
 def test_errors_never_echo_credentials(aliases):
     with pytest.raises(InitError) as error:
         parse_origin("https://x-access-token:ghs_secret@gitlab.com/o/r.git")

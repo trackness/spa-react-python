@@ -4,7 +4,7 @@ import sys
 import pytest
 
 import init_project
-from init_project import derive, git, main, render
+from init_project import InitError, derive, git, main, render
 from support import (EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, PJ06_FILES, TEMPLATE_ORIGIN,
                      VERIFY_NAME, VERIFY_SLUG, file_map, tree_digest)
 
@@ -86,6 +86,22 @@ def test_adjacent_cleanup_failure_keeps_the_original_error(make_checkout, fail_w
     err = capsys.readouterr().err
     assert str(checkout.parent / EXAMPLE_SLUG) in err and "cleanup blocked" in err and "by hand" in err
     assert "error: disk full" in err
+
+
+def test_adjacent_git_init_failure_removes_destination(make_checkout, monkeypatch, capsys):
+    checkout = make_checkout(TEMPLATE_ORIGIN)
+    before = tree_digest(checkout.parent)
+    real_git = init_project.git
+
+    def git_failing_init(cwd, *args):
+        if args[:1] == ("init",):
+            raise InitError("init failed")
+        return real_git(cwd, *args)
+
+    monkeypatch.setattr(init_project, "git", git_failing_init)
+    assert main(ARGS, root=checkout) == 1
+    assert "init failed" in capsys.readouterr().err
+    assert tree_digest(checkout.parent) == before
 
 
 def test_adjacent_interrupt_removes_destination(make_checkout, fail_write):

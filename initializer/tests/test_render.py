@@ -1,6 +1,6 @@
 import pytest
 
-from init_project import InitError, derive, render
+from init_project import InitError, derive, file_mode, git, render
 from support import EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, REPO_ROOT, TEMPLATE_ORIGIN
 
 IDS = derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO)
@@ -64,6 +64,33 @@ def test_render_rejects_symlink_sources(make_checkout, tmp_path, target):
     checkout = make_checkout(TEMPLATE_ORIGIN)
     (checkout / "template/link").symlink_to(target.format(outside=tmp_path / "outside.txt"))
     with pytest.raises(InitError, match="template/link"):
+        render(checkout, IDS)
+
+
+def test_file_mode_counts_any_execute_bit():
+    assert file_mode(0o100644 | 0o010) == file_mode(0o100644 | 0o001) == 0o755
+    assert file_mode(0o100644) == 0o644
+
+
+def test_render_lists_a_conflicted_file_once(make_checkout):
+    checkout = make_checkout(TEMPLATE_ORIGIN)
+    git(checkout, "switch", "-q", "-c", "other")
+    (checkout / "template/README.md").write_text("other\n")
+    git(checkout, "commit", "-qam", "docs: change the README on other")
+    git(checkout, "switch", "-q", "main")
+    (checkout / "template/README.md").write_text("main\n")
+    git(checkout, "commit", "-qam", "docs: change the README on main")
+    with pytest.raises(InitError):
+        git(checkout, "merge", "other")
+    assert git(checkout, "ls-files", "template/README.md").splitlines() == ["template/README.md"] * 3  # one entry per merge stage
+    assert "README.md" in render(checkout, IDS)
+
+
+def test_render_reports_a_checkout_without_the_agents_template_as_initialized(make_checkout):
+    checkout = make_checkout(TEMPLATE_ORIGIN)
+    git(checkout, "rm", "-r", "-q", "template")
+    git(checkout, "commit", "-qm", "chore: remove template")
+    with pytest.raises(InitError, match="already initialized"):
         render(checkout, IDS)
 
 
