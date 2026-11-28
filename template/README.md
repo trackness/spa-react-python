@@ -56,6 +56,8 @@ Request validation failures return 422 with the detail `Request validation faile
 
 Clients must ignore extension members they do not recognize.
 
+An outbound call that fails, and that the application lets propagate, returns 504 (Gateway Timeout) when it timed out and 502 (Bad Gateway) otherwise, with no upstream details in the body.
+
 ## Licence
 
 Choose the licence for your own work and add it as `LICENSE`. `THIRD-PARTY-NOTICES` carries the notices for source this application includes from others, starting with the template's MIT notice; keep it with the application.
