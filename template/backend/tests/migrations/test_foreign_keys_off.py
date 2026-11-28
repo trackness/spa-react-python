@@ -86,3 +86,18 @@ def test_undeclared_recreate_is_stopped_by_enforcement(alembic_config):
     with pytest.raises(IntegrityError, match="FOREIGN KEY constraint failed"):
         command.upgrade(config, "head")
     assert database(config)["version"] == "a1"
+
+
+def test_shared_connection_inside_a_transaction_is_refused(alembic_config):
+    config = use_chain(alembic_config, "clean")
+    connection = config.attributes["connection"]
+    connection.begin()
+    connection.exec_driver_sql("CREATE TABLE caller (id INTEGER)")
+    with pytest.raises(CommandError, match="must not be inside a transaction"):
+        command.upgrade(config, "head")
+    assert connection.in_transaction()
+    tables = connection.exec_driver_sql(
+        "SELECT name FROM sqlite_master WHERE type = 'table'"
+    )
+    assert [row[0] for row in tables] == ["caller"]
+    connection.rollback()

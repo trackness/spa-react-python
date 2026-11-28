@@ -82,10 +82,15 @@ def run(connection: Connection) -> None:
             )
 
 
-# A caller-provided connection (Alembic's connection sharing) is used as is. It must
-# not be inside a transaction: run() rolls back before it changes enforcement.
+# A caller-provided connection (Alembic's connection sharing) is used as is.
 shared_connection = config.attributes.get("connection")
 if shared_connection is not None:
+    if shared_connection.in_transaction():
+        raise CommandError(
+            "config.attributes['connection'] must not be inside a transaction: SQLite's "
+            "PRAGMA foreign_keys cannot change inside one, and env.py rolls back the "
+            "transaction it opens to read the current heads"
+        )
     run(shared_connection)
 else:
     settings = get_settings()
