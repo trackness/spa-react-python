@@ -3,7 +3,7 @@ from http import HTTPStatus
 from typing import Annotated, Literal
 
 import pytest
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
 
@@ -27,8 +27,28 @@ class Shelter(BaseModel):
     labels: dict[str, int] = Field(default_factory=dict)
 
 
+class Kennel(BaseModel):
+    pets: dict[str, Annotated[Cat | Dog, Field(discriminator="kind")]]
+
+
 @router.post("/shelters")
 def accept_shelter(shelter: Shelter) -> None: ...
+
+
+@router.post("/kennels")
+def accept_kennel(kennel: Kennel) -> None: ...
+
+
+@router.post("/pets/by-field")
+def accept_pet_by_field(
+    pet: Annotated[Cat | Dog, Field(discriminator="kind")],
+) -> None: ...
+
+
+@router.post("/pets/by-body")
+def accept_pet_by_body(
+    pet: Annotated[Cat | Dog, Body(discriminator="kind")],
+) -> None: ...
 
 
 @router.get("/items/{item_id}")
@@ -72,9 +92,30 @@ def client_closed() -> None:
     raise HTTPException(499, "Client closed request.")
 
 
+@router.get("/unnamed")
+def unnamed() -> None:
+    raise HTTPException(499)
+
+
+@router.get("/lowercase-allow")
+def lowercase_allow() -> None:
+    raise HTTPException(405, headers={"allow": "PUT"})
+
+
+def require_token(token: Annotated[str, Body()]) -> None: ...
+
+
+guarded = APIRouter(prefix="/guarded")
+
+
+@guarded.post("/action")
+def guarded_action() -> None: ...
+
+
 @pytest.fixture
 def problems(app):
     app.include_router(router)
+    app.include_router(guarded, dependencies=[Depends(require_token)])
     with TestClient(app, raise_server_exceptions=False) as client:
         yield client
 
@@ -107,6 +148,25 @@ def test_optional_discriminated_list_points_at_the_field(problems):
             "location": "body",
         }
     ]
+
+
+@pytest.mark.parametrize("path", ["/test/pets/by-field", "/test/pets/by-body"])
+def test_discriminated_body_parameter_points_at_the_field(problems, path):
+    body = problem_body(
+        problems.post(path, json={"kind": "cat", "name": "Tom", "lives": 10}), 422
+    )
+    assert [error["pointer"] for error in body["errors"]] == ["#/lives"]
+
+
+def test_discriminated_dict_value_points_at_the_field(problems):
+    pets = {"a/b": {"kind": "cat", "name": "Tom", "lives": 10}}
+    body = problem_body(problems.post("/test/kennels", json={"pets": pets}), 422)
+    assert [error["pointer"] for error in body["errors"]] == ["#/pets/a~1b/lives"]
+
+
+def test_body_declared_by_an_include_dependency_is_still_a_422(problems):
+    body = problem_body(problems.post("/guarded/action", json=5), 422)
+    assert [(e["location"], e["pointer"]) for e in body["errors"]] == [("body", "#")]
 
 
 def test_pointer_escapes_json_pointer_characters(problems):
@@ -151,6 +211,12 @@ def test_405_without_allow_gets_get_and_head(problems):
     assert problems.get("/test/no-allow").headers["allow"] == "GET, HEAD"
 
 
+def test_405_allow_header_is_matched_in_any_case(problems):
+    response = problems.get("/test/lowercase-allow")
+    problem_body(response, 405)
+    assert response.headers.get_list("allow") == ["GET"]
+
+
 def test_http_exception_keeps_its_detail_and_headers(problems):
     response = problems.get("/test/unauthorized")
     assert problem_body(response, 401)["detail"] == "Sign in first."
@@ -177,6 +243,14 @@ def test_unregistered_status_keeps_its_code_and_takes_its_class_as_title(
         "detail": "Client closed request.",
     }
     assert not [record for record in logs() if "exception" in record]
+
+
+def test_empty_detail_is_omitted(problems):
+    assert problems.get("/test/unnamed").json() == {
+        "type": "about:blank",
+        "title": "Client Error",
+        "status": 499,
+    }
 
 
 def test_unexpected_exception_is_a_safe_500_with_its_traceback_logged_once(

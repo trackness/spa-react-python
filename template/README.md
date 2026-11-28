@@ -34,7 +34,7 @@ A change takes effect only when the server starts, so restart the launcher (`tas
 
 ## Error responses
 
-Every API error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) Problem Details object served as `application/problem+json`: `type` (always `about:blank`), `title` (the HTTP status phrase), `status`, and `detail` when there is something safe to say. An unexpected failure returns 500 with no detail, and its traceback goes to the backend log.
+Every API error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) Problem Details object served as `application/problem+json`: `type` (always `about:blank`), `title` (the HTTP status phrase, or for a code with no registered phrase its RFC 9110 class name, such as `Client Error` for 499), `status`, and `detail` when there is something safe to say. An unexpected failure returns 500 with no detail, and its traceback goes to the backend log.
 
 Request validation failures return 422 with the detail `Request validation failed.` and an `errors` extension member, which the OpenAPI schema documents as `ValidationProblem`. Each entry names one invalid input: `location` (`body`, `query`, `path`, `header` or `cookie`), `pointer` (an [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901.html) JSON Pointer within that location, such as `#/pets/0/lives`; `#` for a body that is not valid JSON) and `detail` (the validation message). For example, a request body whose first pet is a cat with `lives` set to 10 gets:
 

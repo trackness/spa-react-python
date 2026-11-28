@@ -1,7 +1,14 @@
 from fastapi import APIRouter
 
 from app.main import create_app
+from app.problems import error_responses
 from app.settings import Settings
+
+items = APIRouter(tags=["items"])
+
+
+@items.get("/items/{item_id}", responses=error_responses(422))
+def read_item(item_id: int) -> None: ...
 
 
 def operations(schema):
@@ -37,6 +44,24 @@ def test_operation_ids_are_unique_function_names_and_every_operation_is_tagged(a
     assert len(ids) == len(set(ids))
     assert "healthz" in ids
     assert all(operation.get("tags") for _, _, operation in operations(app.openapi()))
+    assert app.openapi()["paths"]["/healthz"]["get"]["operationId"] == "healthz"
+
+
+def test_routes_with_input_document_validation_problems(app):
+    app.include_router(items)
+    schema = app.openapi()
+    assert schema["paths"]["/items/{item_id}"]["get"]["responses"]["422"][
+        "content"
+    ] == {
+        "application/problem+json": {
+            "schema": {"$ref": "#/components/schemas/ValidationProblem"}
+        }
+    }
+    assert "HTTPValidationError" not in schema["components"]["schemas"]
+
+
+def test_unregistered_status_is_documented_with_its_class_name():
+    assert error_responses(499)[499]["description"] == "Client Error"
 
 
 def test_schema_follows_routes_added_after_the_first_call(app):

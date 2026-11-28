@@ -1,7 +1,7 @@
 import logging
 from collections.abc import Mapping, Sequence
 from http import HTTPStatus
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import structlog
 from fastapi import FastAPI, Request
@@ -11,6 +11,7 @@ from fastapi.routing import iter_route_contexts
 from fastapi.utils import is_body_allowed_for_status_code
 from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import models_json_schema
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.routing import Match
 
@@ -43,15 +44,18 @@ class ValidationProblem(Problem):
     errors: list[FieldError]
 
 
-def problem(
-    status: int, detail: str | None = None, headers: Mapping[str, str] | None = None
-) -> JSONResponse:
-    title = (
+def _title(status: int) -> str:
+    return (
         HTTPStatus(status).phrase
         if status in HTTPStatus
         else _STATUS_CLASSES[status // 100]
     )
-    body = Problem(title=title, status=status, detail=detail)
+
+
+def problem(
+    status: int, detail: str | None = None, headers: Mapping[str, str] | None = None
+) -> JSONResponse:
+    body = Problem(title=_title(status), status=status, detail=detail)
     return JSONResponse(
         body.model_dump(exclude_none=True),
         status_code=status,
@@ -63,7 +67,7 @@ def problem(
 def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     return {
         status: {
-            "description": HTTPStatus(status).phrase,
+            "description": _title(status),
             "content": {
                 PROBLEM_MEDIA_TYPE: {
                     "schema": {
@@ -93,12 +97,13 @@ def _json_pointer(root: dict[str, Any], path: Sequence[int | str]) -> str:
             node = resolve({"$ref": mapping[element]})
             continue
         tokens.append(str(element).replace("~", "~0").replace("/", "~1"))
-        child = (
-            node.get("items", {})
-            if isinstance(element, int)
-            else node.get("properties", {}).get(element, {})
-        )
-        node = resolve(child)
+        if isinstance(element, int):
+            child = node.get("items")
+        elif element in node.get("properties", {}):
+            child = node["properties"][element]
+        else:
+            child = node.get("additionalProperties")  # a dict's value schema
+        node = resolve(child if isinstance(child, dict) else {})
     return "#" + "".join(f"/{token}" for token in tokens)
 
 
@@ -116,11 +121,14 @@ async def _validation_problem(
 ) -> JSONResponse:
     errors = exc.errors()
     body_schema: dict[str, Any] = {}
-    if any(error["loc"][0] == "body" for error in errors):
-        annotation = request.scope["route"].body_field.field_info.annotation
-        body_schema = TypeAdapter(annotation).json_schema()
+    # shortcut: body params from include-time dependencies are walked without a schema (FastAPI keeps the effective body field private), so their discriminator tags stay.
+    body_field = request.scope["route"].body_field
+    if body_field and any(error["loc"][0] == "body" for error in errors):
+        # The full FieldInfo keeps a discriminator declared on the parameter itself.
+        info = body_field.field_info
+        body_schema = TypeAdapter(Annotated[info.annotation, info]).json_schema()
     body = ValidationProblem(
-        title=HTTPStatus(422).phrase,
+        title=_title(422),
         status=422,
         detail="Request validation failed.",
         errors=[_field_error(error, body_schema) for error in errors],
@@ -135,10 +143,14 @@ async def _validation_problem(
 async def _http_problem(request: Request, exc: HTTPException) -> Response:
     if not is_body_allowed_for_status_code(exc.status_code):
         return Response(status_code=exc.status_code, headers=exc.headers)
+    # Starlette's detail for an unregistered code is "", which says nothing.
     detail = (
-        exc.detail if isinstance(exc.detail, str) and exc.status_code < 500 else None
+        exc.detail
+        if isinstance(exc.detail, str) and exc.detail and exc.status_code < 500
+        else None
     )
-    headers = dict(exc.headers or {})
+    # Case-insensitive, so a lowercase "allow" is replaced rather than duplicated.
+    headers = MutableHeaders(headers=exc.headers)
     if exc.status_code == 405:
         if "Allow" in headers:
             # Starlette's Allow lists only the first matching route's methods.
