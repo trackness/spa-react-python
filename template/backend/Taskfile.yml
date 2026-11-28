@@ -6,6 +6,11 @@ tasks:
     cmds:
       - uv sync --locked
 
+  dev:
+    desc: Run the backend with Uvicorn through the launcher, reloading on changes under app/
+    cmds:
+      - uv run python -m app.launcher --reload
+
   lint:
     desc: Lint the backend with Ruff
     cmds:
