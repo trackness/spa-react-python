@@ -1,0 +1,13 @@
+# AGENTS.md
+
+This repository is the template. It is not an application; `task init` turns `template/` into one.
+
+## Maintenance and verification
+
+- The root `Taskfile.yml` is the entry point for maintenance and verification. `task --list` shows `init`, `test` and `verify` with their descriptions.
+- Verify scaffold changes under `template/` with `task verify`, which checks initialized application output. `task test` runs only the initializer's tests, so it is not enough on its own.
+
+## Sentinels
+
+- Application files use the sentinel identifiers `ghcr.io/spa-template-owner/spa-template-app`, `SPA Template App` and `spa-template-app`, never a real project's names.
+- Apart from those sentinels, they never contain `spa-template` or `SPA Template`.

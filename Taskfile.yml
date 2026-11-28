@@ -1,0 +1,20 @@
+version: '3'
+
+tasks:
+  init:
+    desc: 'Create an application from template/ (task init -- --name NAME [--owner OWNER --repo REPO])'
+    interactive: true
+    cmds:
+      - uv run --no-project --python 3.15 initializer/init_project.py {{.CLI_ARGS}}
+
+  test:
+    desc: Run the initializer behaviour tests
+    dir: initializer
+    cmds:
+      - uv run pytest -m "not verify"
+
+  verify:
+    desc: Initialize an application in a temporary directory and run its own setup and check tasks
+    dir: initializer
+    cmds:
+      - uv run pytest -m verify -s

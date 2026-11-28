@@ -1,0 +1,18 @@
+[project]
+name = "initializer"
+version = "0.1.0"
+requires-python = ">=3.15"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest]
+strict = true
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+markers = [
+    "verify: materializes an application and runs its own setup and check tasks (task verify)",
+]
