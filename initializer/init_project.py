@@ -207,6 +207,7 @@ def write_adjacent(dest: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
         raise
 
 
+# printed for the user when the automatic rollback fails; the automatic rollback runs only the restore
 ROLLBACK_COMMANDS = (("restore", "--source=HEAD", "--staged", "--worktree", "--", "."), ("clean", "-fd"))
 
 
@@ -225,12 +226,12 @@ def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
         if (root / relative).is_dir(follow_symlinks=False):
             raise InitError(f"{relative}: is a submodule, and in-place initialization does not support submodules. Remove it with `git rm {relative}`, commit, then run init again.")
     for relative in files:
-        if link := next((parent for parent in reversed((root / relative).parents) if root in parent.parents and parent.is_symlink()), None):
-            raise InitError(f"{relative}: {link.relative_to(root)} on this path is a symbolic link, and init does not write through links. Remove the symlink or replace it with a directory, then run init again.")
+        if blocker := next((parent for parent in reversed((root / relative).parents) if root in parent.parents and os.path.lexists(parent) and not parent.is_dir(follow_symlinks=False)), None):
+            raise InitError(f"{relative}: {blocker.relative_to(root)} on this path is a file or a symbolic link where the application needs a directory, and init neither writes through nor replaces it. Move or delete it, then run init again.")
         if relative not in tracked and os.path.lexists(root / relative):
             raise InitError(f"{relative}: an untracked or ignored local file is where the application needs this file. Move or delete it, then run init again.")
     new = files.keys() - tracked
-    # the directories this run will create; git clean -fd keeps them when the user's excludes match
+    # the directories this run will create, so a rollback removes exactly those and nothing a user already had
     created = {parent for relative in new for parent in (root / relative).parents if root in parent.parents and not os.path.lexists(parent)}
     try:
         for relative in tracked:  # rendered paths too, so no write follows a tracked symlink
@@ -243,13 +244,14 @@ def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
                 parent.rmdir()
     except BaseException:
         try:
-            for relative in new:  # validation found nothing here, and git clean -fd keeps files the user's excludes match
+            for relative in new:  # validation found nothing here, so the run wrote it
                 (root / relative).unlink(missing_ok=True)
             for directory in sorted(created, key=lambda p: len(p.parts), reverse=True):
                 if os.path.lexists(directory):  # rmdir only: a directory holding anything else fails the rollback
                     directory.rmdir()
-            for command in ROLLBACK_COMMANDS:
-                git(root, *command)
+            git(root, *ROLLBACK_COMMANDS[0])  # the restore alone: git clean -fd would also delete a user's empty untracked directory
+            if leftover := git(root, "status", "--porcelain", "--untracked-files=normal").rstrip("\n"):
+                raise InitError(f"the checkout still differs from HEAD:\n{leftover}")
         except BaseException as error:  # a second Ctrl-C must not hide the recovery commands
             print(f"The rollback failed: {str(error) or type(error).__name__}", "Restore the checkout with:", *(f"git {' '.join(command)}" for command in ROLLBACK_COMMANDS), sep="\n", file=sys.stderr)
         else:

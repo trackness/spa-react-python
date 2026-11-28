@@ -80,13 +80,14 @@ def test_repeated_in_place_initialization_is_rejected(make_checkout, capsys):
     assert tree_digest(checkout) == committed
 
 
-@pytest.mark.parametrize(("repository", "rule"), [
-    ("my-app-", "must start and end with a letter or digit"),
-    ("my__app", "gives the slug 'my--app', which must be at most 64 characters"),
-    ("spa-template-trial", "contains 'spa-template' or 'SPA Template'"),
-], ids=["separators", "slug", "sentinel"])  # parse_origin admits only the character set, so that rule cannot fail here
-def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkout, capsys, repository, rule):
-    checkout = make_checkout(f"https://github.com/Example-Owner/{repository}.git")
+@pytest.mark.parametrize(("path", "rule"), [
+    ("Example-Owner/my-app-", "origin's repository: 'my-app-' must start and end with a letter or digit"),
+    ("Example-Owner/my__app", "origin's repository: 'my__app' gives the slug 'my--app', which must be at most 64 characters"),
+    ("Example-Owner/spa-template-trial", "origin's repository: 'spa-template-trial' contains 'spa-template' or 'SPA Template'"),
+    ("example..owner/app", "origin's owner: 'example..owner' must start and end with a letter or digit"),
+], ids=["separators", "slug", "sentinel", "owner-separators"])  # parse_origin admits only the character set, so that rule cannot fail here
+def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkout, capsys, path, rule):
+    checkout = make_checkout(f"https://github.com/{path}.git")
     before = tree_digest(checkout)
     assert main(ARGS, root=checkout) == 1
     err = capsys.readouterr().err
@@ -112,6 +113,16 @@ def test_tracked_submodule_is_rejected(make_checkout, capsys):
     assert main(ARGS, root=checkout) == 1
     err = capsys.readouterr().err
     assert "error: sub:" in err and "submodule" in err
+    assert tree_digest(checkout) == before
+
+
+def test_file_where_an_application_directory_belongs_is_rejected(make_checkout, capsys):
+    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
+    (checkout / ".git/info/exclude").write_text("/scripts\n")
+    (checkout / "scripts").write_text("local\n")
+    before = tree_digest(checkout)
+    assert main(ARGS, root=checkout) == 1
+    assert "error: scripts/hello.sh: scripts " in capsys.readouterr().err
     assert tree_digest(checkout) == before
 
 
@@ -204,11 +215,42 @@ def test_rollback_removes_new_files_that_excludes_match(make_checkout, fail_writ
     assert_restored(checkout, before, stage)
 
 
-def test_rollback_removes_directories_it_created_that_excludes_match(make_checkout, fail_write):
+def test_rollback_keeps_an_empty_untracked_directory(make_checkout, fail_write):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
-    (checkout / ".git/info/exclude").write_text(".github/\n")
+    (checkout / "keep-me").mkdir()  # git status cannot see an empty directory, so the run accepts the checkout
     before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
     fail_write(OSError("disk full"))
     assert main(ARGS, root=checkout) == 1
+    assert (checkout / "keep-me").is_dir()
+    assert_restored(checkout, before, stage)
+
+
+def test_rollback_reports_what_it_did_not_create(make_checkout, monkeypatch, capsys):
+    checkout = make_checkout(APP_ORIGINS["https"])
+
+    def write(path, data, mode):
+        (checkout / "foreign.txt").write_text("not the run's\n")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(init_project, "write_file", write)
+    assert main(ARGS, root=checkout) == 1
+    err = capsys.readouterr().err
+    assert "?? foreign.txt" in err.partition("Restore the checkout with:")[0] and "disk full" in err
+    assert (checkout / "foreign.txt").read_text() == "not the run's\n"
+
+
+def test_rollback_removes_directories_it_created_that_excludes_match(make_checkout, monkeypatch):
+    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
+    (checkout / ".git/info/exclude").write_text(".github/\n")
+    before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
+    real = init_project.write_file
+
+    def write(path, data, mode):
+        if (checkout / ".github").exists():  # fail on the first write after the run created .github, whatever the file order
+            raise OSError("disk full")
+        real(path, data, mode)
+
+    monkeypatch.setattr(init_project, "write_file", write)
+    assert main(ARGS, root=checkout) == 1  # 0 here means the run never created .github, so the test would check nothing
     assert not (checkout / ".github").exists()
     assert_restored(checkout, before, stage)
