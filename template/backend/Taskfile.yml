@@ -2,9 +2,10 @@ version: '3'
 
 tasks:
   setup:
-    desc: Install the backend's locked dependencies (fails if uv.lock is stale)
+    desc: Install the locked backend dependencies and migrate the local database (fails if uv.lock is stale)
     cmds:
       - uv sync --locked
+      - uv run alembic upgrade head
 
   dev:
     desc: Run the backend with Uvicorn through the launcher, reloading on changes under app/
@@ -37,6 +38,18 @@ tasks:
     cmds:
       - uv run pytest -m "not workflow and not packaged"
 
+  migrations:check:
+    desc: Migrate a temporary database to head and fail if the models have changes no revision covers
+    vars:
+      DB_DIR:
+        sh: mktemp -d
+    env:
+      DATABASE_PATH: '{{.DB_DIR}}/check.db'
+    cmds:
+      - defer: rm -rf '{{.DB_DIR}}'
+      - uv run alembic upgrade head
+      - uv run alembic check
+
   check:
     desc: Run every backend check
     cmds:
@@ -44,3 +57,4 @@ tasks:
       - task: format:check
       - task: types
       - task: test
+      - task: migrations:check

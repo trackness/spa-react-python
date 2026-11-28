@@ -13,11 +13,16 @@ from typing import Any
 
 import httpx2
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
 
+from app.db import create_engine_for
 from app.logging import configure_logging
 from app.main import create_app
 from app.settings import Settings
+
+BACKEND = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(autouse=True)
@@ -32,8 +37,21 @@ def settings(tmp_path):
 
 
 @pytest.fixture
-def app(settings):
-    return create_app(settings)
+def alembic_config(settings):
+    engine = create_engine_for(settings)
+    with engine.connect() as connection:
+        config = Config(toml_file=BACKEND / "pyproject.toml")
+        config.attributes["connection"] = connection
+        yield config
+    engine.dispose()
+
+
+@pytest.fixture
+def app(settings, alembic_config):
+    command.upgrade(alembic_config, "head")
+    app = create_app(settings)
+    yield app
+    app.state.engine.dispose()
 
 
 @pytest.fixture
