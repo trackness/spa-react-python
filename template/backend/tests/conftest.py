@@ -1,6 +1,10 @@
+import io
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app.logging import configure_logging
 from app.main import create_app
 from app.settings import Settings
 
@@ -19,6 +23,13 @@ def settings(tmp_path):
 @pytest.fixture
 def app(settings):
     return create_app(settings)
+
+
+@pytest.fixture
+def logs(app):
+    stream = io.StringIO()
+    configure_logging(app.state.settings.log_level, stream)
+    return lambda: [json.loads(line) for line in stream.getvalue().splitlines()]
 
 
 @pytest.fixture
