@@ -246,19 +246,26 @@ def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
                 parent.rmdir()
     except BaseException:
         failures: list[str] = []
-        for relative in new:  # validation found nothing here, so the run wrote it
-            _attempt(failures, (root / relative).unlink, missing_ok=True)
-        for directory in sorted(created, key=lambda p: len(p.parts), reverse=True):
-            if os.path.lexists(directory):  # rmdir only: a directory holding anything else stays
-                _attempt(failures, directory.rmdir)
-        # always attempted; the restore alone, since git clean -fd would also delete a user's empty untracked directory
-        _attempt(failures, git, root, *ROLLBACK_COMMANDS[0])
-        if leftover := (_attempt(failures, git, root, "status", "--porcelain", "--untracked-files=normal") or "").rstrip("\n"):
+        leftover = ""
+        try:
+            try:
+                for relative in new:  # validation found nothing here, so the run wrote it
+                    _attempt(failures, (root / relative).unlink, missing_ok=True)
+                for directory in sorted(created, key=lambda p: len(p.parts), reverse=True):
+                    if os.path.lexists(directory):  # rmdir only: a directory holding anything else stays
+                        _attempt(failures, directory.rmdir)
+            finally:  # the restore alone, since git clean -fd would also delete a user's empty untracked directory
+                _attempt(failures, git, root, *ROLLBACK_COMMANDS[0])
+            leftover = git(root, "status", "--porcelain", "--untracked-files=normal").rstrip("\n")
+        except BaseException as error:  # anything between the steps, even a second Ctrl-C, is reported, not raised
+            failures.append(str(error) or type(error).__name__)
+        if leftover:
             failures.append(f"the checkout still differs from HEAD:\n{leftover}")
         if failures:
+            deleted = "the untracked entries listed above (marked ??) and any empty untracked directory" if leftover else "every untracked file and directory"
             print(
                 "The rollback failed:", *failures,
-                "`git clean -fd` deletes the untracked entries listed above (marked ??) and any empty untracked directory, so move any you want to keep first. Restore the checkout with:",
+                f"`git clean -fd` deletes {deleted}, so move any you want to keep first. Restore the checkout with:",
                 *(f"git {' '.join(command)}" for command in ROLLBACK_COMMANDS), sep="\n", file=sys.stderr,
             )
         else:

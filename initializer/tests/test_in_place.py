@@ -265,6 +265,34 @@ def test_failed_removal_still_restores_every_tracked_file(make_checkout, monkeyp
     assert "Restore the checkout with:\ngit restore --source=HEAD --staged --worktree -- .\ngit clean -fd\nerror: disk full" in err
 
 
+def test_interrupt_between_rollback_steps_still_restores(make_checkout, monkeypatch, capsys):
+    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
+    stage = git(checkout, "ls-files", "--stage")
+    real_write, real_lexists = init_project.write_file, init_project.os.path.lexists
+    failed = []
+
+    def write(path, data, mode):
+        if (checkout / ".github").exists():  # fail once the run has created a directory, so the rollback has one to remove
+            failed.append(True)
+            raise OSError("disk full")
+        real_write(path, data, mode)
+
+    def lexists(path):
+        if failed:
+            raise KeyboardInterrupt  # a second Ctrl-C landing between two rollback steps
+        return real_lexists(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(init_project, "write_file", write)
+        patch.setattr(init_project.os.path, "lexists", lexists)
+        assert main(ARGS, root=checkout) == 1  # main handles the original OSError; an escaping interrupt would raise here
+    err = capsys.readouterr().err
+    assert "KeyboardInterrupt" in err.partition("Restore the checkout with:")[0] and "listed above" not in err
+    assert "Restore the checkout with:\ngit restore --source=HEAD --staged --worktree -- .\ngit clean -fd\nerror: disk full" in err
+    assert git(checkout, "ls-files", "--stage") == stage
+    assert git(checkout, "status", "--porcelain") == ""  # every tracked file is back; status cannot see the empty directories left behind
+
+
 def test_rollback_removes_directories_it_created_that_excludes_match(make_checkout, monkeypatch, capsys):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
     (checkout / ".git/info/exclude").write_text(".github/\n")
