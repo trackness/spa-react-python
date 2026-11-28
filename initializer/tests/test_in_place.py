@@ -285,7 +285,11 @@ def test_interrupt_between_rollback_steps_still_restores(make_checkout, monkeypa
     with monkeypatch.context() as patch:
         patch.setattr(init_project, "write_file", write)
         patch.setattr(init_project.os.path, "lexists", lexists)
-        assert main(ARGS, root=checkout) == 1  # main handles the original OSError; an escaping interrupt would raise here
+        try:
+            status = main(ARGS, root=checkout)
+        except KeyboardInterrupt:
+            pytest.fail("the second interrupt escaped the rollback")  # fail this test instead of aborting the session
+    assert status == 1  # main handled the original OSError
     err = capsys.readouterr().err
     assert "KeyboardInterrupt" in err.partition("Restore the checkout with:")[0] and "listed above" not in err
     assert "Restore the checkout with:\ngit restore --source=HEAD --staged --worktree -- .\ngit clean -fd\nerror: disk full" in err
