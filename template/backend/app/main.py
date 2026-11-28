@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app import health
 from app.logging import configure_logging
+from app.problems import add_problem_details, error_responses
 from app.project import PROJECT_NAME
 from app.settings import Settings, get_settings
 
@@ -9,7 +10,12 @@ from app.settings import Settings, get_settings
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
-    app = FastAPI(title=PROJECT_NAME)
+    app = FastAPI(
+        title=PROJECT_NAME,
+        generate_unique_id_function=lambda route: route.name,
+        responses=error_responses(500),
+    )
     app.state.settings = settings
+    add_problem_details(app)
     app.include_router(health.router)
     return app

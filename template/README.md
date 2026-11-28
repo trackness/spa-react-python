@@ -32,6 +32,30 @@ Set `FORWARDED_ALLOW_IPS` in the environment or in `backend/.env` to override th
 
 A change takes effect only when the server starts, so restart the launcher (`task dev`, or `python -m app.launcher`) or recreate the container (`docker compose up -d`). Hot reload restarts application code, not server configuration.
 
+## Error responses
+
+Every API error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) Problem Details object served as `application/problem+json`: `type` (always `about:blank`), `title` (the HTTP status phrase), `status`, and `detail` when there is something safe to say. An unexpected failure returns 500 with no detail, and its traceback goes to the backend log.
+
+Request validation failures return 422 with the detail `Request validation failed.` and an `errors` extension member, which the OpenAPI schema documents as `ValidationProblem`. Each entry names one invalid input: `location` (`body`, `query`, `path`, `header` or `cookie`), `pointer` (an [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901.html) JSON Pointer within that location, such as `#/pets/0/lives`; `#` for a body that is not valid JSON) and `detail` (the validation message). For example, a request body whose first pet is a cat with `lives` set to 10 gets:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Unprocessable Content",
+  "status": 422,
+  "detail": "Request validation failed.",
+  "errors": [
+    {
+      "detail": "Input should be less than or equal to 9",
+      "pointer": "#/pets/0/lives",
+      "location": "body"
+    }
+  ]
+}
+```
+
+Clients must ignore extension members they do not recognize.
+
 ## Licence
 
 Choose the licence for your own work and add it as `LICENSE`. `THIRD-PARTY-NOTICES` carries the notices for source this application includes from others, starting with the template's MIT notice; keep it with the application.

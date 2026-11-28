@@ -1,3 +1,8 @@
 # SPA Template App: agent instructions
 
 Run `task --list` in the repository root to see this application's tasks.
+
+## Backend
+
+- Request bodies that accept one of several shapes use a discriminated union (`Annotated[A | B, Field(discriminator="kind")]`), so validation errors point at the field and not at a union branch.
+- Every route declares its error statuses with `error_responses(...)` from `app.problems`.

@@ -1,0 +1,180 @@
+import logging
+from http import HTTPStatus
+from typing import Annotated, Literal
+
+import pytest
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.testclient import TestClient
+from pydantic import BaseModel, Field
+
+router = APIRouter(prefix="/test")
+raised: list[Exception] = []
+
+
+class Cat(BaseModel):
+    kind: Literal["cat"]
+    name: str
+    lives: int = Field(ge=1, le=9)
+
+
+class Dog(BaseModel):
+    kind: Literal["dog"]
+    name: str
+
+
+class Shelter(BaseModel):
+    pets: list[Annotated[Cat | Dog, Field(discriminator="kind")]] | None = None
+    labels: dict[str, int] = Field(default_factory=dict)
+
+
+@router.post("/shelters")
+def accept_shelter(shelter: Shelter) -> None: ...
+
+
+@router.get("/items/{item_id}")
+def read_item(
+    item_id: int, tags: Annotated[list[int] | None, Query()] = None
+) -> None: ...
+
+
+@router.get("/pair")
+def read_pair() -> None: ...
+
+
+@router.post("/pair")
+def write_pair() -> None: ...
+
+
+@router.get("/boom")
+def boom() -> None:
+    error = RuntimeError("secret detail")
+    raised.append(error)
+    raise error
+
+
+@router.get("/unauthorized")
+def unauthorized() -> None:
+    raise HTTPException(401, "Sign in first.", headers={"WWW-Authenticate": "Bearer"})
+
+
+@router.get("/no-allow")
+def no_allow() -> None:
+    raise HTTPException(405)
+
+
+@pytest.fixture
+def problems(app):
+    app.include_router(router)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        yield client
+
+
+def problem_body(response, status):
+    assert response.status_code == status
+    assert response.headers["content-type"] == "application/problem+json"
+    body = response.json()
+    assert (body["type"], body["title"], body["status"]) == (
+        "about:blank",
+        HTTPStatus(status).phrase,
+        status,
+    )
+    return body
+
+
+def test_optional_discriminated_list_points_at_the_field(problems):
+    body = problem_body(
+        problems.post(
+            "/test/shelters",
+            json={"pets": [{"kind": "cat", "name": "Tom", "lives": 10}]},
+        ),
+        422,
+    )
+    assert body["detail"] == "Request validation failed."
+    assert body["errors"] == [
+        {
+            "detail": "Input should be less than or equal to 9",
+            "pointer": "#/pets/0/lives",
+            "location": "body",
+        }
+    ]
+
+
+def test_pointer_escapes_json_pointer_characters(problems):
+    body = problem_body(
+        problems.post("/test/shelters", json={"labels": {"a/b~c": "x"}}), 422
+    )
+    assert [error["pointer"] for error in body["errors"]] == ["#/labels/a~1b~0c"]
+
+
+def test_malformed_json_points_at_the_whole_body(problems):
+    response = problems.post(
+        "/test/shelters",
+        content=b'{"pets": ',
+        headers={"content-type": "application/json"},
+    )
+    assert [
+        (e["location"], e["pointer"]) for e in problem_body(response, 422)["errors"]
+    ] == [("body", "#")]
+
+
+def test_path_and_query_errors_carry_their_location(problems):
+    body = problem_body(
+        problems.get("/test/items/x", params=[("tags", "1"), ("tags", "y")]), 422
+    )
+    assert {(e["location"], e["pointer"]) for e in body["errors"]} == {
+        ("path", "#/item_id"),
+        ("query", "#/tags/1"),
+    }
+
+
+def test_unknown_path_is_a_404_problem(problems):
+    assert problem_body(problems.get("/no/such/path"), 404)["detail"] == "Not Found"
+
+
+def test_405_allows_every_method_on_the_path(problems):
+    response = problems.delete("/test/pair")
+    problem_body(response, 405)
+    assert response.headers["allow"] == "GET, POST"
+
+
+def test_405_without_allow_gets_get_and_head(problems):
+    assert problems.get("/test/no-allow").headers["allow"] == "GET, HEAD"
+
+
+def test_http_exception_keeps_its_detail_and_headers(problems):
+    response = problems.get("/test/unauthorized")
+    assert problem_body(response, 401)["detail"] == "Sign in first."
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_unexpected_exception_is_a_safe_500_with_its_traceback_logged_once(
+    problems, logs
+):
+    body = problem_body(problems.get("/test/boom"), 500)
+    assert body == {
+        "type": "about:blank",
+        "title": "Internal Server Error",
+        "status": 500,
+    }
+    traced = [record for record in logs() if "exception" in record]
+    assert len(traced) == 1
+    assert "RuntimeError: secret detail" in traced[0]["exception"]
+
+
+def test_uvicorn_does_not_log_a_handled_exception_again(problems):
+    problems.get("/test/boom")
+    uvicorn_error = logging.getLogger("uvicorn.error")
+
+    def reraised(error):
+        return uvicorn_error.makeRecord(
+            "uvicorn.error",
+            logging.ERROR,
+            __file__,
+            0,
+            "Exception in ASGI application\n",
+            (),
+            (type(error), error, error.__traceback__),
+        )
+
+    assert not uvicorn_error.filter(reraised(raised[-1]))
+    assert uvicorn_error.filter(reraised(RuntimeError("never handled")))
