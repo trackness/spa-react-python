@@ -6,8 +6,9 @@ from typing import Any, Literal
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.routing import iter_route_contexts
+from fastapi.utils import is_body_allowed_for_status_code
 from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import models_json_schema
 from starlette.exceptions import HTTPException
@@ -15,6 +16,14 @@ from starlette.routing import Match
 
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 _DEFS = "#/$defs/"
+# RFC 9110 section 15 names each status class; an unregistered code takes its class name.
+_STATUS_CLASSES = {
+    1: "Informational",
+    2: "Successful",
+    3: "Redirection",
+    4: "Client Error",
+    5: "Server Error",
+}
 
 
 class Problem(BaseModel):
@@ -37,7 +46,12 @@ class ValidationProblem(Problem):
 def problem(
     status: int, detail: str | None = None, headers: Mapping[str, str] | None = None
 ) -> JSONResponse:
-    body = Problem(title=HTTPStatus(status).phrase, status=status, detail=detail)
+    title = (
+        HTTPStatus(status).phrase
+        if status in HTTPStatus
+        else _STATUS_CLASSES[status // 100]
+    )
+    body = Problem(title=title, status=status, detail=detail)
     return JSONResponse(
         body.model_dump(exclude_none=True),
         status_code=status,
@@ -118,7 +132,9 @@ async def _validation_problem(
     )
 
 
-async def _http_problem(request: Request, exc: HTTPException) -> JSONResponse:
+async def _http_problem(request: Request, exc: HTTPException) -> Response:
+    if not is_body_allowed_for_status_code(exc.status_code):
+        return Response(status_code=exc.status_code, headers=exc.headers)
     detail = (
         exc.detail if isinstance(exc.detail, str) and exc.status_code < 500 else None
     )
@@ -158,15 +174,14 @@ def add_problem_details(app: FastAPI) -> None:
     app.exception_handler(Exception)(_unexpected_problem)
     logging.getLogger("uvicorn.error").addFilter(_skip_logged_exception)
     build_openapi = app.openapi
+    problems = models_json_schema(
+        [(Problem, "serialization"), (ValidationProblem, "serialization")],
+        ref_template="#/components/schemas/{model}",
+    )[1]["$defs"]
 
     def openapi() -> dict[str, Any]:
-        if app.openapi_schema:
-            return app.openapi_schema
+        # FastAPI caches the schema and rebuilds it when routes change; the merge is idempotent.
         schema = build_openapi()
-        problems = models_json_schema(
-            [(Problem, "serialization"), (ValidationProblem, "serialization")],
-            ref_template="#/components/schemas/{model}",
-        )[1]["$defs"]
         schema.setdefault("components", {}).setdefault("schemas", {}).update(problems)
         return schema
 

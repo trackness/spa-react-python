@@ -62,6 +62,16 @@ def no_allow() -> None:
     raise HTTPException(405)
 
 
+@router.get("/not-modified")
+def not_modified() -> None:
+    raise HTTPException(304)
+
+
+@router.get("/client-closed")
+def client_closed() -> None:
+    raise HTTPException(499, "Client closed request.")
+
+
 @pytest.fixture
 def problems(app):
     app.include_router(router)
@@ -145,6 +155,28 @@ def test_http_exception_keeps_its_detail_and_headers(problems):
     response = problems.get("/test/unauthorized")
     assert problem_body(response, 401)["detail"] == "Sign in first."
     assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_status_without_a_body_gets_no_problem_body(problems):
+    response = problems.get("/test/not-modified")
+    assert response.status_code == 304
+    assert response.content == b""
+    assert "content-type" not in response.headers
+
+
+def test_unregistered_status_keeps_its_code_and_takes_its_class_as_title(
+    problems, logs
+):
+    response = problems.get("/test/client-closed")
+    assert response.status_code == 499
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.json() == {
+        "type": "about:blank",
+        "title": "Client Error",
+        "status": 499,
+        "detail": "Client closed request.",
+    }
+    assert not [record for record in logs() if "exception" in record]
 
 
 def test_unexpected_exception_is_a_safe_500_with_its_traceback_logged_once(

@@ -1,3 +1,5 @@
+from fastapi import APIRouter
+
 from app.main import create_app
 from app.settings import Settings
 
@@ -35,6 +37,21 @@ def test_operation_ids_are_unique_function_names_and_every_operation_is_tagged(a
     assert len(ids) == len(set(ids))
     assert "healthz" in ids
     assert all(operation.get("tags") for _, _, operation in operations(app.openapi()))
+
+
+def test_schema_follows_routes_added_after_the_first_call(app):
+    app.openapi()
+    router = APIRouter(tags=["late"])
+
+    @router.get("/late")
+    def late() -> None: ...
+
+    app.include_router(router)
+    schema = app.openapi()
+    assert "/late" in schema["paths"]
+    assert {"Problem", "ValidationProblem", "FieldError"} <= schema["components"][
+        "schemas"
+    ].keys()
 
 
 def test_schema_does_not_depend_on_settings(app, tmp_path):
