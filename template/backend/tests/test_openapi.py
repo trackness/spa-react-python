@@ -81,4 +81,8 @@ def test_schema_follows_routes_added_after_the_first_call(app):
 
 def test_schema_does_not_depend_on_settings(app, tmp_path):
     other = Settings(database_path=tmp_path / "other.db", port=9999, log_level="DEBUG")
-    assert create_app(other).openapi() == app.openapi()
+    other_app = create_app(other)
+    try:
+        assert other_app.openapi() == app.openapi()
+    finally:
+        other_app.state.engine.dispose()

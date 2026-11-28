@@ -1,8 +1,8 @@
 """create owners
 
-Revision ID: c4520b0378c3
+Revision ID: 3db1f631f85a
 Revises:
-Create Date: 2026-11-28 18:11:59.436263
+Create Date: 2026-11-28 18:17:42.741185
 
 """
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "c4520b0378c3"
+revision: str = "3db1f631f85a"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -25,8 +25,8 @@ def upgrade() -> None:
         "owner",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("name", sa.String(), nullable=False),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("name"),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_owner")),
+        sa.UniqueConstraint("name", name=op.f("uq_owner_name")),
     )
     op.create_table(
         "pet",
@@ -35,8 +35,13 @@ def upgrade() -> None:
         sa.Column("kind", sa.String(), nullable=False),
         sa.Column("name", sa.String(), nullable=False),
         sa.Column("lives", sa.Integer(), nullable=True),
-        sa.ForeignKeyConstraint(["owner_id"], ["owner.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
+        sa.ForeignKeyConstraint(
+            ["owner_id"],
+            ["owner.id"],
+            name=op.f("fk_pet_owner_id_owner"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_pet")),
     )
     # ### end Alembic commands ###
 

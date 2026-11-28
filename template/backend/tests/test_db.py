@@ -12,6 +12,9 @@ def test_engine_creates_a_missing_database_directory(tmp_path):
     try:
         with engine.connect() as connection:
             assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+            driver_connection = connection.connection.driver_connection
+            assert driver_connection is not None
+            assert driver_connection.autocommit is False
     finally:
         engine.dispose()
     assert settings.database_path.is_file()
