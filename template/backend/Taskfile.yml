@@ -1,0 +1,41 @@
+version: '3'
+
+tasks:
+  setup:
+    desc: Install the backend's locked dependencies (fails if uv.lock is stale)
+    cmds:
+      - uv sync --locked
+
+  lint:
+    desc: Lint the backend with Ruff
+    cmds:
+      - uv run ruff check
+
+  format:check:
+    desc: Verify the backend's formatting with Ruff
+    cmds:
+      - uv run ruff format --check
+
+  format:
+    desc: Fix lint findings, then format the backend with Ruff
+    cmds:
+      - uv run ruff check --fix
+      - uv run ruff format
+
+  types:
+    desc: Type-check the backend with ty
+    cmds:
+      - uv run ty check
+
+  test:
+    desc: Run the backend tests with coverage
+    cmds:
+      - uv run pytest -m "not workflow and not packaged"
+
+  check:
+    desc: Run every backend check
+    cmds:
+      - task: lint
+      - task: format:check
+      - task: types
+      - task: test
