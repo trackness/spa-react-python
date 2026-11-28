@@ -68,7 +68,7 @@ Review `git status`, then commit. In this mode:
 - An `--owner` or `--repo` that differs from `origin` is rejected.
 - The working tree must be clean.
 - Ignored files are never touched.
-- A submodule, or a symbolic link where an application file's directory belongs, stops the run before anything is written.
+- The run stops before anything is written if the checkout has a submodule, or if anything other than a directory (a file, tracked or ignored, or a symbolic link) sits where an application file's directory belongs.
 - A failed run is rolled back.
 - `.git` is never changed, except that rolling back a failed run may refresh the index's cached stat data, with its entries unchanged.
 

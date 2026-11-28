@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -228,6 +228,8 @@ def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
     for relative in files:
         if blocker := next((parent for parent in reversed((root / relative).parents) if root in parent.parents and os.path.lexists(parent) and not parent.is_dir(follow_symlinks=False)), None):
             raise InitError(f"{relative}: {blocker.relative_to(root)} on this path is a file or a symbolic link where the application needs a directory, and init neither writes through nor replaces it. Move or delete it, then run init again.")
+        if (root / relative).is_dir(follow_symlinks=False):
+            raise InitError(f"{relative}: a directory sits where the application needs this file. Move or delete it, and commit if it holds tracked files, then run init again.")
         if relative not in tracked and os.path.lexists(root / relative):
             raise InitError(f"{relative}: an untracked or ignored local file is where the application needs this file. Move or delete it, then run init again.")
     new = files.keys() - tracked
@@ -243,20 +245,34 @@ def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
             if parent.is_dir() and not any(parent.iterdir()):
                 parent.rmdir()
     except BaseException:
-        try:
-            for relative in new:  # validation found nothing here, so the run wrote it
-                (root / relative).unlink(missing_ok=True)
-            for directory in sorted(created, key=lambda p: len(p.parts), reverse=True):
-                if os.path.lexists(directory):  # rmdir only: a directory holding anything else fails the rollback
-                    directory.rmdir()
-            git(root, *ROLLBACK_COMMANDS[0])  # the restore alone: git clean -fd would also delete a user's empty untracked directory
-            if leftover := git(root, "status", "--porcelain", "--untracked-files=normal").rstrip("\n"):
-                raise InitError(f"the checkout still differs from HEAD:\n{leftover}")
-        except BaseException as error:  # a second Ctrl-C must not hide the recovery commands
-            print(f"The rollback failed: {str(error) or type(error).__name__}", "Restore the checkout with:", *(f"git {' '.join(command)}" for command in ROLLBACK_COMMANDS), sep="\n", file=sys.stderr)
+        failures: list[str] = []
+        for relative in new:  # validation found nothing here, so the run wrote it
+            _attempt(failures, (root / relative).unlink, missing_ok=True)
+        for directory in sorted(created, key=lambda p: len(p.parts), reverse=True):
+            if os.path.lexists(directory):  # rmdir only: a directory holding anything else stays
+                _attempt(failures, directory.rmdir)
+        # always attempted; the restore alone, since git clean -fd would also delete a user's empty untracked directory
+        _attempt(failures, git, root, *ROLLBACK_COMMANDS[0])
+        if leftover := (_attempt(failures, git, root, "status", "--porcelain", "--untracked-files=normal") or "").rstrip("\n"):
+            failures.append(f"the checkout still differs from HEAD:\n{leftover}")
+        if failures:
+            print(
+                "The rollback failed:", *failures,
+                "`git clean -fd` deletes the untracked entries listed above (marked ??) and any empty untracked directory, so move any you want to keep first. Restore the checkout with:",
+                *(f"git {' '.join(command)}" for command in ROLLBACK_COMMANDS), sep="\n", file=sys.stderr,
+            )
         else:
             print("The write failed; the checkout was restored to HEAD.", file=sys.stderr)
         raise
+
+
+def _attempt[T](failures: list[str], step: Callable[..., T], *args: object, **kwargs: object) -> T | None:
+    """Run one rollback step, recording its error instead of raising it, so the later steps still run."""
+    try:
+        return step(*args, **kwargs)
+    except BaseException as error:  # even a second Ctrl-C must not skip the restore or hide the recovery commands
+        failures.append(str(error) or type(error).__name__)
+        return None
 
 
 def _run(argv: Sequence[str] | None, root: Path) -> None:

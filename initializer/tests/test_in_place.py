@@ -42,6 +42,10 @@ def hide_untracked(c): git(c, "config", "status.showUntrackedFiles", "no"); add_
 def ignored_at_application_path(c):
     (c / ".git/info/exclude").write_text("THIRD-PARTY-NOTICES\n")
     (c / "THIRD-PARTY-NOTICES").write_text("local\n")
+def directory_at_application_path(c):  # template/docs renders to docs, which is a tracked directory in the checkout
+    (c / "template/docs").write_text("a file the application needs\n")
+    git(c, "add", "template/docs")
+    git(c, "commit", "-qm", "chore: add template/docs")
 
 
 @pytest.mark.parametrize(("setup", "args", "message"), [
@@ -49,12 +53,13 @@ def ignored_at_application_path(c):
     (add_untracked, ARGS, "notes.txt"),
     (hide_untracked, ARGS, "notes.txt"),
     (ignored_at_application_path, ARGS, "THIRD-PARTY-NOTICES"),
+    (directory_at_application_path, ARGS, "docs: a directory sits where the application needs this file"),
     (None, [*ARGS, "--owner", "someone-else"], "--owner"),
     (None, [*ARGS, "--repo", "other-repo"], "--repo"),
     (None, ["--name", "a<b"], "--name"),
     (None, [], "--name"),
 ], ids=["modified-tracked", "untracked", "untracked-hidden-by-config", "ignored-at-application-path",
-        "owner-differs", "repo-differs", "invalid-name", "missing-name"])
+        "directory-at-application-path", "owner-differs", "repo-differs", "invalid-name", "missing-name"])
 def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, setup, args, message):
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     checkout = make_checkout(APP_ORIGINS["https"])
@@ -239,7 +244,28 @@ def test_rollback_reports_what_it_did_not_create(make_checkout, monkeypatch, cap
     assert (checkout / "foreign.txt").read_text() == "not the run's\n"
 
 
-def test_rollback_removes_directories_it_created_that_excludes_match(make_checkout, monkeypatch):
+def test_failed_removal_still_restores_every_tracked_file(make_checkout, monkeypatch, capsys):
+    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
+    stage = git(checkout, "ls-files", "--stage")
+    real = init_project.write_file
+
+    def write(path, data, mode):
+        if (checkout / ".github").exists():  # something else writes into the directory the run created, so its rmdir fails
+            (checkout / ".github/foreign.txt").write_text("not the run's\n")
+            raise OSError("disk full")
+        real(path, data, mode)
+
+    monkeypatch.setattr(init_project, "write_file", write)
+    assert main(ARGS, root=checkout) == 1
+    err = capsys.readouterr().err
+    assert git(checkout, "ls-files", "--stage") == stage
+    assert git(checkout, "status", "--porcelain") == "?? .github/\n"  # every tracked file is back as committed
+    assert (checkout / ".github/foreign.txt").read_text() == "not the run's\n"
+    assert "deletes the untracked entries listed above" in err
+    assert "Restore the checkout with:\ngit restore --source=HEAD --staged --worktree -- .\ngit clean -fd\nerror: disk full" in err
+
+
+def test_rollback_removes_directories_it_created_that_excludes_match(make_checkout, monkeypatch, capsys):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
     (checkout / ".git/info/exclude").write_text(".github/\n")
     before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
@@ -252,5 +278,6 @@ def test_rollback_removes_directories_it_created_that_excludes_match(make_checko
 
     monkeypatch.setattr(init_project, "write_file", write)
     assert main(ARGS, root=checkout) == 1  # 0 here means the run never created .github, so the test would check nothing
+    assert "disk full" in capsys.readouterr().err  # the injected failure, not some earlier rejection
     assert not (checkout / ".github").exists()
     assert_restored(checkout, before, stage)
