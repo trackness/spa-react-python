@@ -8,7 +8,7 @@ The backend reads its settings from environment variables when it starts. In dev
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DATABASE_PATH` | `data/app.db` | The SQLite file, relative to `backend/`; its directory is created if missing. |
+| `DATABASE_PATH` | `data/app.db` | The SQLite file, relative to the working directory, which is `backend/` for every task; its directory is created if missing. |
 | `HOST` | `127.0.0.1` | The address the server listens on. |
 | `PORT` | `8000` | The port the server listens on. |
 | `LOG_LEVEL` | `INFO` | The log level, applied to every logger. |
@@ -30,7 +30,7 @@ Any caller in an allowed network can supply forwarded information, and so claim 
 
 Set `FORWARDED_ALLOW_IPS` in the environment or in `backend/.env` to override the default. The value replaces the whole default: a comma-separated list of addresses and CIDR ranges trusts only those, `*` trusts every source, and an empty value (`FORWARDED_ALLOW_IPS=`) trusts none.
 
-A change takes effect only when the server starts, so restart the launcher (`task dev`, or `python -m app.launcher`) or recreate the container (`docker compose up -d`). Hot reload restarts application code, not server configuration.
+A change takes effect only when the server starts, so restart the launcher (`task backend:dev`, or `python -m app.launcher` in `backend/`) or recreate the container (`docker compose up -d`). Hot reload restarts application code, not server configuration.
 
 ## Error responses
 

@@ -84,3 +84,25 @@ def test_deadlines_are_recorded_when_the_serving_phase_fails(app):
     assert before + cleanup <= app.state.shutdown_deadline <= after + cleanup
     assert app.state.shutdown_deadline - app.state.work_deadline == pytest.approx(5)
     assert app.state.http_client.is_closed
+
+
+def test_deadlines_are_recorded_when_startup_fails(app):
+    class FailsToStart:
+        async def __aenter__(self) -> None:
+            raise RuntimeError("client failed to start")
+
+        async def __aexit__(self, *exc_info: object) -> None:
+            return None
+
+    async def start() -> None:
+        async with app.router.lifespan_context(app):
+            pass
+
+    app.state.http_client = FailsToStart()
+    before = time.monotonic()
+    with pytest.raises(RuntimeError, match="client failed to start"):
+        asyncio.run(start())
+    after = time.monotonic()
+    cleanup = app.state.settings.shutdown_cleanup_timeout
+    assert before + cleanup <= app.state.shutdown_deadline <= after + cleanup
+    assert app.state.shutdown_deadline - app.state.work_deadline == pytest.approx(5)

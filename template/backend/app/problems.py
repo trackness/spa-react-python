@@ -121,7 +121,7 @@ async def _validation_problem(
 ) -> JSONResponse:
     errors = exc.errors()
     body_schema: dict[str, Any] = {}
-    # shortcut: body params from include-time dependencies are walked without a schema (FastAPI keeps the effective body field private), so their discriminator tags stay.
+    # shortcut: body parameters contributed by include-time dependencies, and a route body combined with them, are walked without their effective schema, so their discriminator tags are not stripped; upgrade when FastAPI exposes the effective body field publicly.
     body_field = request.scope["route"].body_field
     if body_field and any(error["loc"][0] == "body" for error in errors):
         # The full FieldInfo keeps a discriminator declared on the parameter itself.

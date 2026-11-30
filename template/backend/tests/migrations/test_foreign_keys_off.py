@@ -103,6 +103,11 @@ def test_shared_connection_inside_a_transaction_is_refused(alembic_config):
     connection.rollback()
 
 
+def test_offline_mode_is_refused(alembic_config):
+    with pytest.raises(CommandError, match=r"offline \(--sql\) mode is not supported"):
+        command.upgrade(alembic_config, "head", sql=True)
+
+
 def test_commands_without_steps_leave_the_shared_connection_outside_a_transaction(
     alembic_config,
 ):

@@ -67,3 +67,27 @@ def test_invalid_port_fails_validation(monkeypatch, value):
     monkeypatch.setenv("PORT", value)
     with pytest.raises(ValidationError, match="port"):
         Settings()
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("HOST", ""),
+        ("DATABASE_PATH", ""),
+        ("LOG_LEVEL", ""),
+        ("LOG_LEVEL", "verbose"),
+        ("PORT", "0"),
+        ("PORT", "65536"),
+        ("SHUTDOWN_DRAIN_TIMEOUT", "-1"),
+        ("SHUTDOWN_CLEANUP_TIMEOUT", "-1"),
+    ],
+)
+def test_invalid_setting_fails_validation_naming_it(monkeypatch, variable, value):
+    monkeypatch.setenv(variable, value)
+    with pytest.raises(ValidationError, match=rf"\n{variable.lower()}\n"):
+        Settings()
+
+
+def test_log_level_is_case_insensitive(monkeypatch):
+    monkeypatch.setenv("LOG_LEVEL", "debug")
+    assert Settings().log_level == "debug"

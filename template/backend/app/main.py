@@ -20,10 +20,11 @@ TELEMETRY_RESERVE = 5.0
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """Compose feature lifespans: SP5 enters before the client, SP6 after it, so they exit in reverse (D0-10)."""
+    """Compose feature lifespans: telemetry enters before the outbound client and the scheduler after it, so they exit in reverse order."""
     async with AsyncExitStack() as stack:
-        await stack.enter_async_context(app.state.http_client)
+        # Opened before the first entry, so a failed startup records the deadlines too.
         try:
+            await stack.enter_async_context(app.state.http_client)
             yield
         finally:
             app.state.shutdown_deadline = (
@@ -33,7 +34,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = settings or get_settings()
+    settings = settings if settings is not None else get_settings()
     configure_logging(settings.log_level)
     engine = create_engine_for(settings)
     session_factory = sessionmaker(engine, expire_on_commit=False)

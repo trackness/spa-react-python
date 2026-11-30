@@ -43,12 +43,11 @@ tasks:
     vars:
       DB_DIR:
         sh: mktemp -d
-    env:
-      DATABASE_PATH: '{{.DB_DIR}}/check.db'
     cmds:
       - defer: rm -rf '{{.DB_DIR}}'
-      - uv run alembic upgrade head
-      - uv run alembic check
+      # A command prefix, unlike env:, wins over an exported DATABASE_PATH.
+      - DATABASE_PATH='{{.DB_DIR}}/check.db' uv run alembic upgrade head
+      - DATABASE_PATH='{{.DB_DIR}}/check.db' uv run alembic check
 
   check:
     desc: Run every backend check

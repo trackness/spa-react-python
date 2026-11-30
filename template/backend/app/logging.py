@@ -8,7 +8,7 @@ HANDLER_NAME = "app"
 
 
 def configure_logging(level: str, stream: TextIO | None = None) -> None:
-    stream = stream or sys.stdout
+    stream = stream if stream is not None else sys.stdout
     shared = [
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,

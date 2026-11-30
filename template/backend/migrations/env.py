@@ -97,6 +97,12 @@ def run(connection: Connection) -> None:
     connection.commit()
 
 
+if context.is_offline_mode():
+    raise CommandError(
+        "offline (--sql) mode is not supported: the SQLite foreign-key procedure "
+        "reads and sets PRAGMAs on a live connection, which a SQL script cannot do"
+    )
+
 # A caller-provided connection (Alembic's connection sharing) is used as is.
 shared_connection = config.attributes.get("connection")
 if shared_connection is not None:
