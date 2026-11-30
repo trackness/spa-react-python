@@ -1,0 +1,56 @@
+import time
+from collections.abc import AsyncGenerator
+from contextlib import AsyncExitStack, asynccontextmanager
+
+import httpx2
+from fastapi import FastAPI
+from sqlalchemy.orm import sessionmaker
+
+from app import health
+from app.db import create_engine_for
+from app.http_client import add_outbound_error_handlers
+from app.logging import configure_logging
+from app.owners import routes as owners_routes
+from app.problems import add_problem_details, error_responses
+from app.project import PROJECT_NAME
+from app.settings import Settings, get_settings
+
+TELEMETRY_RESERVE = 5.0
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    """Compose feature lifespans: telemetry enters before the outbound client and the scheduler after it, so they exit in reverse order."""
+    async with AsyncExitStack() as stack:
+        # Opened before the first entry, so a failed startup records the deadlines too.
+        try:
+            await stack.enter_async_context(app.state.http_client)
+            yield
+        finally:
+            app.state.shutdown_deadline = (
+                time.monotonic() + app.state.settings.shutdown_cleanup_timeout
+            )
+            app.state.work_deadline = app.state.shutdown_deadline - TELEMETRY_RESERVE
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings if settings is not None else get_settings()
+    configure_logging(settings.log_level)
+    engine = create_engine_for(settings)
+    session_factory = sessionmaker(engine, expire_on_commit=False)
+    http_client = httpx2.AsyncClient()
+    app = FastAPI(
+        title=PROJECT_NAME,
+        generate_unique_id_function=lambda route: route.name,
+        responses=error_responses(500),
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+    app.state.engine = engine
+    app.state.session_factory = session_factory
+    app.state.http_client = http_client
+    add_problem_details(app)
+    add_outbound_error_handlers(app)
+    app.include_router(health.router)
+    app.include_router(owners_routes.router)
+    return app

@@ -2,11 +2,15 @@
 
 ## Branches and pull requests
 
-Make every change on a feature branch. It reaches `main` only through a pull request raised from that branch. Never commit to `main` and never merge into it locally.
+- A change reaches `main` only through a pull request raised from that branch.
+- Never merge into `main` locally.
+- After a pull request is merged, switch to `main` and fast-forward it to `origin/main`.
 
 ## Review findings
 
-Fix every review finding that can be fixed, including minor ones, not only Critical and Important. Leave a minor finding unfixed only when fixing it would contradict an agreed requirement or cannot be done safely. In the handoff, list each finding left unfixed and the reason.
+- Fix every review finding that can be fixed, including minor ones.
+- Leave a minor finding unfixed only when fixing it would contradict an agreed requirement or cannot be done safely.
+- In the handoff, list each finding left unfixed and the reason.
 
 ## Spec gaps
 

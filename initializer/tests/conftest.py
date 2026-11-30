@@ -17,8 +17,9 @@ def isolated_git(monkeypatch, tmp_path_factory):
     for name in [name for name in os.environ if name.startswith("GIT_")]:
         monkeypatch.delenv(name)
     config = tmp_path_factory.mktemp("gitconfig") / "config"
-    # git still reads ~/.config/git/ignore and attributes under GIT_CONFIG_GLOBAL unless these are set
-    config.write_text(f"[core]\n\texcludesFile = {os.devnull}\n\tattributesFile = {os.devnull}\n")
+    # git still reads ~/.config/git/ignore and attributes under GIT_CONFIG_GLOBAL unless these are set;
+    # detached auto-maintenance after a commit would repack .git/objects while a test digests the tree
+    config.write_text(f"[core]\n\texcludesFile = {os.devnull}\n\tattributesFile = {os.devnull}\n[maintenance]\n\tauto = false\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     previous = os.umask(0o022)  # under umask 002 git restore writes 0664 and 0775, which no copied checkout holds

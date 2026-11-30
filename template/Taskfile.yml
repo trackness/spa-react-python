@@ -1,3 +1,22 @@
 version: '3'
 
-tasks: {}
+includes:
+  backend:
+    taskfile: backend/Taskfile.yml
+    dir: backend
+
+tasks:
+  setup:
+    desc: Install project dependencies and prepare the local database, without starting servers
+    cmds:
+      - task: backend:setup
+
+  check:
+    desc: Run every project check that needs no Docker
+    cmds:
+      - task: backend:check
+
+  format:
+    desc: Apply the project's formatters
+    cmds:
+      - task: backend:format

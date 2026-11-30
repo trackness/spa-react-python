@@ -1,0 +1,59 @@
+version: '3'
+
+tasks:
+  setup:
+    desc: Install the locked backend dependencies and migrate the local database (fails if uv.lock is stale)
+    cmds:
+      - uv sync --locked
+      - uv run alembic upgrade head
+
+  dev:
+    desc: Run the backend with Uvicorn through the launcher, reloading on changes under app/
+    cmds:
+      - uv run python -m app.launcher --reload
+
+  lint:
+    desc: Lint the backend with Ruff
+    cmds:
+      - uv run ruff check
+
+  format:check:
+    desc: Verify the backend's formatting with Ruff
+    cmds:
+      - uv run ruff format --check
+
+  format:
+    desc: Fix lint findings, then format the backend with Ruff
+    cmds:
+      - uv run ruff check --fix
+      - uv run ruff format
+
+  types:
+    desc: Type-check the backend with ty
+    cmds:
+      - uv run ty check
+
+  test:
+    desc: Run the backend tests with coverage
+    cmds:
+      - uv run pytest -m "not workflow and not packaged"
+
+  migrations:check:
+    desc: Migrate a temporary database to head and fail if the models have changes no revision covers
+    vars:
+      DB_DIR:
+        sh: mktemp -d
+    cmds:
+      - defer: rm -rf '{{.DB_DIR}}'
+      # A command prefix, unlike env:, wins over an exported DATABASE_PATH.
+      - DATABASE_PATH='{{.DB_DIR}}/check.db' uv run alembic upgrade head
+      - DATABASE_PATH='{{.DB_DIR}}/check.db' uv run alembic check
+
+  check:
+    desc: Run every backend check
+    cmds:
+      - task: lint
+      - task: format:check
+      - task: types
+      - task: test
+      - task: migrations:check
