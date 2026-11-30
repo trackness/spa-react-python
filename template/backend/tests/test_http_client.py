@@ -1,3 +1,4 @@
+import asyncio
 import time
 from http import HTTPStatus
 
@@ -68,3 +69,18 @@ def test_shutdown_records_the_cleanup_deadlines(app):
     cleanup = app.state.settings.shutdown_cleanup_timeout
     assert before + cleanup <= app.state.shutdown_deadline <= after + cleanup
     assert app.state.shutdown_deadline - app.state.work_deadline == pytest.approx(5)
+
+
+def test_deadlines_are_recorded_when_the_serving_phase_fails(app):
+    async def serve_and_fail() -> None:
+        async with app.router.lifespan_context(app):
+            raise RuntimeError("serving failed")
+
+    before = time.monotonic()
+    with pytest.raises(RuntimeError, match="serving failed"):
+        asyncio.run(serve_and_fail())
+    after = time.monotonic()
+    cleanup = app.state.settings.shutdown_cleanup_timeout
+    assert before + cleanup <= app.state.shutdown_deadline <= after + cleanup
+    assert app.state.shutdown_deadline - app.state.work_deadline == pytest.approx(5)
+    assert app.state.http_client.is_closed

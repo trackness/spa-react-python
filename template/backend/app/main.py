@@ -23,11 +23,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Compose feature lifespans: SP5 enters before the client, SP6 after it, so they exit in reverse (D0-10)."""
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(app.state.http_client)
-        yield
-        app.state.shutdown_deadline = (
-            time.monotonic() + app.state.settings.shutdown_cleanup_timeout
-        )
-        app.state.work_deadline = app.state.shutdown_deadline - TELEMETRY_RESERVE
+        try:
+            yield
+        finally:
+            app.state.shutdown_deadline = (
+                time.monotonic() + app.state.settings.shutdown_cleanup_timeout
+            )
+            app.state.work_deadline = app.state.shutdown_deadline - TELEMETRY_RESERVE
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
