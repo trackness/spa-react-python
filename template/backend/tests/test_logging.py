@@ -2,11 +2,17 @@ import io
 import json
 import logging
 
+import pytest
 import structlog
 
 from app.logging import configure_logging
 
 LOG_KEYS = {"event", "level", "logger", "timestamp"}
+
+
+class Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
 
 
 def test_application_and_library_records_share_one_shape(logs):
@@ -46,6 +52,16 @@ def test_level_applies_to_every_logger():
     assert [json.loads(line)["event"] for line in stream.getvalue().splitlines()] == [
         "shown"
     ]
+
+
+def test_a_terminal_gets_console_output_instead_of_json():
+    stream = Terminal()
+    configure_logging("INFO", stream)
+    structlog.get_logger("app.example").info("owner created")
+    output = stream.getvalue()
+    assert "owner created" in output
+    with pytest.raises(ValueError):
+        json.loads(output)
 
 
 def test_reconfiguring_replaces_only_its_own_handler():

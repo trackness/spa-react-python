@@ -31,9 +31,11 @@ def test_other_integrity_errors_are_not_reported_as_duplicates(app):
     def add_pet_without_owner(session, flush_context, instances):
         session.add(Pet(owner_id=999, kind="dog", name="Orphan"))
 
-    with TestClient(app, raise_server_exceptions=False) as client:
-        response = client.post("/api/owners", json={"name": "Ada", "pets": [TOM]})
-    event.remove(factory, "before_flush", add_pet_without_owner)
+    try:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            response = client.post("/api/owners", json={"name": "Ada", "pets": [TOM]})
+    finally:
+        event.remove(factory, "before_flush", add_pet_without_owner)
     assert response.status_code == 500
     assert response.headers["content-type"] == "application/problem+json"
     with owned_session(factory) as session:

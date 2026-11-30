@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import io
 import json
+import logging
 import os
 import signal
 import socket
@@ -16,6 +17,7 @@ from typing import Any
 
 import httpx2
 import pytest
+import structlog
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -34,6 +36,18 @@ BACKEND = Path(__file__).resolve().parents[1]
 def isolated_environment(monkeypatch):
     for name, field in Settings.model_fields.items():
         monkeypatch.delenv(str(field.validation_alias or name).upper(), raising=False)
+
+
+@pytest.fixture(autouse=True)
+def restored_logging():
+    # pytest attaches the same capture handlers in every phase, so the list saved
+    # during setup is exactly what teardown must keep.
+    root = logging.getLogger()
+    level, handlers = root.level, root.handlers[:]
+    yield
+    root.setLevel(level)
+    root.handlers[:] = handlers
+    structlog.reset_defaults()
 
 
 @pytest.fixture
@@ -146,6 +160,7 @@ def launcher(launcher_env, tmp_path):
                 env=launcher_env(HOST=host, PORT=str(port), **env),
                 stdout=sink,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
         launched = Launched(
             f"http://{f'[{host}]' if ':' in host else host}:{port}", process, log
@@ -154,15 +169,16 @@ def launcher(launcher_env, tmp_path):
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             assert process.poll() is None, log.read_text()
-            try:
+            with contextlib.suppress(httpx2.TransportError):
                 if httpx2.get(f"{launched.url}/healthz").status_code == 200:
                     return launched
-            except httpx2.TransportError:
-                time.sleep(0.1)
+            time.sleep(0.1)
         pytest.fail(f"launcher did not answer within 20 seconds:\n{log.read_text()}")
 
     yield start
     for launched in started:
-        if launched.process.poll() is None:
-            launched.process.kill()
-            launched.process.wait()
+        # The group includes the --reload worker, which outlives a killed reloader.
+        # macOS reports a group left with only an unreaped zombie as EPERM.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(launched.process.pid, signal.SIGKILL)
+        launched.process.wait()

@@ -34,6 +34,10 @@ markers = [
     "packaged: checks against the packaged image run by task image:check, not by backend:test",
 ]
 
+[tool.coverage.run]
+# Measures the launcher, which the tests run only as a separate process.
+patch = ["subprocess"]
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
