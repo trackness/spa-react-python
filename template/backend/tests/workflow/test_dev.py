@@ -41,11 +41,28 @@ def healthy(url: str) -> bool:
 
 
 def group_gone(pgid: int) -> bool:
+    # macOS reports a group left with only an unreaped zombie as EPERM.
     try:
         os.killpg(pgid, 0)
-    except ProcessLookupError:
+    except ProcessLookupError, PermissionError:
         return True
     return False
+
+
+def process_groups(pid: int) -> set[int]:
+    # pnpm runs a script without a terminal in a process group of its own, so pid's group alone misses Vite.
+    ps = subprocess.run(
+        ["ps", "-A", "-o", "pid=,ppid=,pgid="],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rows = [[int(field) for field in line.split()] for line in ps.stdout.splitlines()]
+    tree, size = {pid}, 0
+    while len(tree) != size:
+        size = len(tree)
+        tree |= {child for child, parent, _ in rows if parent in tree}
+    return {group for child, _, group in rows if child in tree}
 
 
 def test_task_dev_serves_the_first_page_and_stops_on_ctrl_c(tmp_path):
@@ -76,12 +93,17 @@ def test_task_dev_serves_the_first_page_and_stops_on_ctrl_c(tmp_path):
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
+    groups: set[int] = set()
     try:
         wait_until(
             lambda: f"Open {url}" in output() or dev.poll() is not None, 600, output
         )  # setup:if-needed may install first
         assert f"Open {url}" in output(), output()
-        wait_until(lambda: healthy(f"{url}/healthz"), 60, output)
+        wait_until(
+            lambda: healthy(f"{url}/healthz") or dev.poll() is not None, 60, output
+        )
+        assert dev.poll() is None, output()
+        groups = process_groups(dev.pid)
         e2e = subprocess.run(
             ["pnpm", "exec", "playwright", "test", "e2e/first-run.spec.ts"],
             cwd=APP / "frontend",
@@ -95,17 +117,20 @@ def test_task_dev_serves_the_first_page_and_stops_on_ctrl_c(tmp_path):
         )  # what the terminal sends the foreground group on Ctrl-C
         dev.wait(timeout=budget)
         wait_until(
-            lambda: group_gone(dev.pid),
+            lambda: all(map(group_gone, groups)),
             budget - (time.monotonic() - interrupted),
             output,
         )
     finally:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(dev.pid, signal.SIGKILL)
+        groups |= {dev.pid, *process_groups(dev.pid)}
+        # PermissionError: see group_gone.
+        for group in groups:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(group, signal.SIGKILL)
         dev.wait()
         deadline = time.monotonic() + 10
         while (
-            not group_gone(dev.pid) and time.monotonic() < deadline
+            not all(map(group_gone, groups)) and time.monotonic() < deadline
         ):  # no killed process may still write the marker
             time.sleep(0.05)
         if saved_marker is None:
