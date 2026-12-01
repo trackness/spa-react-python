@@ -17,6 +17,7 @@ describe("pointerToFieldName", () => {
   test.each([
     ["#/pets/0/lives", "pets[0].lives"],
     ["#/name", "name"],
+    ["/name", "name"],
     ["#/labels/a~1b~0c", "labels.a/b~c"],
     ["#", ""],
   ])("%s becomes %s", (pointer, name) =>
@@ -39,6 +40,32 @@ describe("formErrorsFromProblem", () => {
       },
     });
   });
+
+  test("body errors on one field keep every message, in order", () => {
+    const problem = validation([
+      { detail: "Value error, too short", pointer: "#/name", location: "body" },
+      {
+        detail: "Value error, not a name",
+        pointer: "#/name",
+        location: "body",
+      },
+    ]);
+    expect(formErrorsFromProblem(problem)).toEqual({
+      fields: {
+        name: { message: "Value error, too short Value error, not a name" },
+      },
+    });
+  });
+
+  test.each([
+    [validation([]), "Request validation failed."],
+    [{ ...validation([]), detail: null }, GENERIC_ERROR],
+  ])(
+    "a validation problem with no errors shows its detail",
+    (problem, form) => {
+      expect(formErrorsFromProblem(problem)).toEqual({ form, fields: {} });
+    },
+  );
 
   test("errors that name no form field become the form error", () => {
     const problem = validation([
