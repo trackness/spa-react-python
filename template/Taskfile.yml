@@ -22,9 +22,45 @@ tasks:
       - task: frontend:lint
       - task: frontend:format:check
       - task: frontend:types
+      - task: check:api
 
   format:
     desc: Apply the project's formatters
     cmds:
       - task: backend:format
       - task: frontend:format
+
+  api:generate:
+    desc: Export the OpenAPI schema from the backend without a server, then regenerate the frontend API client from it
+    cmds:
+      - task: api:schema
+        vars: { SCHEMA: ../frontend/openapi.json }
+      - task: api:client
+
+  check:api:
+    desc: Fail if the committed OpenAPI schema or generated client differs from a fresh export, including added or removed files
+    vars:
+      FRESH:
+        sh: mktemp -d "${TMPDIR:-/tmp}/check-api.XXXXXX"
+    cmds:
+      - defer: rm -rf '{{.FRESH}}'
+      - task: api:schema
+        vars: { SCHEMA: '{{.FRESH}}/openapi.json' }
+      - task: api:client
+        vars: { CLIENT_DIR: '{{.FRESH}}/client' }
+      - git diff --no-index --exit-code frontend/openapi.json '{{.FRESH}}/openapi.json'
+      - git diff --no-index --exit-code frontend/src/client '{{.FRESH}}/client'
+
+  api:schema:
+    internal: true
+    dir: backend
+    cmds:
+      - uv run python -m app.openapi '{{.SCHEMA}}'
+
+  api:client:
+    internal: true
+    dir: frontend
+    env:
+      API_CLIENT_DIR: '{{.CLIENT_DIR}}'
+    cmds:
+      - pnpm exec openapi-ts
