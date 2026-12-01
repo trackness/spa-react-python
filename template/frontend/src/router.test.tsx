@@ -64,6 +64,7 @@ async function open(path: string) {
 
 test("a slow navigation shows the loading status after the default delay", async () => {
   await open("/slow");
+  expect(page.getByRole("status").query()).toBeNull();
   await expect
     .element(page.getByRole("status"), { timeout: 2000 })
     .toHaveTextContent("Loading…");
