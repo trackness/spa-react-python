@@ -5,7 +5,7 @@ FROM node:26-trixie-slim AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 # pnpm's version is declared once, in devEngines.packageManager.
-RUN npm install -g pnpm@$(node -p "require('./package.json').devEngines.packageManager.version")
+RUN npm install -g --allow-scripts=pnpm pnpm@$(node -p "require('./package.json').devEngines.packageManager.version")
 # A full install, which also installs the Node.js that devEngines.runtime declares; the build runs on it.
 RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
