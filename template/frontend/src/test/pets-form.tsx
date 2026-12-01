@@ -47,6 +47,7 @@ export function PetsForm({
         {(field) => {
           const isInvalid =
             field.state.meta.isTouched && !field.state.meta.isValid;
+          const errorId = `${field.name}-error`;
           return (
             <Field data-invalid={isInvalid}>
               <FieldLabel htmlFor={field.name}>Lives</FieldLabel>
@@ -54,14 +55,17 @@ export function PetsForm({
                 id={field.name}
                 name={field.name}
                 type="number"
-                value={field.state.value ?? ""}
+                value={Number.isNaN(field.state.value) ? "" : field.state.value}
                 aria-invalid={isInvalid}
+                aria-describedby={isInvalid ? errorId : undefined}
                 onBlur={field.handleBlur}
                 onChange={(event) =>
                   field.handleChange(event.target.valueAsNumber)
                 }
               />
-              {isInvalid && <FieldError errors={field.state.meta.errors} />}
+              {isInvalid && (
+                <FieldError id={errorId} errors={field.state.meta.errors} />
+              )}
             </Field>
           );
         }}

@@ -51,6 +51,9 @@ test("FastAPI’s message lands on pets[0].lives", async () => {
   await expect
     .element(page.getByLabelText("Lives"))
     .toHaveAttribute("aria-invalid", "true");
+  await expect
+    .element(page.getByLabelText("Lives"))
+    .toHaveAccessibleDescription("Input should be less than or equal to 9");
 });
 
 function OwnersWithCreate({ name }: { name: string }) {
@@ -63,11 +66,13 @@ function OwnersWithCreate({ name }: { name: string }) {
   });
   return (
     <>
-      <ul aria-label="Owners">
-        {owners.data?.map((owner) => (
-          <li key={owner.id}>{owner.name}</li>
-        ))}
-      </ul>
+      {owners.isSuccess && (
+        <ul aria-label="Owners">
+          {owners.data.map((owner) => (
+            <li key={owner.id}>{owner.name}</li>
+          ))}
+        </ul>
+      )}
       <button
         type="button"
         onClick={() => create.mutate({ body: { name, pets: [] } })}

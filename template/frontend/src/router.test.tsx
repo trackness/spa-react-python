@@ -22,6 +22,10 @@ const flakyQuery = {
       : Promise.resolve("Recovered"),
 };
 
+function Flaky() {
+  return <p>{useSuspenseQuery(flakyQuery).data}</p>;
+}
+
 const root = createRootRouteWithContext<RouterContext>()({ component: Outlet });
 const home = createRoute({
   getParentRoute: () => root,
@@ -31,23 +35,26 @@ const home = createRoute({
 const slow = createRoute({
   getParentRoute: () => root,
   path: "/slow",
-  loader: () => new Promise((resolve) => setTimeout(resolve, 1500)),
+  loader: () => new Promise((resolve) => setTimeout(resolve, 2500)),
   component: () => <p>Slow page</p>,
 });
 const flaky = createRoute({
   getParentRoute: () => root,
   path: "/flaky",
   loader: ({ context }) => context.queryClient.ensureQueryData(flakyQuery),
-  component: function Flaky() {
-    return <p>{useSuspenseQuery(flakyQuery).data}</p>;
-  },
+  component: Flaky,
+});
+const flakyWithoutLoader = createRoute({
+  getParentRoute: () => root,
+  path: "/flaky-without-loader",
+  component: Flaky,
 });
 
 async function open(path: string) {
   const queryClient = testQueryClient();
   const history = createMemoryHistory({ initialEntries: [path] });
   const router = createRouter({
-    routeTree: root.addChildren([home, slow, flaky]),
+    routeTree: root.addChildren([home, slow, flaky, flakyWithoutLoader]),
     context: { queryClient },
     history,
     ...routerDefaults,
@@ -61,7 +68,7 @@ test("a slow navigation shows the loading status after the default delay", async
     .element(page.getByRole("status"), { timeout: 2000 })
     .toHaveTextContent("Loading…");
   await expect
-    .element(page.getByText("Slow page"), { timeout: 3000 })
+    .element(page.getByText("Slow page"), { timeout: 5000 })
     .toBeVisible();
 });
 
@@ -77,6 +84,16 @@ test("an unknown route shows not found with a link home", async () => {
 test("Try again recovers after a transient failure", async () => {
   failuresLeft = 1;
   await open("/flaky");
+  await expect
+    .element(page.getByRole("status"))
+    .toHaveTextContent("Something went wrong.");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect.element(page.getByText("Recovered")).toBeVisible();
+});
+
+test("Try again refetches a failed query that no loader reads", async () => {
+  failuresLeft = 1;
+  await open("/flaky-without-loader");
   await expect
     .element(page.getByRole("status"))
     .toHaveTextContent("Something went wrong.");
