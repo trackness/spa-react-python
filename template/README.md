@@ -2,6 +2,39 @@
 
 This application was created from the [spa-react-python](https://github.com/trackness/spa-react-python) template.
 
+## Prerequisites
+
+- git.
+- [Task](https://taskfile.dev/docs/installation/), the entry point for every command in this application.
+- [uv](https://docs.astral.sh/uv/), which downloads CPython 3.15 when it is missing.
+- [pnpm](https://pnpm.io/installation) at exactly the version in `frontend/package.json` under `devEngines.packageManager`, installed with pnpm's standalone installer and `PNPM_VERSION` set to that version.
+- Docker, for the production image.
+
+Node.js needs no separate install: pnpm installs the version `devEngines.runtime` declares into the project.
+
+## Getting started
+
+- `task setup` installs the backend and frontend dependencies and the Chromium build the browser tests use, and migrates the local SQLite database, without starting servers.
+- On Linux, Chromium also needs system libraries: run `pnpm --dir frontend exec playwright install-deps chromium` once (it asks for `sudo`).
+- pnpm asks before a dependency may run build scripts or provide agent skills. This project's answers are in `frontend/pnpm-workspace.yaml`, which declines the agent skills that `@tanstack/react-router` and `@tanstack/router-plugin` offer. When pnpm reports packages awaiting approval after a dependency is added or updated, answer with `pnpm approve` in `frontend/` and commit the file.
+- `task dev` runs setup first whenever a manifest, lockfile or migration has changed since it last succeeded, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
+- First-page check: open that URL. The page shows the application's name at once, then "API connected". "Connecting to API…" means the request is in flight, and "Couldn’t reach the API" means the browser could not reach FastAPI through Vite's proxy. The status describes browser-to-API connectivity only.
+- Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api` and `/healthz` to the backend's `PORT`, so the browser always uses origin-relative URLs. Vite reads `PORT` from the environment only, while the backend also loads `backend/.env` into its own environment without overriding a variable already set. To run the backend on another port under `task dev`, set `PORT` in the environment (`PORT=8001 task dev`), not in `backend/.env`.
+- Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the shutdown budget (see Configuration). A second Ctrl-C forces an immediate exit and skips that cleanup.
+
+## Checks
+
+- `task check` runs every check that needs no Docker, in order: the backend checks; ESLint; Prettier; the TypeScript 7 type check (route tree generated first); the Vitest `unit` and `browser` projects with coverage; `check:api` (the committed schema and client match a fresh export); and `check:dev` (`task dev` at a pseudo-terminal on free ports, the first page in Chromium, then Ctrl-C, and again with one server failing).
+- `task --list` shows every task with its description, and any single check can run on its own, for example `task frontend:test`.
+- Coverage is informational: from `frontend/`, `pnpm exec vitest run --coverage` prints line and branch coverage, without the generated client and route tree.
+- Browser tests run headless. The contract tests start their own backend on a free port, against a temporary database.
+- `task frontend:e2e` runs the Playwright suite against a running instance at `BASE_URL`, by default `task dev` at `http://localhost:5173`, so start `task dev` first.
+- `task format` applies Ruff and Prettier.
+
+## API client
+
+`frontend/src/client/` and `frontend/openapi.json` are generated and committed. After any change to the backend's routes or models, `task api:generate` exports the schema from the code, without a running server, and regenerates the client; commit both with the API change. `task check:api` fails when they are stale.
+
 ## Configuration
 
 The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`, and a variable set in the environment wins over the file. An invalid value, an empty one included, stops startup with an error naming the setting.
@@ -57,6 +90,12 @@ Request validation failures return 422 with the detail `Request validation faile
 Clients must ignore extension members they do not recognize.
 
 An outbound call that fails, and that the application lets propagate, returns 504 (Gateway Timeout) when it timed out and 502 (Bad Gateway) otherwise, with no upstream details in the body.
+
+## Updating toolchain versions
+
+- Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check`. That one declaration is what local development, the image build and CI use.
+- pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install` and `task check`.
+- TypeScript: TypeScript 7 is the `typescript7` alias (`npm:typescript`), and TypeScript 6 stays installed as `typescript` (`npm:@typescript/typescript6`) only because typescript-eslint and Hey API still need its compiler API. Update each with `pnpm --dir frontend add -D` and the same alias form. Once stable releases of both tools support TypeScript 7, remove the TypeScript 6 alias, install TypeScript 7 as `typescript`, and drop `typescript7`.
 
 ## Licence
 

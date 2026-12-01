@@ -1,22 +1,102 @@
-version: '3'
+version: "3"
 
 includes:
   backend:
     taskfile: backend/Taskfile.yml
     dir: backend
+  frontend:
+    taskfile: frontend/Taskfile.yml
+    dir: frontend
 
 tasks:
   setup:
-    desc: Install project dependencies and prepare the local database, without starting servers
+    desc: Install backend and frontend dependencies and migrate the local database, without starting servers
     cmds:
       - task: backend:setup
+      - task: frontend:setup
+      # setup:if-needed's marker, written only once every step above has succeeded.
+      - mkdir -p .task
+      - touch .task/setup.stamp
+
+  dev:
+    desc: Run Uvicorn and Vite with reload, running setup first if its inputs changed (Ctrl-C stops both)
+    deps: [setup:if-needed]
+    cmds:
+      - task: dev:servers
+
+  setup:if-needed:
+    internal: true
+    method: timestamp
+    sources:
+      - backend/pyproject.toml
+      - backend/uv.lock
+      - backend/migrations/**/*.py
+      - frontend/package.json
+      - frontend/pnpm-lock.yaml
+      - frontend/pnpm-workspace.yaml
+    generates:
+      - .task/setup.stamp
+    cmds:
+      - task: setup
+
+  dev:servers:
+    internal: true
+    deps: [backend:dev, frontend:dev]
+
+  check:dev:
+    desc: Start task dev at a pseudo-terminal on free ports, load the first page in Chromium, press Ctrl-C and check every process stopped, also with one server failing
+    dir: backend
+    cmds:
+      - uv run pytest -m workflow --no-cov
 
   check:
     desc: Run every project check that needs no Docker
     cmds:
       - task: backend:check
+      - task: frontend:lint
+      - task: frontend:format:check
+      - task: frontend:types
+      - task: frontend:test
+      - task: check:api
+      - task: check:dev
 
   format:
     desc: Apply the project's formatters
     cmds:
       - task: backend:format
+      - task: frontend:format
+
+  api:generate:
+    desc: Export the OpenAPI schema from the backend without a server, then regenerate the frontend API client from it
+    cmds:
+      - task: api:schema
+        vars: { SCHEMA: ../frontend/openapi.json }
+      - task: api:client
+
+  check:api:
+    desc: Fail if the committed OpenAPI schema or generated client differs from a fresh export, including added or removed files
+    vars:
+      # Task reuses a dynamic variable's result for identical command text within a run, so this must not be backend:migrations:check's bare mktemp -d.
+      FRESH:
+        sh: mktemp -d "${TMPDIR:-/tmp}/check-api.XXXXXX"
+    cmds:
+      - defer: rm -rf '{{.FRESH}}'
+      - task: api:schema
+        vars: { SCHEMA: "{{.FRESH}}/openapi.json" }
+      - task: api:client
+        vars: { CLIENT_DIR: "{{.FRESH}}/client" }
+      - git diff --no-index --exit-code frontend/openapi.json '{{.FRESH}}/openapi.json'
+      - git diff --no-index --exit-code frontend/src/client '{{.FRESH}}/client'
+
+  api:schema:
+    internal: true
+    dir: backend
+    cmds:
+      - uv run python -m app.openapi '{{.SCHEMA}}'
+
+  api:client:
+    internal: true
+    dir: frontend
+    cmds:
+      # A command prefix, unlike env:, wins over an exported API_CLIENT_DIR.
+      - API_CLIENT_DIR='{{.CLIENT_DIR}}' pnpm exec openapi-ts
