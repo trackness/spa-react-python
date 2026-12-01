@@ -7,6 +7,12 @@ tasks:
       - pnpm install --frozen-lockfile
       - pnpm exec playwright install chromium
 
+  dev:
+    desc: Run the Vite dev server with hot module replacement, proxying API requests to the backend
+    cmds:
+      - echo "Open http://localhost:${FRONTEND_PORT:-5173}"
+      - pnpm run dev
+
   lint:
     desc: Lint the frontend with ESLint's type-aware, React Hooks and TanStack Query rules
     cmds:
@@ -31,3 +37,8 @@ tasks:
     desc: Run the unit and browser test projects with coverage (the browser project starts its own backend)
     cmds:
       - pnpm run test
+
+  e2e:
+    desc: Run the Playwright suite against BASE_URL (default http://localhost:5173; start task dev first)
+    cmds:
+      - pnpm run e2e

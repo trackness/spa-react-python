@@ -8,3 +8,5 @@ frontend/dist/
 frontend/coverage/
 frontend/.tanstack/
 frontend/.vitest/
+frontend/test-results/
+.task/

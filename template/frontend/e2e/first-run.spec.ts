@@ -1,0 +1,10 @@
+import { expect, test } from "@playwright/test";
+import { projectName } from "../src/project";
+
+test("the first page shows the project name and a connected API", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(projectName);
+  await expect(page.getByRole("status")).toHaveText("API connected");
+});

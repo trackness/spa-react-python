@@ -15,6 +15,38 @@ tasks:
       - task: backend:setup
       - task: frontend:setup
 
+  dev:
+    desc: Run Uvicorn and Vite with reload, running setup first if its inputs changed (Ctrl-C stops both)
+    deps: [setup:if-needed]
+    cmds:
+      - task: dev:servers
+
+  setup:if-needed:
+    internal: true
+    method: timestamp
+    sources:
+      - backend/pyproject.toml
+      - backend/uv.lock
+      - backend/migrations/**/*.py
+      - frontend/package.json
+      - frontend/pnpm-lock.yaml
+    generates:
+      - .task/setup.stamp
+    cmds:
+      - task: setup
+      - mkdir -p .task
+      - touch .task/setup.stamp
+
+  dev:servers:
+    internal: true
+    deps: [backend:dev, frontend:dev]
+
+  check:dev:
+    desc: Start task dev on free ports, load the first page in Chromium, press Ctrl-C and check every process stopped
+    dir: backend
+    cmds:
+      - uv run pytest -m workflow --no-cov
+
   check:
     desc: Run every project check that needs no Docker
     cmds:
@@ -24,6 +56,7 @@ tasks:
       - task: frontend:types
       - task: frontend:test
       - task: check:api
+      - task: check:dev
 
   format:
     desc: Apply the project's formatters
