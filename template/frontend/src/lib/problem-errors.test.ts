@@ -57,15 +57,36 @@ describe("formErrorsFromProblem", () => {
     });
   });
 
-  test.each([
-    [validation([]), "Request validation failed."],
-    [{ ...validation([]), detail: null }, GENERIC_ERROR],
-  ])(
-    "a validation problem with no errors shows its detail",
-    (problem, form) => {
-      expect(formErrorsFromProblem(problem)).toEqual({ form, fields: {} });
-    },
-  );
+  test("a validation problem with no errors shows its detail", () => {
+    expect(formErrorsFromProblem(validation([]))).toEqual({
+      form: "Request validation failed.",
+      fields: {},
+    });
+  });
+
+  test("a validation problem with no errors and no detail is a generic form error", () => {
+    expect(formErrorsFromProblem({ ...validation([]), detail: null })).toEqual({
+      form: GENERIC_ERROR,
+      fields: {},
+    });
+  });
+
+  test("a field error and an error that names no field both show", () => {
+    const problem = validation([
+      {
+        detail: "Input should be less than or equal to 9",
+        pointer: "#/pets/0/lives",
+        location: "body",
+      },
+      { detail: "Field required", pointer: "#/q", location: "query" },
+    ]);
+    expect(formErrorsFromProblem(problem)).toEqual({
+      form: "Field required",
+      fields: {
+        "pets[0].lives": { message: "Input should be less than or equal to 9" },
+      },
+    });
+  });
 
   test("errors that name no form field become the form error", () => {
     const problem = validation([

@@ -30,7 +30,22 @@ export default async function setup(project: TestProject) {
     if (server?.exitCode === null && server.signalCode === null) {
       const exited = once(server, "exit");
       server.kill("SIGINT");
-      await exited;
+      // A backend still in lifespan startup ignores SIGINT; 30 s outlasts its default 25 s shutdown budget.
+      if (
+        (await Promise.race([
+          exited,
+          setTimeout(30_000, "timeout", { ref: false }),
+        ])) === "timeout"
+      ) {
+        // uv cannot pass SIGKILL on, so its children are killed by PID first.
+        const children = spawnSync("pgrep", ["-P", String(server.pid)], {
+          encoding: "utf8",
+        });
+        for (const pid of (children.stdout ?? "").split("\n").filter(Boolean))
+          process.kill(Number(pid), "SIGKILL");
+        server.kill("SIGKILL");
+        await exited;
+      }
     }
     rmSync(dataDir, { recursive: true, force: true });
   }
