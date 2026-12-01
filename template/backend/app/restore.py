@@ -1,0 +1,53 @@
+import shutil
+import sqlite3
+import sys
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+import structlog
+
+from app.logging import configure_logging
+from app.settings import get_settings
+
+SQLITE_HEADER = b"SQLite format 3\x00"
+
+logger = structlog.get_logger(__name__)
+
+
+def reject(reason: str) -> SystemExit:
+    logger.error("snapshot rejected", reason=reason)
+    return SystemExit(1)
+
+
+def main() -> None:
+    settings = get_settings()
+    configure_logging(settings.log_level, sys.stderr)
+    target = settings.database_path
+    if target.exists():
+        logger.error("refusing to restore over an existing database", path=str(target))
+        raise SystemExit(1)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        staged = Path(tmp.name)
+        try:
+            shutil.copyfileobj(sys.stdin.buffer, tmp)
+            tmp.flush()
+            with staged.open("rb") as file:
+                if file.read(len(SQLITE_HEADER)) != SQLITE_HEADER:
+                    raise reject("missing SQLite header")
+            try:
+                with closing(sqlite3.connect(staged)) as db:
+                    checked = db.execute("PRAGMA integrity_check").fetchall()
+            except sqlite3.DatabaseError as error:
+                raise reject(str(error)) from None
+            if checked != [("ok",)]:
+                raise reject(f"integrity check failed: {checked}")
+            staged.rename(target)
+            logger.info("database restored", path=str(target))
+        finally:
+            staged.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()
