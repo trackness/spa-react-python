@@ -4,7 +4,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// The paths FastAPI serves; a feature adds its own path here (D0-06, D0-07).
+// The paths FastAPI serves; a feature adds its own path here.
 // changeOrigin: false keeps the browser's Host, which FastAPI uses for redirects and URLs.
 export function backendProxy(target: string) {
   return {
@@ -14,7 +14,7 @@ export function backendProxy(target: string) {
 }
 
 export default defineConfig(() => {
-  // The backend's PORT, from the environment only: the backend alone loads backend/.env, into its own process (D0-08).
+  // The backend's PORT, from the environment only: the backend alone loads backend/.env, into its own process.
   const PORT = process.env.PORT || "8000";
   return {
     plugins: [

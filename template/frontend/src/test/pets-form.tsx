@@ -1,4 +1,4 @@
-// A test-only fixture for FE-08, the nested validation contract tests.
+// A test-only fixture for the nested validation contract tests.
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import type { OwnerCreate } from "@/client";

@@ -16,7 +16,7 @@ function freePort(): Promise<number> {
   });
 }
 
-// API_BASE_URL targets a running instance (SP4's packaged contract run); otherwise src/test/backend.ts starts one here.
+// API_BASE_URL targets a running instance; otherwise src/test/backend.ts starts one here.
 const apiBaseUrl =
   process.env.API_BASE_URL ?? `http://127.0.0.1:${await freePort()}`;
 
