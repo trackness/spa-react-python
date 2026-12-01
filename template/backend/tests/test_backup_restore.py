@@ -30,7 +30,7 @@ def test_backup_snapshots_the_running_database_and_restore_recovers_it(
 def test_backup_of_a_missing_database_fails_and_writes_nothing(
     run_module, launcher_env, tmp_path
 ):
-    missing = tmp_path / "missing" / "app.db"
+    missing = tmp_path / "missing.db"
     result = run_module("app.backup", launcher_env(DATABASE_PATH=str(missing)))
     assert result.returncode == 1
     assert result.stdout == b""
