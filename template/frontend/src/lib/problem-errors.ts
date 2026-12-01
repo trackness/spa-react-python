@@ -9,7 +9,7 @@ export type FormErrors = {
 
 export function pointerToFieldName(pointer: string): string {
   return pointer
-    .replace(/^#?\/?/, "")
+    .replace(/^#\/?/, "")
     .split("/")
     .map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"))
     .reduce(
@@ -26,28 +26,15 @@ export function pointerToFieldName(pointer: string): string {
 export function formErrorsFromProblem(error: unknown): FormErrors {
   const validation = zValidationProblem.safeParse(error);
   if (validation.success) {
-    const fields = new Map<string, string[]>();
+    const fields: [string, { message: string }][] = [];
     const other: string[] = [];
     for (const { detail, pointer, location } of validation.data.errors) {
       const name = location === "body" ? pointerToFieldName(pointer) : "";
-      if (name) fields.set(name, [...(fields.get(name) ?? []), detail]);
+      if (name) fields.push([name, { message: detail }]);
       else other.push(detail);
     }
-    const form =
-      other.length > 0
-        ? { form: other.join(" ") }
-        : fields.size === 0
-          ? { form: validation.data.detail || GENERIC_ERROR }
-          : {};
-    return {
-      ...form,
-      fields: Object.fromEntries(
-        [...fields].map(([name, messages]) => [
-          name,
-          { message: messages.join(" ") },
-        ]),
-      ),
-    };
+    const form = other.length > 0 ? { form: other.join(" ") } : {};
+    return { ...form, fields: Object.fromEntries(fields) };
   }
   const problem = zProblem.safeParse(error);
   return {
