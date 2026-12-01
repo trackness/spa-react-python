@@ -42,7 +42,10 @@ export default defineConfig((configEnv) =>
             },
           },
           {
-            server: { proxy: backendProxy(apiBaseUrl) },
+            // strictPort: false lets a second run take the next browser API port; the dev server keeps strictPort.
+            server: { proxy: backendProxy(apiBaseUrl), strictPort: false },
+            // A reused optimizer cache misses imports added since it was written, and Vite then reloads mid-test.
+            optimizeDeps: { force: true },
             test: {
               name: "browser",
               include: ["src/**/*.test.tsx"],

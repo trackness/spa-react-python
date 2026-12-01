@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,44 +24,60 @@ export default async function setup(project: TestProject) {
     PYTHON_DOTENV_DISABLED: "1",
   };
   const cwd = path.resolve(import.meta.dirname, "../../../backend");
+  let server: ChildProcess | undefined;
 
-  const migration = spawnSync("uv", ["run", "alembic", "upgrade", "head"], {
-    cwd,
-    env,
-    stdio: "inherit",
-  });
-  if (migration.status !== 0) {
-    throw new Error(`alembic upgrade head exited with ${migration.status}`);
+  async function teardown() {
+    if (server?.exitCode === null && server.signalCode === null) {
+      const exited = once(server, "exit");
+      server.kill("SIGINT");
+      await exited;
+    }
+    rmSync(dataDir, { recursive: true, force: true });
   }
 
-  const server = spawn("uv", ["run", "python", "-m", "app.launcher"], {
-    cwd,
-    env,
-    stdio: "inherit",
-  });
-  const exited = once(server, "exit");
-  const deadline = Date.now() + 60_000;
-  while (
-    !(await fetch(`${url}/healthz`).then(
-      (response) => response.ok,
-      () => false,
-    ))
-  ) {
-    if (server.exitCode !== null || server.signalCode !== null) {
+  try {
+    const migration = spawnSync("uv", ["run", "alembic", "upgrade", "head"], {
+      cwd,
+      env,
+      stdio: "inherit",
+    });
+    if (migration.status !== 0) {
       throw new Error(
-        `The backend exited with ${server.exitCode ?? server.signalCode} before ${url}/healthz answered`,
+        `alembic upgrade head failed: ${migration.error?.message ?? (migration.signal ? `killed by ${migration.signal}` : `exit status ${migration.status}`)}`,
       );
     }
-    if (Date.now() >= deadline) {
-      server.kill("SIGINT");
-      throw new Error(`The backend did not answer ${url}/healthz within 60 s`);
+
+    server = spawn("uv", ["run", "python", "-m", "app.launcher"], {
+      cwd,
+      env,
+      stdio: "inherit",
+    });
+    await once(server, "spawn");
+    const deadline = Date.now() + 60_000;
+    while (
+      !(await fetch(`${url}/healthz`, {
+        signal: AbortSignal.timeout(5_000),
+      }).then(
+        (response) => response.ok,
+        () => false,
+      ))
+    ) {
+      if (server.exitCode !== null || server.signalCode !== null) {
+        throw new Error(
+          `The backend exited with ${server.exitCode ?? server.signalCode} before ${url}/healthz answered`,
+        );
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `The backend did not answer ${url}/healthz within 60 s`,
+        );
+      }
+      await setTimeout(200);
     }
-    await setTimeout(200);
+  } catch (error) {
+    await teardown();
+    throw error;
   }
 
-  return async () => {
-    server.kill("SIGINT");
-    await exited;
-    rmSync(dataDir, { recursive: true, force: true });
-  };
+  return teardown;
 }
