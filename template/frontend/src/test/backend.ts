@@ -1,0 +1,67 @@
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout } from "node:timers/promises";
+import type { TestProject } from "vitest/node";
+
+declare module "vitest" {
+  export interface ProvidedContext {
+    apiBaseUrl: string;
+  }
+}
+
+export default async function setup(project: TestProject) {
+  if (process.env.API_BASE_URL !== undefined) return;
+  const url = project.getProvidedContext().apiBaseUrl;
+  const dataDir = mkdtempSync(path.join(tmpdir(), "backend-"));
+  const env = {
+    ...process.env,
+    HOST: "127.0.0.1",
+    PORT: new URL(url).port,
+    DATABASE_PATH: path.join(dataDir, "app.db"),
+    PYTHON_DOTENV_DISABLED: "1",
+  };
+  const cwd = path.resolve(import.meta.dirname, "../../../backend");
+
+  const migration = spawnSync("uv", ["run", "alembic", "upgrade", "head"], {
+    cwd,
+    env,
+    stdio: "inherit",
+  });
+  if (migration.status !== 0) {
+    throw new Error(`alembic upgrade head exited with ${migration.status}`);
+  }
+
+  const server = spawn("uv", ["run", "python", "-m", "app.launcher"], {
+    cwd,
+    env,
+    stdio: "inherit",
+  });
+  const exited = once(server, "exit");
+  const deadline = Date.now() + 60_000;
+  while (
+    !(await fetch(`${url}/healthz`).then(
+      (response) => response.ok,
+      () => false,
+    ))
+  ) {
+    if (server.exitCode !== null || server.signalCode !== null) {
+      throw new Error(
+        `The backend exited with ${server.exitCode ?? server.signalCode} before ${url}/healthz answered`,
+      );
+    }
+    if (Date.now() >= deadline) {
+      server.kill("SIGINT");
+      throw new Error(`The backend did not answer ${url}/healthz within 60 s`);
+    }
+    await setTimeout(200);
+  }
+
+  return async () => {
+    server.kill("SIGINT");
+    await exited;
+    rmSync(dataDir, { recursive: true, force: true });
+  };
+}

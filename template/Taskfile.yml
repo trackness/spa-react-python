@@ -22,6 +22,7 @@ tasks:
       - task: frontend:lint
       - task: frontend:format:check
       - task: frontend:types
+      - task: frontend:test
       - task: check:api
 
   format:

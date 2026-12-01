@@ -2,9 +2,10 @@ version: "3"
 
 tasks:
   setup:
-    desc: Install the locked frontend dependencies, including the Node.js that devEngines declares
+    desc: Install the locked frontend dependencies (with the Node.js devEngines declares) and the Chromium build the browser tests use
     cmds:
       - pnpm install --frozen-lockfile
+      - pnpm exec playwright install chromium
 
   lint:
     desc: Lint the frontend with ESLint's type-aware, React Hooks and TanStack Query rules
@@ -25,3 +26,8 @@ tasks:
     desc: Generate the route tree, then type-check application, tests and tooling with TypeScript 7
     cmds:
       - pnpm run typecheck
+
+  test:
+    desc: Run the unit and browser test projects with coverage (the browser project starts its own backend)
+    cmds:
+      - pnpm run test
