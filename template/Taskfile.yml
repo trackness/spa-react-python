@@ -14,6 +14,9 @@ tasks:
     cmds:
       - task: backend:setup
       - task: frontend:setup
+      # setup:if-needed's marker, written only once every step above has succeeded.
+      - mkdir -p .task
+      - touch .task/setup.stamp
 
   dev:
     desc: Run Uvicorn and Vite with reload, running setup first if its inputs changed (Ctrl-C stops both)
@@ -36,8 +39,6 @@ tasks:
       - .task/setup.stamp
     cmds:
       - task: setup
-      - mkdir -p .task
-      - touch .task/setup.stamp
 
   dev:servers:
     internal: true
@@ -98,7 +99,6 @@ tasks:
   api:client:
     internal: true
     dir: frontend
-    env:
-      API_CLIENT_DIR: "{{.CLIENT_DIR}}"
     cmds:
-      - pnpm exec openapi-ts
+      # A command prefix, unlike env:, wins over an exported API_CLIENT_DIR.
+      - API_CLIENT_DIR='{{.CLIENT_DIR}}' pnpm exec openapi-ts
