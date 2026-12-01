@@ -8,14 +8,9 @@ import {
   listOwnersQueryKey,
 } from "@/client/@tanstack/react-query.gen";
 import { PetsForm } from "@/test/pets-form";
-import { renderWithQuery } from "@/test/render";
+import { renderWithQuery, testQueryClient } from "@/test/render";
 
 const unique = (prefix: string) => `${prefix} ${crypto.randomUUID()}`;
-
-async function ownerNames() {
-  const { data } = await listOwners({ throwOnError: true });
-  return data.map((owner) => owner.name);
-}
 
 test("createOwner then listOwners return a typed owner", async () => {
   const name = unique("Ada");
@@ -33,14 +28,15 @@ test("createOwner then listOwners return a typed owner", async () => {
 
 test("the generated zOwnerCreate rejects lives 10 before the request", async () => {
   const name = unique("Zed");
-  await renderWithQuery(<PetsForm clientValidation name={name} />);
+  const queryClient = testQueryClient();
+  await renderWithQuery(<PetsForm clientValidation name={name} />, queryClient);
   await page.getByLabelText("Lives").fill("10");
   await page.getByRole("button", { name: "Save" }).click();
   await expect.element(page.getByRole("alert")).toBeVisible();
   await expect
     .element(page.getByRole("alert"))
     .not.toHaveTextContent("Input should be less than or equal to 9");
-  expect(await ownerNames()).not.toContain(name);
+  expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
 });
 
 test("FastAPI’s message lands on pets[0].lives", async () => {
