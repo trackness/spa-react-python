@@ -75,6 +75,7 @@ def test_invalid_port_fails_validation(monkeypatch, value):
     [
         ("HOST", ""),
         ("DATABASE_PATH", ""),
+        ("STATIC_DIR", ""),
         ("LOG_LEVEL", ""),
         ("LOG_LEVEL", "verbose"),
         ("PORT", "0"),

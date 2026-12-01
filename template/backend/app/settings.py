@@ -24,10 +24,10 @@ class Settings(BaseSettings):
         validation_alias="FORWARDED_ALLOW_IPS",
     )
 
-    @field_validator("database_path", mode="before")
+    @field_validator("database_path", "static_dir", mode="before")
     @classmethod
     def reject_empty_path(cls, value: object) -> object:
-        # Path("") is Path("."), the working directory, not a database file.
+        # Path("") is Path("."), the working directory, not a database file or a build directory.
         if value == "":
             raise ValueError("must not be empty")
         return value
