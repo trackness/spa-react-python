@@ -8,6 +8,9 @@ includes:
     taskfile: frontend/Taskfile.yml
     dir: frontend
 
+vars:
+  IMAGE: ghcr.io/spa-template-owner/spa-template-app
+
 tasks:
   setup:
     desc: Install backend and frontend dependencies and migrate the local database, without starting servers
@@ -100,3 +103,8 @@ tasks:
     cmds:
       # A command prefix, unlike env:, wins over an exported API_CLIENT_DIR.
       - API_CLIENT_DIR='{{.CLIENT_DIR}}' pnpm exec openapi-ts
+
+  image:build:
+    desc: Build the production image from the Dockerfile, tagged with the project's image name and ':check'
+    cmds:
+      - docker build -t '{{.IMAGE}}:check' .
