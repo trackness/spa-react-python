@@ -1,4 +1,4 @@
-version: '3'
+version: "3"
 
 includes:
   backend:
@@ -84,9 +84,9 @@ tasks:
     cmds:
       - defer: rm -rf '{{.FRESH}}'
       - task: api:schema
-        vars: { SCHEMA: '{{.FRESH}}/openapi.json' }
+        vars: { SCHEMA: "{{.FRESH}}/openapi.json" }
       - task: api:client
-        vars: { CLIENT_DIR: '{{.FRESH}}/client' }
+        vars: { CLIENT_DIR: "{{.FRESH}}/client" }
       - git diff --no-index --exit-code frontend/openapi.json '{{.FRESH}}/openapi.json'
       - git diff --no-index --exit-code frontend/src/client '{{.FRESH}}/client'
 
@@ -100,6 +100,6 @@ tasks:
     internal: true
     dir: frontend
     env:
-      API_CLIENT_DIR: '{{.CLIENT_DIR}}'
+      API_CLIENT_DIR: "{{.CLIENT_DIR}}"
     cmds:
       - pnpm exec openapi-ts
