@@ -12,10 +12,32 @@ declare module "vitest" {
   }
 }
 
+declare global {
+  // Process-wide, as watch mode can rerun the setup from a fresh module instance: undefined until the first run, null after a teardown.
+  var contractBackend: { group?: number; dataDir: string } | null | undefined;
+}
+
+function signalGroup(group: number, signal: NodeJS.Signals) {
+  try {
+    process.kill(-group, signal);
+  } catch {
+    // The group is gone; macOS reports a group left with only a zombie as EPERM.
+  }
+}
+
 export default async function setup(project: TestProject) {
   if (process.env.API_BASE_URL !== undefined) return;
   const url = project.getProvidedContext().apiBaseUrl;
   const dataDir = mkdtempSync(path.join(tmpdir(), "backend-"));
+  // An interrupted Vitest exits without the teardown, and a terminal's Ctrl-C does not reach the detached backend.
+  if (globalThis.contractBackend === undefined)
+    process.on("exit", () => {
+      const left = globalThis.contractBackend;
+      if (left?.group !== undefined) signalGroup(left.group, "SIGKILL");
+      if (left) rmSync(left.dataDir, { recursive: true, force: true });
+    });
+  const backend: { group?: number; dataDir: string } = { dataDir };
+  globalThis.contractBackend = backend;
   const env = {
     ...process.env,
     HOST: "127.0.0.1",
@@ -29,25 +51,21 @@ export default async function setup(project: TestProject) {
   async function teardown() {
     if (server?.exitCode === null && server.signalCode === null) {
       const exited = once(server, "exit");
-      server.kill("SIGINT");
-      // A backend still in lifespan startup ignores SIGINT; 30 s outlasts its default 25 s shutdown budget.
+      // SIGTERM to the whole group: uv forwards it as well, and Uvicorn treats only a second SIGINT as a forced exit.
+      signalGroup(server.pid!, "SIGTERM");
+      // A backend still in lifespan startup ignores SIGTERM; 30 s outlasts its default 25 s shutdown budget.
       if (
         (await Promise.race([
           exited,
           setTimeout(30_000, "timeout", { ref: false }),
         ])) === "timeout"
       ) {
-        // uv cannot pass SIGKILL on, so its children are killed by PID first.
-        const children = spawnSync("pgrep", ["-P", String(server.pid)], {
-          encoding: "utf8",
-        });
-        for (const pid of (children.stdout ?? "").split("\n").filter(Boolean))
-          process.kill(Number(pid), "SIGKILL");
-        server.kill("SIGKILL");
+        signalGroup(server.pid!, "SIGKILL");
         await exited;
       }
     }
     rmSync(dataDir, { recursive: true, force: true });
+    globalThis.contractBackend = null;
   }
 
   try {
@@ -66,7 +84,11 @@ export default async function setup(project: TestProject) {
       cwd,
       env,
       stdio: "inherit",
+      detached: true,
     });
+    // The teardown or the exit hook stops it; it alone must not keep Vitest running.
+    server.unref();
+    backend.group = server.pid;
     await once(server, "spawn");
     const deadline = Date.now() + 60_000;
     while (
