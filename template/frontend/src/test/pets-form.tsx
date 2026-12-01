@@ -70,6 +70,14 @@ export function PetsForm({
           );
         }}
       </form.Field>
+      <form.Subscribe selector={(state) => state.errorMap.onSubmit}>
+        {(error) =>
+          // The schema's issues land here too, keyed by field; only the form's own message is a string.
+          typeof error === "string" && (
+            <FieldError errors={[{ message: error }]} />
+          )
+        }
+      </form.Subscribe>
       <Button type="submit">Save</Button>
     </form>
   );

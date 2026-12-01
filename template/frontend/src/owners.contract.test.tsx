@@ -56,6 +56,22 @@ test("FastAPI’s message lands on pets[0].lives", async () => {
     .toHaveAccessibleDescription("Input should be less than or equal to 9");
 });
 
+test("the backend's 409 detail shows as the form error", async () => {
+  const queryClient = testQueryClient();
+  await renderWithQuery(
+    <PetsForm clientValidation name={unique("Mo")} />,
+    queryClient,
+  );
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect
+    .poll(() => queryClient.getMutationCache().getAll()[0]?.state.status)
+    .toBe("success");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("An owner with this name already exists.");
+});
+
 function OwnersWithCreate({ name }: { name: string }) {
   const queryClient = useQueryClient();
   const owners = useQuery(listOwnersOptions());
