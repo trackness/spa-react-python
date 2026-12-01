@@ -25,11 +25,13 @@ tasks:
     internal: true
     method: timestamp
     sources:
+      - backend/.python-version
       - backend/pyproject.toml
       - backend/uv.lock
       - backend/migrations/**/*.py
       - frontend/package.json
       - frontend/pnpm-lock.yaml
+      - frontend/pnpm-workspace.yaml
     generates:
       - .task/setup.stamp
     cmds:
@@ -40,6 +42,8 @@ tasks:
   dev:servers:
     internal: true
     deps: [backend:dev, frontend:dev]
+    # One server exiting stops the other, so task dev never keeps running half the stack.
+    failfast: true
 
   check:dev:
     desc: Start task dev on free ports, load the first page in Chromium, press Ctrl-C and check every process stopped
@@ -74,6 +78,7 @@ tasks:
   check:api:
     desc: Fail if the committed OpenAPI schema or generated client differs from a fresh export, including added or removed files
     vars:
+      # Task reuses a dynamic variable's result for identical command text within a run, so this must not be backend:migrations:check's bare mktemp -d.
       FRESH:
         sh: mktemp -d "${TMPDIR:-/tmp}/check-api.XXXXXX"
     cmds:

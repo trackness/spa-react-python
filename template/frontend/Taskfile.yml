@@ -11,7 +11,8 @@ tasks:
     desc: Run the Vite dev server with hot module replacement, proxying API requests to the backend
     cmds:
       - echo "Open http://localhost:${FRONTEND_PORT:-5173}"
-      - pnpm run dev
+      # Ctrl-C ends pnpm run dev with 130, a normal stop; any other failure still fails the task.
+      - pnpm run dev || test $? -eq 130
 
   lint:
     desc: Lint the frontend with ESLint's type-aware, React Hooks and TanStack Query rules
