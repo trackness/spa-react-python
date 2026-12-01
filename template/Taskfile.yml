@@ -41,13 +41,11 @@ tasks:
 
   dev:servers:
     internal: true
+    # No failfast: at a terminal Task would kill only the other server's wrapper and leave the server running detached.
     deps: [backend:dev, frontend:dev]
-    # One server failing stops the other; a server that stops cleanly on its own leaves the other running.
-    # shortcut: Task gives the surviving server 2 s before killing its command, so a backend still draining finishes in the background; upgrade when Task makes that timeout configurable.
-    failfast: true
 
   check:dev:
-    desc: Start task dev on free ports, load the first page in Chromium, press Ctrl-C and check every process stopped
+    desc: Start task dev at a pseudo-terminal on free ports, load the first page in Chromium, press Ctrl-C and check every process stopped, also with one server failing
     dir: backend
     cmds:
       - uv run pytest -m workflow --no-cov
