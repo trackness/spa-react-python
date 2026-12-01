@@ -1,0 +1,47 @@
+{
+  "name": "spa-template-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsr generate && tsc -b",
+    "build": "pnpm run typecheck && vite build",
+    "lint": "tsr generate && eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.14.0",
+      "onFail": "download"
+    },
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.25.1",
+      "onFail": "ignore"
+    }
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-router": "^1.170.46",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@tanstack/eslint-plugin-query": "^5.108.4",
+    "@tanstack/router-cli": "^1.168.1",
+    "@tanstack/router-plugin": "^1.170.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "prettier": "^3.10.1",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.74.0",
+    "typescript7": "npm:typescript@^7.0.2",
+    "vite": "^8.4.0"
+  }
+}

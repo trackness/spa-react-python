@@ -1,0 +1,9 @@
+dist
+coverage
+test-results
+src/client
+src/routeTree.gen.ts
+openapi.json
+pnpm-lock.yaml
+src/project.ts
+index.html

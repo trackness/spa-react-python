@@ -4,19 +4,27 @@ includes:
   backend:
     taskfile: backend/Taskfile.yml
     dir: backend
+  frontend:
+    taskfile: frontend/Taskfile.yml
+    dir: frontend
 
 tasks:
   setup:
-    desc: Install project dependencies and prepare the local database, without starting servers
+    desc: Install backend and frontend dependencies and migrate the local database, without starting servers
     cmds:
       - task: backend:setup
+      - task: frontend:setup
 
   check:
     desc: Run every project check that needs no Docker
     cmds:
       - task: backend:check
+      - task: frontend:lint
+      - task: frontend:format:check
+      - task: frontend:types
 
   format:
     desc: Apply the project's formatters
     cmds:
       - task: backend:format
+      - task: frontend:format

@@ -3,3 +3,7 @@ __pycache__/
 .coverage
 .coverage.*
 backend/data/
+node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/.tanstack/

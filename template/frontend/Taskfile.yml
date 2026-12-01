@@ -1,0 +1,27 @@
+version: "3"
+
+tasks:
+  setup:
+    desc: Install the locked frontend dependencies, including the Node.js that devEngines declares
+    cmds:
+      - pnpm install --frozen-lockfile
+
+  lint:
+    desc: Lint the frontend with ESLint's type-aware, React Hooks and TanStack Query rules
+    cmds:
+      - pnpm run lint
+
+  format:
+    desc: Format the frontend with Prettier
+    cmds:
+      - pnpm run format
+
+  format:check:
+    desc: Verify the frontend's formatting with Prettier
+    cmds:
+      - pnpm run format:check
+
+  types:
+    desc: Generate the route tree, then type-check application, tests and tooling with TypeScript 7
+    cmds:
+      - pnpm run typecheck
