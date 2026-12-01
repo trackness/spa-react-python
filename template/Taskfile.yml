@@ -42,7 +42,8 @@ tasks:
   dev:servers:
     internal: true
     deps: [backend:dev, frontend:dev]
-    # One server exiting stops the other, so task dev never keeps running half the stack.
+    # One server failing stops the other; a server that stops cleanly on its own leaves the other running.
+    # shortcut: Task gives the surviving server 2 s before killing its command, so a backend still draining finishes in the background; upgrade when Task makes that timeout configurable.
     failfast: true
 
   check:dev:
