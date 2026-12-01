@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import health
 from app.db import create_engine_for
+from app.frontend import add_frontend
 from app.http_client import add_outbound_error_handlers
 from app.logging import configure_logging
 from app.owners import routes as owners_routes
@@ -53,4 +54,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     add_outbound_error_handlers(app)
     app.include_router(health.router)
     app.include_router(owners_routes.router)
+    if settings.static_dir is not None:
+        add_frontend(app, settings.static_dir)
     return app

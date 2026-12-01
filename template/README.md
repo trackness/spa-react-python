@@ -48,6 +48,7 @@ The backend reads its settings from environment variables when it starts. In dev
 | `SHUTDOWN_DRAIN_TIMEOUT` | `10` | Seconds to wait for in-flight requests after a stop signal; see Shutdown budget. |
 | `SHUTDOWN_CLEANUP_TIMEOUT` | `15` | Seconds allowed for application cleanup after in-flight requests drain; see Shutdown budget. |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` | The proxies whose forwarded headers are trusted; see the Reverse proxy section. |
+| `STATIC_DIR` | unset | The directory of the built SPA that FastAPI serves at every path the API does not claim. It stays unset in development, where Vite serves the SPA; the production image sets `/app/static`. |
 
 Each feature keeps its own prefixed settings, described in its own section.
 

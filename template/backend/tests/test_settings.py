@@ -34,6 +34,7 @@ def test_defaults():
         15,
     )
     assert settings.forwarded_allow_ips == DEFAULT_TRUST
+    assert settings.static_dir is None
 
 
 @pytest.mark.parametrize(
