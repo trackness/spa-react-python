@@ -10,13 +10,17 @@ import httpx2
 import structlog
 from fastapi import FastAPI
 from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor, RequestInfo
+from opentelemetry.instrumentation.logging import LoggingInstrumentor
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk._logs import LoggerProvider
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -26,6 +30,7 @@ from prometheus_client import CollectorRegistry, make_asgi_app
 from sqlalchemy import Engine
 
 from app.logging import redact_query, redact_url
+from app.telemetry.logging import RequestContextMiddleware, otlp_record
 from app.telemetry.settings import TelemetrySettings
 
 logger = structlog.get_logger(__name__)
@@ -100,6 +105,18 @@ def setup_telemetry(
         resource=resource, metric_readers=readers, shutdown_on_exit=False
     )
     logger_provider = LoggerProvider(resource=resource, shutdown_on_exit=False)
+    log_handler = None
+    if settings.otlp_active("logs"):
+        logger_provider.add_log_record_processor(
+            BatchLogRecordProcessor(
+                OTLPLogExporter(timeout=settings.otlp_timeout("logs"))
+            )
+        )
+        exporting.add("logs")
+        log_handler = LoggingHandler(logger_provider=logger_provider)
+        log_handler.set_name("otlp")
+        log_handler.addFilter(otlp_record)
+    app.add_middleware(RequestContextMiddleware)
     # Patches build_middleware_stack, so it must run before the application starts.
     FastAPIInstrumentor.instrument_app(
         app,
@@ -121,6 +138,7 @@ def setup_telemetry(
         engine,
         http_client,
         frozenset(exporting),
+        log_handler,
     )
 
 
@@ -162,9 +180,21 @@ def telemetry_lifespan(app: FastAPI) -> Generator[None]:
         meter_provider=telemetry.meter_provider,
         skip_dep_check=True,
     )
+    # Without enable_log_auto_instrumentation=False it adds a second root handler for the global provider.
+    LoggingInstrumentor().instrument(
+        tracer_provider=telemetry.tracer_provider,
+        inject_trace_context=True,
+        enable_log_auto_instrumentation=False,
+    )
+    root = logging.getLogger()
+    if telemetry.log_handler is not None:
+        root.addHandler(telemetry.log_handler)
     try:
         yield
     finally:
+        if telemetry.log_handler is not None:
+            root.removeHandler(telemetry.log_handler)
+        LoggingInstrumentor().uninstrument()
         SQLAlchemyInstrumentor().uninstrument()
         HTTPX2ClientInstrumentor.uninstrument_client(telemetry.http_client)
         FastAPIInstrumentor.uninstrument_app(app)

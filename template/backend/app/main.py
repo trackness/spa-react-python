@@ -15,6 +15,7 @@ from app.owners import routes as owners_routes
 from app.problems import add_problem_details, error_responses
 from app.project import PROJECT_NAME
 from app.settings import Settings, get_settings
+from app.telemetry.logging import add_trace_context
 from app.telemetry.settings import TelemetrySettings
 from app.telemetry.setup import setup_telemetry, telemetry_lifespan
 
@@ -39,7 +40,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings if settings is not None else get_settings()
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, processors=[add_trace_context])
     engine = create_engine_for(settings)
     session_factory = sessionmaker(engine, expire_on_commit=False)
     http_client = httpx2.AsyncClient()

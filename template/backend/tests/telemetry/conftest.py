@@ -10,6 +10,7 @@ from fastapi import APIRouter, FastAPI
 
 from app.logging import configure_logging
 from app.main import create_app
+from app.telemetry.logging import add_trace_context
 
 
 @pytest.fixture
@@ -25,7 +26,7 @@ def telemetry_apps(settings, monkeypatch):
         for router in routers:
             app.include_router(router)
         # create_app points the handler back at stdout.
-        configure_logging(settings.log_level, stream)
+        configure_logging(settings.log_level, stream, processors=[add_trace_context])
         return app
 
     def lines() -> list[dict[str, Any]]:

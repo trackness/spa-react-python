@@ -1,9 +1,11 @@
 import logging
 import sys
+from collections.abc import Sequence
 from typing import TextIO
 from urllib.parse import unquote_plus
 
 import structlog
+from structlog.typing import Processor
 
 HANDLER_NAME = "app"
 SENSITIVE_QUERY_PARAMETERS = frozenset(
@@ -51,12 +53,19 @@ def _redact_request_url(record: logging.LogRecord) -> bool:
     return _redact_argument(record, 1)
 
 
-def configure_logging(level: str, stream: TextIO | None = None) -> None:
+def configure_logging(
+    level: str,
+    stream: TextIO | None = None,
+    *,
+    processors: Sequence[Processor] = (),
+) -> None:
     stream = stream if stream is not None else sys.stdout
     shared = [
+        structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_log_level,
         structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
+        *processors,
     ]
     structlog.configure(
         processors=[
