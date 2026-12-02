@@ -15,6 +15,8 @@ from app.owners import routes as owners_routes
 from app.problems import add_problem_details, error_responses
 from app.project import PROJECT_NAME
 from app.settings import Settings, get_settings
+from app.telemetry.settings import TelemetrySettings
+from app.telemetry.setup import setup_telemetry, telemetry_lifespan
 
 TELEMETRY_RESERVE = 5.0
 
@@ -25,6 +27,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     async with AsyncExitStack() as stack:
         # Opened before the first entry, so a failed startup records the deadlines too.
         try:
+            stack.enter_context(telemetry_lifespan(app))
             await stack.enter_async_context(app.state.http_client)
             yield
         finally:
@@ -52,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.http_client = http_client
+    setup_telemetry(app, TelemetrySettings(), engine, http_client)
     add_problem_details(app)
     add_outbound_error_handlers(app)
     app.include_router(health.router)
