@@ -1,4 +1,5 @@
 import logging
+import sys
 import uuid
 from collections import Counter
 
@@ -124,6 +125,26 @@ def test_records_produced_while_exporting_are_not_exported():
         otlp_record(logging.makeLogRecord({"name": "app.example", "msg": "kept"})),
         logging.LogRecord,
     )
+
+
+@pytest.mark.parametrize("form", ["true", "instance", "tuple"])
+def test_every_exc_info_form_structlog_accepts_exports_the_exception(form):
+    try:
+        raise RuntimeError("database unavailable")
+    except RuntimeError as error:
+        exc_info = {"true": True, "instance": error, "tuple": sys.exc_info()}[form]
+        exported = otlp_record(
+            logging.makeLogRecord(
+                {
+                    "name": "app.example",
+                    "msg": {"event": "failed", "exc_info": exc_info},
+                    "_logger": None,
+                }
+            )
+        )
+    assert isinstance(exported, logging.LogRecord)
+    assert exported.exc_info is not None
+    assert repr(exported.exc_info[1]) == "RuntimeError('database unavailable')"
 
 
 class Unprintable:

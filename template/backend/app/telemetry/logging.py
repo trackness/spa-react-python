@@ -73,10 +73,12 @@ def otlp_record(record: logging.LogRecord) -> bool | logging.LogRecord:
             # structlog leaves out the key when a call passes no event.
             exported.msg = str(event.get("event", ""))
             exc_info = event.get("exc_info")
-            if exc_info is True:
-                exported.exc_info = sys.exc_info()
-            elif isinstance(exc_info, BaseException):
+            if isinstance(exc_info, BaseException):
                 exported.exc_info = (type(exc_info), exc_info, exc_info.__traceback__)
+            elif isinstance(exc_info, tuple):
+                exported.exc_info = exc_info
+            elif exc_info:
+                exported.exc_info = sys.exc_info()
             for key, value in event.items():
                 if key not in NOT_ATTRIBUTES:
                     setattr(
