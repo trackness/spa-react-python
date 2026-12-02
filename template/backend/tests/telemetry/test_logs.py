@@ -3,6 +3,7 @@ import uuid
 from collections import Counter
 
 import httpx2
+import pytest
 import structlog
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
@@ -123,3 +124,39 @@ def test_records_produced_while_exporting_are_not_exported():
         otlp_record(logging.makeLogRecord({"name": "app.example", "msg": "kept"})),
         logging.LogRecord,
     )
+
+
+class Unprintable:
+    def __str__(self) -> str:
+        raise RuntimeError("str failed")
+
+
+@pytest.mark.parametrize(
+    ("emit", "exported"),
+    [
+        (lambda: logging.getLogger("tests.stdlib").warning("malformed", 42), []),  # noqa: PLE1205 - the mistake under test
+        (
+            lambda: structlog.get_logger("app.example").info(
+                "unprintable", value=Unprintable()
+            ),
+            [],
+        ),
+        (lambda: logging.getLogger("tests.stdlib").info({"rows": 3}), ["{'rows': 3}"]),
+        (lambda: structlog.get_logger("app.example").info(owner_id=3), [""]),
+    ],
+    ids=["malformed-format", "unprintable-value", "plain-dict", "no-event"],
+)
+def test_a_logging_mistake_never_reaches_the_code_that_logged(
+    telemetry_apps, otlp_receiver, monkeypatch, emit, exported
+):
+    # pytest's capture handler re-raises a malformed message before the otlp handler sees it.
+    monkeypatch.setattr(logging, "raiseExceptions", False)
+    app = telemetry_apps.build(**otlp_receiver.env("logs"))
+    with TestClient(app):
+        emit()
+    bodies = [
+        record.body.string_value
+        for scope, record in otlp_receiver.log_records()
+        if scope in ("tests.stdlib", "app.example")
+    ]
+    assert bodies == exported

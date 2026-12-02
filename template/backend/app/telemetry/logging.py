@@ -63,25 +63,31 @@ def otlp_record(record: logging.LogRecord) -> bool | logging.LogRecord:
         or not is_instrumentation_enabled()
     ):
         return False
-    exported = copy.copy(record)
-    for name in DROPPED_ATTRIBUTES:
-        vars(exported).pop(name, None)
-    # wrap_for_formatter's _logger marks a structlog event; a library may log a plain dict.
-    if isinstance(event := record.msg, dict) and hasattr(record, "_logger"):
-        # structlog leaves out the key when a call passes no event.
-        exported.msg, exported.args = str(event.get("event", "")), ()
-        exc_info = event.get("exc_info")
-        if exc_info is True:
-            exported.exc_info = sys.exc_info()
-        elif isinstance(exc_info, BaseException):
-            exported.exc_info = (type(exc_info), exc_info, exc_info.__traceback__)
-        for key, value in event.items():
-            if key not in NOT_ATTRIBUTES:
-                setattr(
-                    exported,
-                    f"structlog.{key}" if key in RECORD_ATTRIBUTES else key,
-                    value
-                    if isinstance(value, str | bool | int | float)
-                    else str(value),
-                )
+    # A logging mistake drops the OTLP copy: raising here would reach the code that logged.
+    try:
+        exported = copy.copy(record)
+        for name in DROPPED_ATTRIBUTES:
+            vars(exported).pop(name, None)
+        # wrap_for_formatter's _logger marks a structlog event; a library may log a plain dict.
+        if isinstance(event := record.msg, dict) and hasattr(record, "_logger"):
+            # structlog leaves out the key when a call passes no event.
+            exported.msg = str(event.get("event", ""))
+            exc_info = event.get("exc_info")
+            if exc_info is True:
+                exported.exc_info = sys.exc_info()
+            elif isinstance(exc_info, BaseException):
+                exported.exc_info = (type(exc_info), exc_info, exc_info.__traceback__)
+            for key, value in event.items():
+                if key not in NOT_ATTRIBUTES:
+                    setattr(
+                        exported,
+                        f"structlog.{key}" if key in RECORD_ATTRIBUTES else key,
+                        value
+                        if isinstance(value, str | bool | int | float)
+                        else str(value),
+                    )
+        # Resolved here because the handler's own getMessage() runs outside any try.
+        exported.msg, exported.args = exported.getMessage(), ()
+    except Exception:  # noqa: BLE001 - logging the failure would send it back through this handler.
+        return False
     return exported
