@@ -108,3 +108,21 @@ tasks:
     desc: Build the production image from the Dockerfile, tagged with the project's image name and ':check'
     cmds:
       - docker build -t '{{.IMAGE}}:check' .
+
+  image:check:
+    desc: Run the packaged checks against CHECK_IMAGE, or against a fresh image:build when it is unset (needs Docker and port 8000)
+    env:
+      CHECK_IMAGE: '{{.CHECK_IMAGE | default (print .IMAGE ":check")}}'
+      COMPOSE_PROJECT_NAME: spa-template-app-check
+      COMPOSE_FILE: '{{.ROOT_DIR}}/compose.yaml:{{.ROOT_DIR}}/backend/tests/packaged/compose.check.yaml'
+      BASE_URL: http://localhost:8000
+      API_BASE_URL: http://localhost:8000
+    preconditions:
+      - sh: uv run --no-project --python 3.15 python -c 'import socket, sys; sys.exit(socket.socket().connect_ex(("127.0.0.1", 8000)) == 0)'
+        msg: Port 8000 is already in use, for example by task dev's backend. Stop that process, then run task image:check again.
+    cmds:
+      - task: image:build
+        if: '[ -z "{{.CHECK_IMAGE}}" ]'
+      - defer: docker compose down --volumes
+      - docker compose up --detach --wait --wait-timeout 120
+      - uv run --directory backend pytest -m packaged --no-cov
