@@ -22,7 +22,11 @@ async def scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None]:
         yield
     finally:
         scheduler.pause()
+        in_flight = await scheduler.wait_for_runs(app.state.work_deadline)
         scheduler.shutdown(wait=False)
         # AsyncIOScheduler.shutdown only queues the real shutdown on the event loop.
         await asyncio.sleep(0)
-        logger.info("scheduler stopped")
+        if in_flight:
+            logger.warning("scheduler stopped", in_flight=in_flight)
+        else:
+            logger.info("scheduler stopped")
