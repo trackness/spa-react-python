@@ -1,9 +1,10 @@
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 
 import structlog
-from fastapi import APIRouter
+from fastapi import APIRouter, Request, Response
 from fastapi.testclient import TestClient
 from opentelemetry import trace
 
@@ -43,10 +44,18 @@ async def plain_route() -> dict[str, str]:
     return {}
 
 
+async def bind_tenant(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    structlog.contextvars.bind_contextvars(tenant="t1")
+    return await call_next(request)
+
+
 def test_concurrent_requests_keep_their_own_trace_and_context(
     telemetry_apps, otlp_receiver
 ):
     app = telemetry_apps.build(router, **otlp_receiver.env("logs"))
+    app.middleware("http")(bind_tenant)
     with TestClient(app) as client, ThreadPoolExecutor(16) as pool:
         responses = list(
             pool.map(
@@ -60,12 +69,14 @@ def test_concurrent_requests_keep_their_own_trace_and_context(
                 range(50),
             )
         )
-        client.get("/test/plain")
+        with structlog.contextvars.bound_contextvars(caller="outside"):
+            client.get("/test/plain")
     lines = telemetry_apps.lines()
     exported = [record for _, record in otlp_receiver.log_records()]
     for marker, ids in responses:
         mine = [line for line in lines if line.get("marker") == marker]
         assert [line["event"] for line in mine] == ["first", "second"]
+        assert all(line.get("tenant") == "t1" for line in mine)
         assert all(
             (line["trace_id"], line["span_id"]) == (ids["trace_id"], ids["span_id"])
             for line in mine
@@ -82,3 +93,4 @@ def test_concurrent_requests_keep_their_own_trace_and_context(
     assert len({ids["trace_id"] for _, ids in responses}) == 50
     (plain,) = [line for line in lines if line["event"] == "plain"]
     assert "marker" not in plain
+    assert "caller" not in plain

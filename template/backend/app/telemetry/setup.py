@@ -30,7 +30,7 @@ from prometheus_client import CollectorRegistry, make_asgi_app
 from sqlalchemy import Engine
 
 from app.logging import redact_query, redact_url
-from app.telemetry.logging import RequestContextMiddleware, otlp_record
+from app.telemetry.logging import otlp_record
 from app.telemetry.routes import router
 from app.telemetry.settings import TelemetrySettings
 
@@ -62,6 +62,8 @@ def redact_span_urls(span: trace.Span) -> None:
 
 
 def server_request_hook(span: trace.Span, scope: dict[str, Any]) -> None:
+    # OpenTelemetry's middleware is the outermost, so this runs before any application middleware binds.
+    structlog.contextvars.clear_contextvars()
     redact_span_urls(span)
 
 
@@ -118,7 +120,6 @@ def setup_telemetry(
         log_handler.set_name("otlp")
         log_handler.addFilter(otlp_record)
     app.include_router(router)
-    app.add_middleware(RequestContextMiddleware)
     # Patches build_middleware_stack, so it must run before the application starts.
     FastAPIInstrumentor.instrument_app(
         app,

@@ -2,10 +2,8 @@ import copy
 import logging
 import sys
 
-import structlog
 from opentelemetry import trace
 from opentelemetry.instrumentation.utils import is_instrumentation_enabled
-from starlette.types import ASGIApp, Receive, Scope, Send
 from structlog.typing import EventDict, WrappedLogger
 
 # The OTLP record carries the trace natively; structlog's own keys are not fields.
@@ -43,16 +41,6 @@ def add_trace_context(
         # The W3C flags byte; the instrumentation's otelTraceSampled is only a boolean.
         event_dict["trace_flags"] = format(context.trace_flags, "02x")
     return event_dict
-
-
-class RequestContextMiddleware:
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            structlog.contextvars.clear_contextvars()
-        await self.app(scope, receive, send)
 
 
 def otlp_record(record: logging.LogRecord) -> bool | logging.LogRecord:
