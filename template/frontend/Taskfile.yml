@@ -40,6 +40,6 @@ tasks:
       - pnpm run test
 
   e2e:
-    desc: Run the Playwright suite against BASE_URL (default http://localhost:5173; start task dev first)
+    desc: Run the dev-server Playwright tests against BASE_URL (default http://localhost:5173; start task dev first)
     cmds:
-      - pnpm run e2e
+      - pnpm run e2e --project dev

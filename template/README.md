@@ -28,7 +28,13 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - `task --list` shows every task with its description, and any single check can run on its own, for example `task frontend:test`.
 - Coverage is informational: from `frontend/`, `pnpm exec vitest run --coverage` prints line and branch coverage, without the generated client and route tree.
 - Browser tests run headless. The contract tests start their own backend on a free port, against a temporary database.
-- `task frontend:e2e` runs the Playwright suite against a running instance at `BASE_URL`, by default `task dev` at `http://localhost:5173`, so start `task dev` first.
+- `task frontend:e2e` runs the Playwright `dev` project against a running instance at `BASE_URL`, by default `task dev` at `http://localhost:5173`, so start `task dev` first.
+- `task image:check` builds the production image (`task image:build`) and runs the packaged checks against it through `compose.yaml`:
+  - the Playwright `packaged` project: UI and API together, a nested-route direct link and reload, `no-cache` entry HTML, an unknown API path, a missing asset;
+  - the contract tests against the container;
+  - the pytest `packaged` suite: non-root user, migrations, writes on the named volume, health, restart, stop within the budget, backup and restore, one service, notices.
+
+  It needs Docker and a free port 8000, and removes its containers and volume afterwards. `CHECK_IMAGE=<image> task image:check` checks an existing image instead of building one.
 - `task format` applies Ruff and Prettier.
 
 ## API client
