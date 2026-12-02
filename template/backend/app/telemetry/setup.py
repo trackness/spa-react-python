@@ -31,6 +31,7 @@ from sqlalchemy import Engine
 
 from app.logging import redact_query, redact_url
 from app.telemetry.logging import RequestContextMiddleware, otlp_record
+from app.telemetry.routes import router
 from app.telemetry.settings import TelemetrySettings
 
 logger = structlog.get_logger(__name__)
@@ -116,6 +117,7 @@ def setup_telemetry(
         log_handler = LoggingHandler(logger_provider=logger_provider)
         log_handler.set_name("otlp")
         log_handler.addFilter(otlp_record)
+    app.include_router(router)
     app.add_middleware(RequestContextMiddleware)
     # Patches build_middleware_stack, so it must run before the application starts.
     FastAPIInstrumentor.instrument_app(

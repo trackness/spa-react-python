@@ -94,6 +94,18 @@ class TelemetrySettings(BaseSettings):
     def prometheus_active(self) -> bool:
         return "prometheus" in self._exporters["metrics"]
 
+    def runtime_config(self) -> dict[str, dict[str, str | None]]:
+        def public(url: AnyHttpUrl | None) -> str | None:
+            return None if url is None else str(url)
+
+        return {
+            "telemetry": {
+                "logsEndpoint": public(self.frontend_logs_endpoint),
+                "tracesEndpoint": public(self.frontend_traces_endpoint),
+                "serviceName": self.service_name,
+            }
+        }
+
     def otlp_timeout(self, signal: Signal) -> float:
         return (
             getattr(self, f"{signal}_timeout")

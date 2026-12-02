@@ -10,6 +10,7 @@ export function backendProxy(target: string) {
   return {
     "/api/": { target, changeOrigin: false },
     "/healthz": { target, changeOrigin: false },
+    "/runtime-config.js": { target, changeOrigin: false },
   };
 }
 
