@@ -19,8 +19,8 @@ DEFAULT_TIMEOUT_SECONDS = 5.0
 
 
 class TelemetrySettings(BaseSettings):
-    # An empty OpenTelemetry variable means unset.
-    model_config = SettingsConfigDict(env_ignore_empty=True)
+    # An empty OpenTelemetry variable means unset; a rejected value may carry a credential.
+    model_config = SettingsConfigDict(env_ignore_empty=True, hide_input_in_errors=True)
 
     traces_exporter: str = Field("otlp", validation_alias="OTEL_TRACES_EXPORTER")
     metrics_exporter: str = Field("otlp", validation_alias="OTEL_METRICS_EXPORTER")

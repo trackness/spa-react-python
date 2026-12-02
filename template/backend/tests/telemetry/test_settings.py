@@ -100,5 +100,6 @@ def test_service_name_follows_otel_service_name(monkeypatch):
 )
 def test_frontend_endpoints_must_be_public_absolute_urls(monkeypatch, url):
     monkeypatch.setenv("FRONTEND_OTEL_LOGS_ENDPOINT", url)
-    with pytest.raises(ValidationError, match="FRONTEND_OTEL_LOGS_ENDPOINT"):
+    with pytest.raises(ValidationError, match="FRONTEND_OTEL_LOGS_ENDPOINT") as error:
         TelemetrySettings()
+    assert "token" not in str(error.value)
