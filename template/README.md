@@ -108,7 +108,7 @@ The application ships as one image, `ghcr.io/spa-template-owner/spa-template-app
 
 ### Running it
 
-Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed.
+Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. The host needs Docker Compose 2.24.0 or later, because the optional `.env` entry in `compose.yaml` fails with an error on an older Compose.
 
 Port 8000 is published on every host interface, so other machines reach `http://<docker-host>:8000`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:8000:8000"`.
 
@@ -124,7 +124,7 @@ Run `docker compose pull`, then `docker compose up -d`. `docker compose up -d` a
 
 ### Schema upgrades
 
-When a new image changes the schema, run `docker compose pull`, then `docker compose stop`, so requests and scheduled jobs finish or stop within the shutdown budget before migrations begin. Then run `docker compose up -d`, which migrates before it serves.
+When a new image changes the schema, run `docker compose pull`, then back up the database (see Backup and restore) because migrations change it in place, then run `docker compose stop`, so requests and scheduled jobs finish or stop within the shutdown budget before migrations begin. Then run `docker compose up -d`, which migrates before it serves. If you cannot tell whether a new image changes the schema, follow these steps anyway.
 
 ### Restarts and stopping
 
@@ -132,7 +132,7 @@ With `restart: unless-stopped`, the container starts again after it exits for an
 
 ### Data
 
-The database is `/data/app.db` on the named volume `data`. `docker compose down` keeps the volume; `docker compose down --volumes` deletes it.
+The database is `/data/app.db` on the named volume `data`. `docker compose down` keeps the volume; `docker compose down --volumes` deletes it. Compose prefixes the volume's name with the deployment directory's name, so renaming or moving that directory makes Compose create a new, empty volume and the application starts with an empty database: keep the directory's name, or back up before the move and restore after it.
 
 To keep the database in a host directory instead, replace `- data:/data` with `- ./data:/data` in `compose.yaml` and prepare the directory. The application runs as UID 10001 and GID 10001 and must own it. Run each command on its own:
 
@@ -162,14 +162,14 @@ If you keep the database in a host directory instead of the named volume (see Da
 |---|---|---|
 | 1 | `docker compose down --volumes` | Stops the container and deletes the data volume. |
 | 2 | `docker compose run --rm --no-deps -T app python -m app.restore < app-backup.db` | Creates a fresh, correctly owned volume, loads the snapshot into it and publishes no ports. |
-| 3 | `docker compose up -d` | Starts the service. |
-| 4 | Open `/api/owners`, or the application's own pages | Confirms the recovered data. |
+| 3 | `docker compose up -d` | Starts the service. If step 2 failed, do not run this step: starting the service would create a new empty database, and restore would then refuse. Fix the cause and run step 2 again. |
+| 4 | Wait until `docker compose ps` shows `healthy`, then open `http://<docker-host>:8000/api/owners`, or the application's own pages | Confirms the recovered data. |
 
 `restore` refuses to overwrite an existing database and rejects input that is empty or not an intact SQLite database. In each case it exits with status 1 and leaves nothing behind.
 
 ### Behind a reverse proxy
 
-Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, domain, DNS and HTTPS. See Reverse proxy for the forwarded headers.
+Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the `"127.0.0.1:8000:8000"` mapping from Running it, a proxy on the same host uses `http://127.0.0.1:8000`.
 
 ## Updating toolchain versions
 

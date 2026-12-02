@@ -30,6 +30,6 @@ This application's root `Taskfile.yml` is the entry point for development and ve
 
 ## Production image
 
-- `task check` does not build the image. Run `task image:check` (it needs Docker) before committing changes to `Dockerfile`, `.dockerignore`, `compose.yaml`, migrations, or `backend/app/frontend.py`, `serve.py`, `healthcheck.py`, `backup.py` or `restore.py`.
+- `task check` does not build the image. Run `task image:check` (it needs Docker) before committing changes to `Dockerfile`, `.dockerignore`, `compose.yaml`, migrations, `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, `frontend/pnpm-lock.yaml`, `frontend/pnpm-workspace.yaml`, or `backend/app/frontend.py`, `serve.py`, `healthcheck.py`, `backup.py` or `restore.py`.
 - A backend path family that a browser may navigate to, as `/api/` is, belongs in `RESERVED_PREFIXES` in `backend/app/frontend.py`, so unknown paths under it return the API's 404 instead of the SPA.
 - The image runs as UID/GID 10001 and writes only to `/data` and temporary files.
