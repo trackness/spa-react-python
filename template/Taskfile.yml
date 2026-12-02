@@ -8,6 +8,9 @@ includes:
     taskfile: frontend/Taskfile.yml
     dir: frontend
 
+vars:
+  IMAGE: ghcr.io/spa-template-owner/spa-template-app
+
 tasks:
   setup:
     desc: Install backend and frontend dependencies and migrate the local database, without starting servers
@@ -100,3 +103,32 @@ tasks:
     cmds:
       # A command prefix, unlike env:, wins over an exported API_CLIENT_DIR.
       - API_CLIENT_DIR='{{.CLIENT_DIR}}' pnpm exec openapi-ts
+
+  image:build:
+    desc: Build the production image from the Dockerfile, tagged with the project's image name and ':check'
+    cmds:
+      - docker build -t '{{.IMAGE}}:check' .
+
+  image:check:
+    desc: Run the packaged checks against CHECK_IMAGE, or against a fresh image:build when it is unset (needs Docker and port 8000)
+    vars:
+      # A command prefix, unlike env:, wins over exported variables, so neither the suites nor the cleanup can reach another Compose project.
+      CHECK_ENV: >-
+        CHECK_IMAGE='{{.CHECK_IMAGE | default (print .IMAGE ":check")}}'
+        COMPOSE_PROJECT_NAME=spa-template-app-check
+        COMPOSE_FILE='{{.ROOT_DIR}}/compose.yaml:{{.ROOT_DIR}}/backend/tests/packaged/compose.check.yaml'
+        BASE_URL=http://localhost:8000
+        API_BASE_URL=http://localhost:8000
+    preconditions:
+      - sh: uv run --no-project --python 3.15 python -c 'import socket, sys; sys.exit(socket.socket().connect_ex(("127.0.0.1", 8000)) == 0)'
+        msg: Port 8000 is already in use, for example by task dev's backend or by the container an interrupted image:check left running. Stop that process, or remove that container with docker compose -p spa-template-app-check down --volumes, then run task image:check again.
+    cmds:
+      - task: image:build
+        if: '[ -z "{{.CHECK_IMAGE}}" ]'
+      - defer: '{{.CHECK_ENV}} docker compose down --volumes'
+      # Deferred after the cleanup so it runs before it: a failed run shows the container's log before the container is removed.
+      - defer: '{{if .EXIT_CODE}}{{.CHECK_ENV}} docker compose logs --no-log-prefix app{{end}}'
+      - '{{.CHECK_ENV}} docker compose up --detach --wait --wait-timeout 120'
+      - '{{.CHECK_ENV}} pnpm --dir frontend run e2e --project packaged'
+      - '{{.CHECK_ENV}} pnpm --dir frontend exec vitest run --project browser contract'
+      - '{{.CHECK_ENV}} uv run --directory backend pytest -m packaged --no-cov'

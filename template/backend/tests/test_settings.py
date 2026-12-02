@@ -34,6 +34,7 @@ def test_defaults():
         15,
     )
     assert settings.forwarded_allow_ips == DEFAULT_TRUST
+    assert settings.static_dir is None
 
 
 @pytest.mark.parametrize(
@@ -74,6 +75,7 @@ def test_invalid_port_fails_validation(monkeypatch, value):
     [
         ("HOST", ""),
         ("DATABASE_PATH", ""),
+        ("STATIC_DIR", ""),
         ("LOG_LEVEL", ""),
         ("LOG_LEVEL", "verbose"),
         ("PORT", "0"),

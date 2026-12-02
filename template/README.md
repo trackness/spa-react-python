@@ -8,7 +8,7 @@ This application was created from the [spa-react-python](https://github.com/trac
 - [Task](https://taskfile.dev/docs/installation/), the entry point for every command in this application.
 - [uv](https://docs.astral.sh/uv/), which downloads CPython 3.15 when it is missing.
 - [pnpm](https://pnpm.io/installation) at exactly the version in `frontend/package.json` under `devEngines.packageManager`, installed with pnpm's standalone installer and `PNPM_VERSION` set to that version.
-- Docker, for the production image.
+- Docker with Docker Compose 2.24.0 or later, for `task image:build` and `task image:check`.
 
 Node.js needs no separate install: pnpm installs the version `devEngines.runtime` declares into the project.
 
@@ -28,7 +28,13 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - `task --list` shows every task with its description, and any single check can run on its own, for example `task frontend:test`.
 - Coverage is informational: from `frontend/`, `pnpm exec vitest run --coverage` prints line and branch coverage, without the generated client and route tree.
 - Browser tests run headless. The contract tests start their own backend on a free port, against a temporary database.
-- `task frontend:e2e` runs the Playwright suite against a running instance at `BASE_URL`, by default `task dev` at `http://localhost:5173`, so start `task dev` first.
+- `task frontend:e2e` runs the Playwright `dev` project against a running instance at `BASE_URL`, by default `task dev` at `http://localhost:5173`, so start `task dev` first.
+- `task image:check` builds the production image (`task image:build`) and runs the packaged checks against it through `compose.yaml`:
+  - the Playwright `packaged` project: UI and API together, a nested-route direct link and reload, `no-cache` entry HTML, an unknown API path, a missing asset;
+  - the contract tests against the container;
+  - the pytest `packaged` suite: non-root user, migrations, writes on the named volume, health, restart, stop within the budget, backup and restore, one service, notices.
+
+  It needs Docker and a free port 8000, and removes its containers and volume afterwards. `CHECK_IMAGE=<image> task image:check` checks an existing image instead of building one.
 - `task format` applies Ruff and Prettier.
 
 ## API client
@@ -48,12 +54,17 @@ The backend reads its settings from environment variables when it starts. In dev
 | `SHUTDOWN_DRAIN_TIMEOUT` | `10` | Seconds to wait for in-flight requests after a stop signal; see Shutdown budget. |
 | `SHUTDOWN_CLEANUP_TIMEOUT` | `15` | Seconds allowed for application cleanup after in-flight requests drain; see Shutdown budget. |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` | The proxies whose forwarded headers are trusted; see the Reverse proxy section. |
+| `STATIC_DIR` | unset | The directory of the built SPA that FastAPI serves at every path the API does not claim. It stays unset in development, where Vite serves the SPA; the production image sets `/app/static`. |
 
 Each feature keeps its own prefixed settings, described in its own section.
+
+The production image sets `DATABASE_PATH=/data/app.db`, `HOST=0.0.0.0` and `STATIC_DIR=/app/static`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. Inside the container `PORT` stays 8000, or the `ports:` mapping in `compose.yaml` must change with it.
 
 ### Shutdown budget
 
 On a stop signal the server stops accepting requests and waits up to `SHUTDOWN_DRAIN_TIMEOUT` seconds for in-flight requests, then gives application cleanup up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds, of which the last 5 are kept for flushing telemetry. The budget is their sum, 25 seconds by default; work still running when it is spent may be interrupted.
+
+`compose.yaml` sets `stop_grace_period: 30s`, which exceeds the default 25-second budget. Docker kills anything still running after 30 seconds. If you raise either timeout so that their sum reaches 30 seconds, raise `stop_grace_period` above it.
 
 ## Reverse proxy
 
@@ -90,6 +101,77 @@ Request validation failures return 422 with the detail `Request validation faile
 Clients must ignore extension members they do not recognize.
 
 An outbound call that fails, and that the application lets propagate, returns 504 (Gateway Timeout) when it timed out and 502 (Bad Gateway) otherwise, with no upstream details in the body.
+
+## Deployment
+
+The application ships as one image, `ghcr.io/spa-template-owner/spa-template-app:latest`, run by one Compose service, `app`, on one Docker host. Identity providers, reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
+
+Besides the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, and `/healthz`, FastAPI itself answers `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation, on the published port too; every other path goes to the SPA.
+
+### Running it
+
+Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. The host needs Docker Compose 2.24.0 or later, because the optional `.env` entry in `compose.yaml` fails with an error on an older Compose.
+
+Port 8000 is published on every host interface, so other machines reach `http://<docker-host>:8000`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:8000:8000"`.
+
+### Startup and health
+
+Every start runs `alembic upgrade head` before the server begins serving. If a migration fails, the container logs `startup migration failed` with the cause and exits with status 1, and Docker keeps restarting it until the cause is fixed. `docker compose logs app` shows the error.
+
+`docker compose ps` shows `health: starting` until `/healthz` first answers, then `healthy`, which means migrations completed and FastAPI is serving. It shows `unhealthy` after three failed checks in a row.
+
+### Updating
+
+Run `docker compose pull`, then `docker compose up -d`. `docker compose up -d` alone keeps a `latest` image already on the host.
+
+### Schema upgrades
+
+When a new image changes the schema, run `docker compose pull`, then back up the database (see Backup and restore) because migrations change it in place, then run `docker compose stop`, so requests and scheduled jobs finish or stop within the shutdown budget before migrations begin. Then run `docker compose up -d`, which migrates before it serves. If you cannot tell whether a new image changes the schema, follow these steps anyway.
+
+### Restarts and stopping
+
+With `restart: unless-stopped`, the container starts again after it exits for any reason and after Docker or the host restarts. After `docker compose stop` or `docker compose down` it stays stopped, across Docker restarts too, until you run `docker compose up -d`. `docker compose stop` lets requests drain and cleanup run within the shutdown budget (see Configuration).
+
+### Data
+
+The database is `/data/app.db` on the named volume `data`. `docker compose down` keeps the volume; `docker compose down --volumes` deletes it. Compose prefixes the volume's name with the deployment directory's name, so renaming that directory makes Compose create a new, empty volume and the application starts with an empty database. The old volume is not deleted, and renaming the directory back brings the data back. To rename the directory for good, back up before the rename and restore after it.
+
+To keep the database in a host directory instead, replace `- data:/data` with `- ./data:/data` in `compose.yaml` and prepare the directory. The application runs as UID 10001 and GID 10001 and must own it. Run each command on its own:
+
+- `mkdir data`
+- `chmod 0750 data`
+- `sudo chown 10001:10001 data`
+
+### Backup and restore
+
+To back up, run this in the deployment directory while the service runs:
+
+- `docker compose exec -T app python -m app.backup > app-backup.db`
+
+It writes a consistent, integrity-checked snapshot of the live database, using SQLite's online backup API, to the file you name, outside the data volume. `-T` keeps the output binary-clean, and log lines go to standard error. A non-zero exit status means the file is not a backup. The shell empties the named file before the command starts, so a failed run destroys whatever backup was already under that name: write each backup to a new file name, and keep the previous one until the new one succeeds. No source checkout is needed.
+
+Each deployment schedules its own backups, for example with cron on the host. The application schedules none.
+
+To restore, run each command in the deployment directory, in order. Step 1 deletes the data volume and with it the current database. First save the current database to a different file than the snapshot you are restoring. This command works whether or not the service is running:
+
+- `docker compose run --rm --no-deps -T app python -m app.backup > app-before-restore.db`
+
+In step 2, `app-backup.db` stands for the snapshot you are restoring.
+
+If you keep the database in a host directory instead of the named volume (see Data), step 1 deletes nothing. Before step 2, move the old directory away with `sudo mv data data-before-restore`, and prepare a new `data` directory as described under Data.
+
+| Step | Command | What it does |
+|---|---|---|
+| 1 | `docker compose down --volumes` | Stops the container and deletes the data volume. |
+| 2 | `docker compose run --rm --no-deps -T app python -m app.restore < app-backup.db` | Creates a fresh, correctly owned volume, loads the snapshot into it and publishes no ports. |
+| 3 | `docker compose up -d` | Starts the service. If step 2 failed, do not run this step: starting the service would create a new empty database, and restore would then refuse. Fix the cause and run step 2 again. |
+| 4 | Wait until `docker compose ps` shows `healthy`, then open `http://<docker-host>:8000/api/owners`, or the application's own pages | Confirms the recovered data. |
+
+`restore` refuses to overwrite an existing database and rejects input that is empty or not an intact SQLite database. In each case it exits with status 1 and leaves nothing behind.
+
+### Behind a reverse proxy
+
+Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the `"127.0.0.1:8000:8000"` mapping from Running it, a proxy on the same host uses `http://127.0.0.1:8000`.
 
 ## Updating toolchain versions
 

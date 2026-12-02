@@ -15,4 +15,5 @@ testpaths = ["tests"]
 pythonpath = [".", "tests"]
 markers = [
     "verify: materializes an application and runs its own setup and check tasks (task verify)",
+    "image: materializes an application and runs its own setup and image:check tasks (task verify:image)",
 ]

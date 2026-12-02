@@ -9,7 +9,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -129,6 +129,23 @@ def launcher_env(tmp_path) -> Callable[..., dict[str, str]]:
         }
 
     return build
+
+
+@pytest.fixture
+def run_module() -> Callable[..., subprocess.CompletedProcess[bytes]]:
+    def run(
+        module: str, env: Mapping[str, str], stdin: bytes = b""
+    ) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            [sys.executable, "-m", module],
+            env={**env, "PYTHON_DOTENV_DISABLED": "1"},
+            input=stdin,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+
+    return run
 
 
 @dataclass

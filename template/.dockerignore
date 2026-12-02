@@ -1,0 +1,16 @@
+.git
+.task
+**/.env
+**/node_modules
+**/.venv
+**/dist
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.coverage
+**/.coverage.*
+backend/data
+frontend/coverage
+frontend/.tanstack
+frontend/.vitest
+frontend/test-results

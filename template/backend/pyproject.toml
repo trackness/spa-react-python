@@ -28,7 +28,7 @@ extend-select = ["I"]
 [tool.pytest]
 strict = true
 testpaths = ["tests"]
-addopts = ["--import-mode=importlib", "--cov=app"]
+addopts = ["--import-mode=importlib", "--cov=app", "-m", "not packaged"]
 markers = [
     "workflow: development-workflow checks run by task check:dev, not by backend:test",
     "packaged: checks against the packaged image run by task image:check, not by backend:test",

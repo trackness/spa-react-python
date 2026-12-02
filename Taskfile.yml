@@ -11,10 +11,16 @@ tasks:
     desc: Run the initializer behaviour tests
     dir: initializer
     cmds:
-      - uv run pytest -m "not verify"
+      - uv run pytest -m "not verify and not image"
 
   verify:
     desc: Initialize an application in a temporary directory and run its own setup and check tasks
     dir: initializer
     cmds:
       - uv run pytest -m verify -s
+
+  verify:image:
+    desc: Initialize an application in a temporary directory and run its own setup and image:check tasks (needs Docker)
+    dir: initializer
+    cmds:
+      - uv run pytest -m image -s

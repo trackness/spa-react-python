@@ -59,3 +59,10 @@ def initialized_app(make_checkout) -> Path:
     checkout = make_checkout(TEMPLATE_ORIGIN)
     subprocess.run(["task", "init", "--", "--name", VERIFY_NAME, "--owner", VERIFY_OWNER, "--repo", VERIFY_REPO], cwd=checkout, check=True)
     return checkout.parent / VERIFY_SLUG
+
+
+@pytest.fixture
+def app_env() -> dict[str, str]:
+    """The environment for an initialized application's own tasks."""
+    # uv run's VIRTUAL_ENV names this project's environment, and an exported DATABASE_PATH would be migrated by setup.
+    return {name: value for name, value in os.environ.items() if name not in {"VIRTUAL_ENV", "DATABASE_PATH"}}
