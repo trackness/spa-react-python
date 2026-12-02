@@ -56,6 +56,14 @@ def test_the_started_service_is_healthy(inspect):
     assert api("GET", "/healthz").json() == {"status": "ok"}
 
 
+def test_the_release_image_runs_its_scheduler_with_no_jobs(compose):
+    lines = compose("logs", "--no-log-prefix", "app").splitlines()
+    records = [json.loads(line) for line in lines if line.startswith("{")]
+    started = [record for record in records if record["event"] == "scheduler started"]
+    assert started
+    assert all(record["jobs"] == [] for record in started)
+
+
 def test_an_exit_docker_did_not_initiate_is_restarted(compose, inspect):
     restarts = int(inspect("{{.RestartCount}}"))
     kill = "import os, signal; os.kill(1, signal.SIGTERM)"
@@ -91,6 +99,9 @@ def test_an_intentional_stop_finishes_within_the_shutdown_budget(compose, inspec
     shutdowns = compose("logs", "--no-log-prefix", "app").count(
         "Application shutdown complete."
     )
+    scheduler_stops = compose("logs", "--no-log-prefix", "app").count(
+        "scheduler stopped"
+    )
     started = time.monotonic()
     compose("stop")
     assert time.monotonic() - started < budget < grace
@@ -103,6 +114,10 @@ def test_an_intentional_stop_finishes_within_the_shutdown_budget(compose, inspec
             "Application shutdown complete."
         )
         == shutdowns + 1
+    )
+    assert (
+        compose("logs", "--no-log-prefix", "app").count("scheduler stopped")
+        == scheduler_stops + 1
     )
     compose(*UP)
 

@@ -51,6 +51,8 @@ def isolated_environment(monkeypatch):
         name for name in os.environ if name.startswith(("OTEL_", "FRONTEND_OTEL_"))
     ]:
         monkeypatch.delenv(name)
+    for name in [name for name in os.environ if name.startswith("SCHEDULER_")]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)
