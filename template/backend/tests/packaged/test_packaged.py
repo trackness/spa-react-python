@@ -107,6 +107,66 @@ def test_an_intentional_stop_finishes_within_the_shutdown_budget(compose, inspec
     compose(*UP)
 
 
+BLACK_HOLE = "import socket, time; s = socket.socket(); s.bind(('127.0.0.1', 4318)); s.listen(64); time.sleep(3600)"
+
+
+def runtime_config() -> dict:
+    text = api("GET", "/runtime-config.js").text
+    return json.loads(
+        text.removeprefix("window.__RUNTIME_CONFIG__ = ").removesuffix(";\n")
+    )
+
+
+def test_telemetry_settings_apply_on_recreate_and_flush_within_the_budget(
+    compose, inspect
+):
+    env_file = APP / ".env"
+    saved = env_file.read_bytes() if env_file.exists() else None
+    image = inspect("{{.Image}}")
+    budget = float(
+        compose(
+            "exec",
+            "-T",
+            "app",
+            "python",
+            "-c",
+            "from app.settings import get_settings; s = get_settings(); print(s.shutdown_drain_timeout + s.shutdown_cleanup_timeout)",
+        )
+    )
+    try:
+        env_file.write_text(
+            "FRONTEND_OTEL_TRACES_ENDPOINT=https://otel.example.test/v1/traces\n"
+            "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318\n"
+            "OTEL_EXPORTER_OTLP_TIMEOUT=30\n",
+            encoding="utf-8",
+        )
+        compose(*UP)
+        assert inspect("{{.Image}}") == image
+        assert (
+            runtime_config()["telemetry"]["tracesEndpoint"]
+            == "https://otel.example.test/v1/traces"
+        )
+        compose("exec", "--detach", "app", "python", "-c", BLACK_HOLE)
+        assert api("GET", "/healthz").json() == {"status": "ok"}
+        started = time.monotonic()
+        compose("stop")
+        assert time.monotonic() - started < budget
+        assert inspect("{{.State.Status}} {{.State.ExitCode}}") == "exited 0"
+        assert "telemetry shutdown ran out of time" in compose(
+            "logs", "--no-log-prefix", "app"
+        )
+    finally:
+        if saved is None:
+            env_file.unlink(missing_ok=True)
+        else:
+            env_file.write_bytes(saved)
+    compose(*UP)
+    assert (
+        runtime_config()["telemetry"]["tracesEndpoint"]
+        != "https://otel.example.test/v1/traces"
+    )
+
+
 def test_a_backup_restores_into_a_fresh_volume(compose, tmp_path):
     name = f"Restored {uuid.uuid4()}"
     assert (
