@@ -207,6 +207,7 @@ def test_task_dev_serves_the_first_page_and_stops_on_ctrl_c(tmp_path, restored_m
             lambda: healthy(f"{url}/healthz") or dev.poll() is not None, 60, output
         )
         assert dev.poll() is None, output()
+        assert "scheduler started" in output()
         groups |= process_groups(dev.pid)
         e2e = subprocess.run(
             ["pnpm", "exec", "playwright", "test", "e2e/first-run.spec.ts"],
@@ -229,6 +230,7 @@ def test_task_dev_serves_the_first_page_and_stops_on_ctrl_c(tmp_path, restored_m
             socket.create_connection(("localhost", listening), timeout=1).close()
     assert re.search(r"Started reloader process \[\d+\] using WatchFiles", output())
     assert "Application shutdown complete." in output()
+    assert "scheduler stopped" in output()
 
 
 def test_a_failing_server_leaves_the_other_running_until_ctrl_c(
