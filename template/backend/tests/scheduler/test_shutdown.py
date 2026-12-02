@@ -132,3 +132,10 @@ def test_a_run_longer_than_the_budget_lets_shutdown_return_at_the_deadline(
     assert (stopped["level"], stopped["in_flight"]) == ("warning", 1)
     assert 1 <= datetime.fromisoformat(stopped["timestamp"]).timestamp() - stopping < 2
     assert not app.state.scheduler.running
+    records = logs()
+    errors = [
+        i
+        for i, r in enumerate(records)
+        if r["logger"] == "apscheduler.executors.default" and r["level"] == "error"
+    ]
+    assert errors[0] < [r["event"] for r in records].index("scheduler stopped")
