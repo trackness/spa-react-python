@@ -10,15 +10,19 @@ import httpx2
 import structlog
 from fastapi import FastAPI
 from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.exporter.prometheus import PrometheusMetricReader
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor, RequestInfo
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk._logs import LoggerProvider
 from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from prometheus_client import CollectorRegistry, make_asgi_app
 from sqlalchemy import Engine
 
 from app.logging import redact_query, redact_url
@@ -76,8 +80,24 @@ def setup_telemetry(
         )
         exporting.add("traces")
     # The lifespan owns a bounded shutdown; the SDK's atexit one waits 30 s per processor.
+    readers: list[MetricReader] = []
+    if settings.otlp_active("metrics"):
+        readers.append(
+            PeriodicExportingMetricReader(
+                OTLPMetricExporter(timeout=settings.otlp_timeout("metrics"))
+            )
+        )
+        exporting.add("metrics")
+    if settings.prometheus_active:
+        # One registry per application, so the many applications a test run builds share no collectors.
+        registry = CollectorRegistry()
+        readers.append(PrometheusMetricReader(registry=registry))
+        # The documented add_route is rejected by the current prometheus-client: this serves /metrics/
+        # and redirects /metrics to it. The exporter supports one process only (BE-38).
+        app.mount("/metrics", make_asgi_app(registry=registry))
+        exporting.add("prometheus")
     meter_provider = MeterProvider(
-        resource=resource, metric_readers=[], shutdown_on_exit=False
+        resource=resource, metric_readers=readers, shutdown_on_exit=False
     )
     logger_provider = LoggerProvider(resource=resource, shutdown_on_exit=False)
     # Patches build_middleware_stack, so it must run before the application starts.
