@@ -76,6 +76,7 @@ def setup_telemetry(
     http_client: httpx2.AsyncClient,
 ) -> None:
     resource = Resource.create({"service.name": settings.service_name})
+    # The lifespan owns a bounded shutdown; the SDK's atexit one waits 30 s per processor.
     tracer_provider = TracerProvider(resource=resource, shutdown_on_exit=False)
     exporting: set[str] = set()
     if settings.otlp_active("traces"):
@@ -85,7 +86,6 @@ def setup_telemetry(
             )
         )
         exporting.add("traces")
-    # The lifespan owns a bounded shutdown; the SDK's atexit one waits 30 s per processor.
     readers: list[MetricReader] = []
     if settings.otlp_active("metrics"):
         readers.append(
