@@ -175,7 +175,7 @@ Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, do
 
 ## Telemetry
 
-Nothing is exported until it is configured, and no collector ships with the application: point it at your own OpenTelemetry Collector or any OTLP-compatible backend. Telemetry uses the standard `OTEL_*` variables plus two `FRONTEND_OTEL_*` ones, read from the process environment. In a deployment, put them in `.env` beside `compose.yaml` and run `docker compose up -d`, which recreates the container from the same image. In development, put them in `backend/.env`, which the application loads into its environment at startup, or export them in the shell, which wins over `backend/.env`. An invalid value stops startup and names the variable; an unknown exporter name is ignored with a warning. An endpoint variable without a signal name (`OTEL_EXPORTER_OTLP_ENDPOINT`) applies to traces, metrics and logs alike, and each signal's own variable overrides it for that signal.
+Nothing is exported until it is configured, and no collector ships with the application: point it at your own OpenTelemetry Collector or any OTLP-compatible backend. Telemetry uses the standard `OTEL_*` variables plus two `FRONTEND_OTEL_*` ones, read from the process environment. In a deployment, put them in `.env` beside `compose.yaml` and run `docker compose up -d`, which recreates the container from the same image. In development, put them in `backend/.env`, which the application loads into its environment at startup, or export them in the shell, which wins over `backend/.env`. A timeout that is not a number, or a browser endpoint that is not an absolute `http` or `https` URL or that carries credentials, stops startup and names the variable. A mistyped backend endpoint, such as one without its `http://`, does not: the application starts and logs an error at each export. An unknown exporter name is ignored with a warning. An endpoint variable without a signal name (`OTEL_EXPORTER_OTLP_ENDPOINT`) applies to traces, metrics and logs alike, and each signal's own variable overrides it for that signal.
 
 ### Traces
 
@@ -186,7 +186,7 @@ Nothing is exported until it is configured, and no collector ships with the appl
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | unset | The full URL for traces, used as is. |
 | `OTEL_EXPORTER_OTLP_HEADERS` or `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | unset | Authentication: `name=value` pairs separated by commas, with URL-encoded values, for example `authorization=Bearer%20<token>`. |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` or `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | `5` | The export timeout in seconds, as the Python SDK reads it, not milliseconds. |
-| `OTEL_SERVICE_NAME` | `spa-template-app` | The service name on every signal, browser telemetry included. |
+| `OTEL_SERVICE_NAME` | `spa-template-app` | The service name on every signal, browser telemetry included, taken from this variable only: a `service.name` in `OTEL_RESOURCE_ATTRIBUTES` is not used, though the other attributes there still apply to the backend's signals. |
 
 The protocol is OTLP over HTTP with protobuf. To verify receipt, send a request (`curl http://<host>:8000/healthz`), find its access line in `docker compose logs app`, copy its `trace_id`, and search for that trace in the backend.
 
