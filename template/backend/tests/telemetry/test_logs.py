@@ -143,7 +143,7 @@ def test_every_exc_info_form_structlog_accepts_exports_the_exception(form):
             )
         )
     assert isinstance(exported, logging.LogRecord)
-    assert exported.exc_info is not None
+    assert isinstance(exported.exc_info, tuple)
     assert repr(exported.exc_info[1]) == "RuntimeError('database unavailable')"
 
 
