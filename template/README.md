@@ -110,7 +110,7 @@ The application ships as one image, `ghcr.io/spa-template-owner/spa-template-app
 
 Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed.
 
-Port 8000 is published on every host interface, so other machines reach `http://<docker-host>:8000`. Docker publishes ports by editing the host's firewall rules, so a published port bypasses rules such as `ufw` and `firewalld`. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:8000:8000"`.
+Port 8000 is published on every host interface, so other machines reach `http://<docker-host>:8000`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:8000:8000"`.
 
 ### Startup and health
 
@@ -137,8 +137,8 @@ The database is `/data/app.db` on the named volume `data`. `docker compose down`
 To keep the database in a host directory instead, replace `- data:/data` with `- ./data:/data` in `compose.yaml` and prepare the directory. The application runs as UID 10001 and GID 10001 and must own it. Run each command on its own:
 
 - `mkdir data`
-- `sudo chown 10001:10001 data`
 - `chmod 0750 data`
+- `sudo chown 10001:10001 data`
 
 ### Backup and restore
 
@@ -146,11 +146,17 @@ To back up, run this in the deployment directory while the service runs:
 
 - `docker compose exec -T app python -m app.backup > app-backup.db`
 
-It writes a consistent, integrity-checked snapshot of the live database, using SQLite's online backup API, to the file you name, outside the data volume. `-T` keeps the output binary-clean, and log lines go to standard error. A non-zero exit status means the file is not a backup. No source checkout is needed.
+It writes a consistent, integrity-checked snapshot of the live database, using SQLite's online backup API, to the file you name, outside the data volume. `-T` keeps the output binary-clean, and log lines go to standard error. A non-zero exit status means the file is not a backup. The shell empties the named file before the command starts, so a failed run destroys whatever backup was already under that name: write each backup to a new file name, and keep the previous one until the new one succeeds. No source checkout is needed.
 
 Each deployment schedules its own backups, for example with cron on the host. The application schedules none.
 
-To restore, take a backup first: step 1 deletes the current database. Run each command in the deployment directory, in order:
+To restore, run each command in the deployment directory, in order. Step 1 deletes the data volume and with it the current database. If the service still runs, first save the current database to a different file than the snapshot you are restoring:
+
+- `docker compose exec -T app python -m app.backup > app-before-restore.db`
+
+In step 2, `app-backup.db` stands for the snapshot you are restoring.
+
+If you keep the database in a host directory instead of the named volume (see Data), step 1 deletes nothing. Before step 2, move the old directory away with `sudo mv data data-before-restore`, and prepare a new `data` directory as described under Data.
 
 | Step | Command | What it does |
 |---|---|---|
