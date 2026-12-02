@@ -121,11 +121,13 @@ tasks:
         API_BASE_URL=http://localhost:8000
     preconditions:
       - sh: uv run --no-project --python 3.15 python -c 'import socket, sys; sys.exit(socket.socket().connect_ex(("127.0.0.1", 8000)) == 0)'
-        msg: Port 8000 is already in use, for example by task dev's backend. Stop that process, then run task image:check again.
+        msg: Port 8000 is already in use, for example by task dev's backend or by the container an interrupted image:check left running. Stop that process, or remove that container with docker compose -p spa-template-app-check down --volumes, then run task image:check again.
     cmds:
       - task: image:build
         if: '[ -z "{{.CHECK_IMAGE}}" ]'
       - defer: '{{.CHECK_ENV}} docker compose down --volumes'
+      # Deferred after the cleanup so it runs before it: a failed run shows the container's log before the container is removed.
+      - defer: '{{if .EXIT_CODE}}{{.CHECK_ENV}} docker compose logs --no-log-prefix app{{end}}'
       - '{{.CHECK_ENV}} docker compose up --detach --wait --wait-timeout 120'
       - '{{.CHECK_ENV}} pnpm --dir frontend run e2e --project packaged'
       - '{{.CHECK_ENV}} pnpm --dir frontend exec vitest run --project browser contract'

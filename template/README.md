@@ -106,6 +106,8 @@ An outbound call that fails, and that the application lets propagate, returns 50
 
 The application ships as one image, `ghcr.io/spa-template-owner/spa-template-app:latest`, run by one Compose service, `app`, on one Docker host. Identity providers, reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
 
+Besides the API under `/api/` and `/healthz`, FastAPI itself answers `/docs`, `/redoc` and `/openapi.json`, its interactive API documentation and schema, on the published port too; every other path goes to the SPA.
+
 ### Running it
 
 Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. The host needs Docker Compose 2.24.0 or later, because the optional `.env` entry in `compose.yaml` fails with an error on an older Compose.
@@ -132,7 +134,7 @@ With `restart: unless-stopped`, the container starts again after it exits for an
 
 ### Data
 
-The database is `/data/app.db` on the named volume `data`. `docker compose down` keeps the volume; `docker compose down --volumes` deletes it. Compose prefixes the volume's name with the deployment directory's name, so renaming or moving that directory makes Compose create a new, empty volume and the application starts with an empty database: keep the directory's name, or back up before the move and restore after it.
+The database is `/data/app.db` on the named volume `data`. `docker compose down` keeps the volume; `docker compose down --volumes` deletes it. Compose prefixes the volume's name with the deployment directory's name, so renaming that directory makes Compose create a new, empty volume and the application starts with an empty database. The old volume is not deleted, and renaming the directory back brings the data back. To rename the directory for good, back up before the rename and restore after it.
 
 To keep the database in a host directory instead, replace `- data:/data` with `- ./data:/data` in `compose.yaml` and prepare the directory. The application runs as UID 10001 and GID 10001 and must own it. Run each command on its own:
 
@@ -150,9 +152,9 @@ It writes a consistent, integrity-checked snapshot of the live database, using S
 
 Each deployment schedules its own backups, for example with cron on the host. The application schedules none.
 
-To restore, run each command in the deployment directory, in order. Step 1 deletes the data volume and with it the current database. If the service still runs, first save the current database to a different file than the snapshot you are restoring:
+To restore, run each command in the deployment directory, in order. Step 1 deletes the data volume and with it the current database. First save the current database to a different file than the snapshot you are restoring. This command works whether or not the service is running:
 
-- `docker compose exec -T app python -m app.backup > app-before-restore.db`
+- `docker compose run --rm --no-deps -T app python -m app.backup > app-before-restore.db`
 
 In step 2, `app-backup.db` stands for the snapshot you are restoring.
 

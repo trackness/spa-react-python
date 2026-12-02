@@ -55,6 +55,23 @@ def test_restore_rejects_input_that_is_not_a_sqlite_database(
     )  # neither the database nor a temporary file is left
 
 
+def test_restore_rejects_a_snapshot_that_lost_its_last_byte(
+    client, run_module, launcher_env, tmp_path
+):
+    assert (
+        client.post("/api/owners", json={"name": "Ada", "pets": [TOM]}).status_code
+        == 201
+    )
+    backup = run_module("app.backup", launcher_env())
+    assert backup.returncode == 0, backup.stderr
+    target = tmp_path / "restored" / "app.db"
+    result = run_module(
+        "app.restore", launcher_env(DATABASE_PATH=str(target)), stdin=backup.stdout[:-1]
+    )
+    assert result.returncode == 1
+    assert not any(target.parent.iterdir())
+
+
 def test_restore_refuses_to_replace_an_existing_database(
     app, settings, run_module, launcher_env
 ):

@@ -39,10 +39,15 @@ def main() -> None:
             try:
                 with closing(sqlite3.connect(staged)) as db:
                     checked = db.execute("PRAGMA integrity_check").fetchall()
+                    (page_count,) = db.execute("PRAGMA page_count").fetchone()
+                    (page_size,) = db.execute("PRAGMA page_size").fetchone()
             except sqlite3.DatabaseError as error:
                 raise reject(str(error)) from None
             if checked != [("ok",)]:
                 raise reject(f"integrity check failed: {checked}")
+            # SQLite zero-fills a short last page, which the integrity check accepts.
+            if staged.stat().st_size < page_count * page_size:
+                raise reject("truncated")
             staged.rename(target)
             logger.info("database restored", path=str(target))
         finally:
