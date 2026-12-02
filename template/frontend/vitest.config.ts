@@ -19,6 +19,7 @@ function freePort(): Promise<number> {
 // API_BASE_URL targets a running instance; otherwise src/test/backend.ts starts one here.
 const apiBaseUrl =
   process.env.API_BASE_URL ?? `http://127.0.0.1:${await freePort()}`;
+const otlpReceiverUrl = `http://127.0.0.1:${await freePort()}`;
 
 function running(pid: number): boolean {
   try {
@@ -82,8 +83,8 @@ export default defineConfig((configEnv) =>
             test: {
               name: "browser",
               include: ["src/**/*.test.tsx"],
-              provide: { apiBaseUrl },
-              globalSetup: ["src/test/backend.ts"],
+              provide: { apiBaseUrl, otlpReceiverUrl },
+              globalSetup: ["src/test/backend.ts", "src/test/otlp-receiver.ts"],
               browser: {
                 enabled: true,
                 headless: true,

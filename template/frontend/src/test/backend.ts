@@ -38,12 +38,19 @@ export default async function setup(project: TestProject) {
     });
   const backend: { group?: number; dataDir: string } = { dataDir };
   globalThis.contractBackend = backend;
+  // A developer's exported OTEL_* variables must not reach the test backend, as the backend's own pytest suite also ensures.
   const env = {
-    ...process.env,
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([name]) => !/^(FRONTEND_)?OTEL_/.test(name),
+      ),
+    ),
     HOST: "127.0.0.1",
     PORT: new URL(url).port,
     DATABASE_PATH: path.join(dataDir, "app.db"),
     PYTHON_DOTENV_DISABLED: "1",
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${project.getProvidedContext().otlpReceiverUrl}/v1/traces`,
+    OTEL_BSP_SCHEDULE_DELAY: "100",
   };
   const cwd = path.resolve(import.meta.dirname, "../../../backend");
   let server: ChildProcess | undefined;

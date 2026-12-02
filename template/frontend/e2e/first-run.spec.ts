@@ -7,4 +7,9 @@ test("the first page shows the project name and a connected API", async ({
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(projectName);
   await expect(page.getByRole("status")).toHaveText("API connected");
+  expect(
+    await page.evaluate(
+      () => window.__RUNTIME_CONFIG__?.telemetry?.serviceName,
+    ),
+  ).toBeTruthy();
 });

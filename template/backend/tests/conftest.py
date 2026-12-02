@@ -8,12 +8,14 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import httpx2
 import pytest
@@ -21,6 +23,15 @@ import structlog
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import (
+    ExportLogsServiceRequest,
+)
+from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
+    ExportMetricsServiceRequest,
+)
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
+    ExportTraceServiceRequest,
+)
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
@@ -36,6 +47,10 @@ BACKEND = Path(__file__).resolve().parents[1]
 def isolated_environment(monkeypatch):
     for name, field in Settings.model_fields.items():
         monkeypatch.delenv(str(field.validation_alias or name).upper(), raising=False)
+    for name in [
+        name for name in os.environ if name.startswith(("OTEL_", "FRONTEND_OTEL_"))
+    ]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)
@@ -199,3 +214,112 @@ def launcher(launcher_env, tmp_path):
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(launched.process.pid, signal.SIGKILL)
         launched.process.wait()
+
+
+@dataclass
+class OtlpRequest:
+    path: str
+    headers: dict[str, str]
+    message: Any
+
+
+OTLP_REQUESTS = {
+    "/v1/traces": ExportTraceServiceRequest,
+    "/v1/metrics": ExportMetricsServiceRequest,
+    "/v1/logs": ExportLogsServiceRequest,
+}
+
+
+class OtlpReceiver:
+    def __init__(self) -> None:
+        self.requests: list[OtlpRequest] = []
+        receiver = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                receiver.requests.append(
+                    OtlpRequest(
+                        self.path,
+                        {name.lower(): value for name, value in self.headers.items()},
+                        OTLP_REQUESTS[self.path].FromString(body),
+                    )
+                )
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-protobuf")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def shutdown(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+    def env(self, *signals: Literal["traces", "metrics", "logs"]) -> dict[str, str]:
+        return {
+            f"OTEL_EXPORTER_OTLP_{signal.upper()}_ENDPOINT": f"{self.url}/v1/{signal}"
+            for signal in signals
+        }
+
+    def paths(self) -> set[str]:
+        return {request.path for request in self.requests}
+
+    def spans(self) -> list[Any]:
+        return [
+            span
+            for request in self.requests
+            if request.path == "/v1/traces"
+            for resource in request.message.resource_spans
+            for scope in resource.scope_spans
+            for span in scope.spans
+        ]
+
+    def log_records(self) -> list[tuple[str, Any]]:
+        return [
+            (scope.scope.name, record)
+            for request in self.requests
+            if request.path == "/v1/logs"
+            for resource in request.message.resource_logs
+            for scope in resource.scope_logs
+            for record in scope.log_records
+        ]
+
+    def metric_names(self) -> set[str]:
+        return {
+            metric.name
+            for request in self.requests
+            if request.path == "/v1/metrics"
+            for resource in request.message.resource_metrics
+            for scope in resource.scope_metrics
+            for metric in scope.metrics
+        }
+
+    @staticmethod
+    def attributes(key_values: Any) -> dict[str, object]:
+        return {
+            item.key: getattr(item.value, item.value.WhichOneof("value"))
+            for item in key_values
+        }
+
+
+@pytest.fixture
+def otlp_receiver():
+    receiver = OtlpReceiver()
+    yield receiver
+    receiver.shutdown()
+
+
+@pytest.fixture
+def black_hole():
+    # Listening without accepting leaves a client connected and waiting for an answer.
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(64)
+        yield f"http://127.0.0.1:{listener.getsockname()[1]}"
