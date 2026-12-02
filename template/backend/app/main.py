@@ -14,6 +14,8 @@ from app.logging import configure_logging
 from app.owners import routes as owners_routes
 from app.problems import add_problem_details, error_responses
 from app.project import PROJECT_NAME
+from app.scheduler.lifespan import scheduler_lifespan
+from app.scheduler.settings import SchedulerSettings
 from app.settings import Settings, get_settings
 from app.telemetry.logging import add_trace_context
 from app.telemetry.settings import TelemetrySettings
@@ -30,6 +32,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         try:
             stack.enter_context(telemetry_lifespan(app))
             await stack.enter_async_context(app.state.http_client)
+            await stack.enter_async_context(scheduler_lifespan(app))
             yield
         finally:
             app.state.shutdown_deadline = (
@@ -53,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.scheduler_settings = SchedulerSettings()
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.http_client = http_client
