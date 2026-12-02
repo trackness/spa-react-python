@@ -1,10 +1,54 @@
 import logging
 import sys
 from typing import TextIO
+from urllib.parse import unquote_plus
 
 import structlog
 
 HANDLER_NAME = "app"
+SENSITIVE_QUERY_PARAMETERS = frozenset(
+    {
+        "code",
+        "state",
+        "session_state",
+        "id_token",
+        "access_token",
+        "refresh_token",
+        "client_secret",
+    }
+)
+
+
+def redact_query(query: str) -> str:
+    parts = []
+    for part in query.split("&"):
+        key, separator, _ = part.partition("=")
+        if separator and unquote_plus(key) in SENSITIVE_QUERY_PARAMETERS:
+            part = f"{key}=REDACTED"
+        parts.append(part)
+    return "&".join(parts)
+
+
+def redact_url(url: str) -> str:
+    path, separator, query = url.partition("?")
+    return path + separator + redact_query(query)
+
+
+def _redact_argument(record: logging.LogRecord, index: int) -> bool:
+    # Another record shape passes through: an exception here would reach the code that logged.
+    if isinstance(record.args, tuple) and len(record.args) > index:
+        args = list(record.args)
+        args[index] = redact_url(str(args[index]))
+        record.args = tuple(args)
+    return True
+
+
+def _redact_access_path(record: logging.LogRecord) -> bool:
+    return _redact_argument(record, 2)
+
+
+def _redact_request_url(record: logging.LogRecord) -> bool:
+    return _redact_argument(record, 1)
 
 
 def configure_logging(level: str, stream: TextIO | None = None) -> None:
@@ -45,3 +89,5 @@ def configure_logging(level: str, stream: TextIO | None = None) -> None:
         root.removeHandler(existing)
     root.addHandler(handler)
     root.setLevel(level.upper())
+    logging.getLogger("uvicorn.access").addFilter(_redact_access_path)
+    logging.getLogger("httpx2").addFilter(_redact_request_url)
