@@ -50,3 +50,20 @@ test("/healthz answers JSON", async ({ request }) => {
   const response = await request.get("/healthz");
   expect(await response.json()).toEqual({ status: "ok" });
 });
+
+test("the API schema is served under /api/", async ({ request }) => {
+  const response = await request.get("/api/openapi.json");
+  expect(response.status()).toBe(200);
+  const schema = (await response.json()) as { paths: Record<string, unknown> };
+  expect(Object.keys(schema.paths)).toContain("/healthz");
+});
+
+test("/docs is the API documentation and loads the schema from /api/", async ({
+  request,
+}) => {
+  const response = await request.get("/docs", {
+    headers: { Accept: "text/html" },
+  });
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain("/api/openapi.json");
+});

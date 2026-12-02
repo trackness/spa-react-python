@@ -106,7 +106,7 @@ An outbound call that fails, and that the application lets propagate, returns 50
 
 The application ships as one image, `ghcr.io/spa-template-owner/spa-template-app:latest`, run by one Compose service, `app`, on one Docker host. Identity providers, reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
 
-Besides the API under `/api/` and `/healthz`, FastAPI itself answers `/docs`, `/redoc` and `/openapi.json`, its interactive API documentation and schema, on the published port too; every other path goes to the SPA.
+Besides the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, and `/healthz`, FastAPI itself answers `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation, on the published port too; every other path goes to the SPA.
 
 ### Running it
 

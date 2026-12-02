@@ -42,6 +42,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     http_client = httpx2.AsyncClient()
     app = FastAPI(
         title=PROJECT_NAME,
+        # Under the API's own prefix, which the dev proxy and the SPA's reserved paths already cover.
+        openapi_url="/api/openapi.json",
         generate_unique_id_function=lambda route: route.name,
         responses=error_responses(500),
         lifespan=lifespan,
