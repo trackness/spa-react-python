@@ -77,7 +77,7 @@ def add_job(
 
     return scheduler.add_job(
         counted,
-        TRIGGERS[trigger](**trigger_args, timezone=timezone),
+        TRIGGERS[trigger](**trigger_args, timezone=ZoneInfo(timezone)),
         kwargs=kwargs,
         id=id,
         max_instances=max_instances,

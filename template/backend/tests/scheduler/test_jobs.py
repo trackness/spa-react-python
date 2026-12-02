@@ -87,15 +87,20 @@ def test_registration_refuses_arguments_that_would_be_swallowed(
         assert app.state.scheduler.get_job("fixture-refused") is None
 
 
-def test_a_misspelt_job_zone_is_refused_at_registration(app):
+@pytest.mark.parametrize(
+    ("zone", "error"),
+    [("Europe/Londn", ZoneInfoNotFoundError), ("", ValueError)],
+    ids=["misspelt", "empty"],
+)
+def test_a_misspelt_job_zone_is_refused_at_registration(app, zone, error):
     with TestClient(app):
-        with pytest.raises(ZoneInfoNotFoundError):
+        with pytest.raises(error):
             add_job(
                 app.state.scheduler,
                 noop,
                 "cron",
                 id="fixture-misspelt",
-                timezone="Europe/Londn",
+                timezone=zone,
                 max_instances=1,
                 misfire_grace_time=30,
                 coalesce=True,
