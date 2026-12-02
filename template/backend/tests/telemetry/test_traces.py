@@ -1,11 +1,14 @@
 import time
 
 import httpx2
+import pytest
 import structlog
 from fastapi import APIRouter, Request
 from fastapi.testclient import TestClient
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
 from sqlalchemy import text
+from starlette.types import ASGIApp
 
 from app.project import PROJECT_SLUG
 
@@ -129,3 +132,25 @@ def test_flushing_into_a_hung_destination_stops_at_the_telemetry_reserve(
     assert any(
         entry["event"] == "telemetry shutdown ran out of time" for entry in captured
     )
+
+
+def test_the_providers_still_flush_when_a_middleware_cannot_be_rebuilt(
+    telemetry_apps, otlp_receiver
+):
+    app = telemetry_apps.build(**otlp_receiver.env("traces"))
+    built: list[ASGIApp] = []
+
+    # Uninstrumenting FastAPI rebuilds the middleware stack, so this raises at shutdown.
+    def build_once(inner: ASGIApp) -> ASGIApp:
+        if built:
+            raise RuntimeError("built twice")
+        built.append(inner)
+        return inner
+
+    app.add_middleware(build_once)
+    with pytest.raises(RuntimeError, match="built twice"), TestClient(app) as client:
+        client.get("/healthz")
+    # The failed step left OpenTelemetry's BackgroundTask patch for the next application.
+    built.clear()
+    FastAPIInstrumentor.uninstrument_app(app)
+    assert otlp_receiver.paths() == {"/v1/traces"}

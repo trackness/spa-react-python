@@ -195,21 +195,26 @@ def telemetry_lifespan(app: FastAPI) -> Generator[None]:
     try:
         yield
     finally:
-        if telemetry.log_handler is not None:
-            root.removeHandler(telemetry.log_handler)
-        LoggingInstrumentor().uninstrument()
-        SQLAlchemyInstrumentor().uninstrument()
-        HTTPX2ClientInstrumentor.uninstrument_client(telemetry.http_client)
-        FastAPIInstrumentor.uninstrument_app(app)
-        deadline = min(
-            app.state.shutdown_deadline,
-            time.monotonic() + app.state.shutdown_deadline - app.state.work_deadline,
-        )
-        shutdown_providers(
-            [
-                telemetry.tracer_provider,
-                telemetry.meter_provider,
-                telemetry.logger_provider,
-            ],
-            deadline,
-        )
+        try:
+            if telemetry.log_handler is not None:
+                root.removeHandler(telemetry.log_handler)
+            LoggingInstrumentor().uninstrument()
+            SQLAlchemyInstrumentor().uninstrument()
+            HTTPX2ClientInstrumentor.uninstrument_client(telemetry.http_client)
+            # Rebuilds the middleware stack, so an application middleware can raise here.
+            FastAPIInstrumentor.uninstrument_app(app)
+        finally:
+            deadline = min(
+                app.state.shutdown_deadline,
+                time.monotonic()
+                + app.state.shutdown_deadline
+                - app.state.work_deadline,
+            )
+            shutdown_providers(
+                [
+                    telemetry.tracer_provider,
+                    telemetry.meter_provider,
+                    telemetry.logger_provider,
+                ],
+                deadline,
+            )
