@@ -3,17 +3,17 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 import structlog
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 
 from app.scheduler import jobs
+from app.scheduler.registration import Scheduler
 
 logger = structlog.get_logger(__name__)
 
 
 @asynccontextmanager
 async def scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    scheduler = AsyncIOScheduler(timezone=app.state.scheduler_settings.timezone)
+    scheduler = Scheduler(timezone=app.state.scheduler_settings.timezone)
     jobs.register_jobs(scheduler, app)
     scheduler.start()
     app.state.scheduler = scheduler
