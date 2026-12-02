@@ -286,10 +286,10 @@ The job stays scheduled and runs again at its next time; nothing retries it. Ski
 
 When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler stops starting runs and waits for the ones in progress until 5 seconds before the cleanup budget ends, that is `SHUTDOWN_CLEANUP_TIMEOUT` − 5 seconds (10 by default). It then shuts down and logs `scheduler stopped`, with `in_flight` set to the runs it gave up on.
 
-Execution stops with the application. An interrupted run is not resumed or retried, and nothing is queued durably. An `async def` job still running at that point is cancelled. A `def` job cannot be, so its thread keeps the process alive until it returns:
+Execution stops with the application. An interrupted run is not resumed or retried, and nothing is queued durably. An `async def` job still running at that point is cancelled. A `def` job cannot be: its thread carries on after the scheduler has given up, and what happens to it depends on how the process ends:
 
-- Ctrl-C under `task dev` waits for it, and so does every code reload, which restarts the scheduler too.
-- In a container, Docker kills the process at `stop_grace_period` (30 s), interrupting the work.
+- Under `task dev`, Ctrl-C and every code reload, which restarts the scheduler too, end the server process as soon as its shutdown completes, interrupting the job.
+- In a container, the process stays alive until the thread returns, so Docker kills it at `stop_grace_period` (30 s), interrupting the work.
 
 Keep every run well within the budget; longer work belongs in a separate worker or service.
 
