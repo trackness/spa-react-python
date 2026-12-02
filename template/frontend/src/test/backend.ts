@@ -44,6 +44,8 @@ export default async function setup(project: TestProject) {
     PORT: new URL(url).port,
     DATABASE_PATH: path.join(dataDir, "app.db"),
     PYTHON_DOTENV_DISABLED: "1",
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${project.getProvidedContext().otlpReceiverUrl}/v1/traces`,
+    OTEL_BSP_SCHEDULE_DELAY: "100",
   };
   const cwd = path.resolve(import.meta.dirname, "../../../backend");
   let server: ChildProcess | undefined;
