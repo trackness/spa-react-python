@@ -229,6 +229,78 @@ The OpenTelemetry Python logs support is still evolving: its SDK classes live un
 
 The browser packages are pre-1.0, so any minor release may break them. They arrive in the frontend's single npm Dependabot group, where `task check` (the browser tests) and `task image:check` gate them. Keep `@opentelemetry/api` inside the browser packages' peer range (1.10 today).
 
+## Scheduled jobs
+
+The application runs one APScheduler `AsyncIOScheduler` inside its single Uvicorn process. The application lifespan starts and stops it, under `task dev` and in the container alike, and there is no separate scheduler process.
+
+Schedules are declared in code, in `register_jobs` in `backend/app/scheduler/jobs.py`, and recreated at every start in APScheduler's in-memory job store. Nothing about them is stored, so a schedule added while the application runs is gone after a restart. Persisting schedules created at run time is application-specific and not included. The baseline declares no jobs.
+
+### Adding a job
+
+Add the job and its registration to `backend/app/scheduler/jobs.py`:
+
+```python
+from fastapi import FastAPI
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.db import owned_session
+from app.scheduler.registration import Scheduler, add_job
+
+
+def nightly_cleanup(session_factory: sessionmaker[Session]) -> None:
+    with owned_session(session_factory) as session:
+        ...
+
+
+def register_jobs(scheduler: Scheduler, app: FastAPI) -> None:
+    add_job(
+        scheduler,
+        nightly_cleanup,
+        "cron",
+        id="nightly-cleanup",
+        timezone="Europe/London",
+        max_instances=1,
+        misfire_grace_time=600,
+        coalesce=True,
+        trigger_args={"hour": 3, "minute": 15},
+        kwargs={"session_factory": app.state.session_factory},
+    )
+```
+
+- `trigger`: APScheduler's built-in `"cron"`, `"interval"` or `"date"`. `trigger_args` holds that trigger's own arguments, for example `{"hour": 3}` or `{"minutes": 30}`.
+- `timezone`: the IANA zone the trigger computes run times in. Every job states its own, and the scheduler's own zone is never used for it. A misspelt zone stops startup.
+- `max_instances`: how many runs of the job may overlap. A run that would exceed it is skipped, with a warning.
+- `misfire_grace_time`: how many whole seconds late a run may still start, or `None` for no limit. A later run is skipped and logged as missed.
+- `coalesce`: when several run times were missed, for example because the event loop was busy, `True` runs the job once for all of them and `False` once for each.
+- `kwargs`: passed to the job. Pass `app.state.session_factory`, and open the job's own session and transaction with `owned_session(session_factory)`: committed on success, rolled back on error, always closed. Never hand a request's session to a job.
+- Plain `def` jobs run in a worker thread, off the event loop, so synchronous database work is safe. An `async def` job runs on the event loop and must not block it.
+- `add_job` refuses a keyword the job does not take, and a `timezone` inside `trigger_args`.
+
+### Failures and missed runs
+
+An exception in a job is logged once, at `error` with its traceback, by the `apscheduler.executors.default` logger. It appears in the same JSON lines as every other log, and in the OTLP log export when that is on.
+
+The job stays scheduled and runs again at its next time; nothing retries it. Skipped and missed runs are `warning` records.
+
+### Stopping
+
+When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler stops starting runs and waits for the ones in progress until 5 seconds before the cleanup budget ends, that is `SHUTDOWN_CLEANUP_TIMEOUT` − 5 seconds (10 by default). It then shuts down and logs `scheduler stopped`, with `in_flight` set to the runs it gave up on.
+
+Execution stops with the application. An interrupted run is not resumed or retried, and nothing is queued durably. An `async def` job still running at that point is cancelled. A `def` job cannot be, so its thread keeps the process alive until it returns:
+
+- Ctrl-C under `task dev` waits for it, and so does every code reload, which restarts the scheduler too.
+- In a container, Docker kills the process at `stop_grace_period` (30 s), interrupting the work.
+
+Keep every run well within the budget; longer work belongs in a separate worker or service.
+
+### Scheduler settings
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SCHEDULER_TIMEZONE` | `UTC` | The scheduler's own zone, an IANA name such as `Europe/London`. Jobs never rely on it, because each states its own; an unknown name stops startup. |
+
+It is read like the core settings, from the process environment: in development the application loads `backend/.env` into it, and in a deployment Compose supplies it from `.env` beside `compose.yaml`.
+
 ## Updating toolchain versions
 
 - Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check`. That one declaration is what local development, the image build and CI use.

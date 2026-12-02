@@ -41,3 +41,11 @@ This application's root `Taskfile.yml` is the entry point for development and ve
 - Never log credentials, tokens, cookies or form values. A new sensitive query parameter goes into both `SENSITIVE_QUERY_PARAMETERS` lists, in `backend/app/logging.py` and `frontend/src/telemetry/redact.ts`.
 - Errors caught by React or router boundaries are reported by `reportCaughtError`; error components must not report or log them again.
 - Frontend metrics are out of scope by design: add no metrics SDK, metric exporter or web-vitals instrumentation.
+
+## Scheduled jobs
+
+- Register every job with `add_job` from `app.scheduler.registration`, inside `register_jobs` in `backend/app/scheduler/jobs.py`, giving `timezone`, `max_instances`, `misfire_grace_time` and `coalesce` explicitly. Never call the scheduler's own `add_job`, create another scheduler, or configure a persistent job store.
+- Jobs take `app.state.session_factory` through `kwargs` and own their session and transaction with `owned_session(session_factory)`.
+- Prefer plain `def` jobs. An `async def` job must not block the event loop.
+- Execution stops with the application: interrupted work is not recovered, and nothing is queued durably. Keep each run well within the shutdown budget; the scheduler waits at most `SHUTDOWN_CLEANUP_TIMEOUT` − 5 seconds. Move longer work elsewhere.
+- Test jobs live in `backend/tests/scheduler/` and are registered with `add_job` on `app.state.scheduler` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
