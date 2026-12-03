@@ -54,6 +54,12 @@ def fake_gh(monkeypatch, tmp_path_factory) -> Path:
 
 
 @pytest.fixture
+def aliases(monkeypatch):
+    # the ssh -G resolver is substituted (design §7); gh-work stands for a ~/.ssh/config alias of github.com
+    monkeypatch.setattr(init_project, "ssh_hostname", lambda host: {"gh-work": "github.com"}.get(host, host.lower()))
+
+
+@pytest.fixture
 def make_checkout(tmp_path) -> Callable[..., Path]:
     counter = itertools.count()
 

@@ -16,7 +16,7 @@ A template for a React single-page application and a FastAPI backend, served fro
 - [git](https://git-scm.com/)
 - [Task](https://taskfile.dev/)
 - [uv](https://docs.astral.sh/uv/)
-- Optionally, the GitHub CLI, [gh](https://cli.github.com/): with it signed in, `task init` also turns on required checks for a repository that already exists on GitHub.
+- Optionally, the GitHub CLI, [gh](https://cli.github.com/): with it signed in, `task init` also turns on required checks when it initializes a clone of a repository that already exists on GitHub (Path 2).
 
 Python needs no separate install: uv downloads CPython 3.15 when it is missing.
 
@@ -78,7 +78,7 @@ Review `git status`, then commit. In this mode:
 - A failed run is rolled back.
 - `.git` is never changed, except that rolling back a failed run may refresh the index's cached stat data, with its entries unchanged.
 
-Once the files are written, init also asks GitHub, through `gh`, to require the application's four checks on the default branch. Repository admins can bypass them, which is what lets you push the init commit. When init cannot ask, or GitHub refuses, it still succeeds, says why, and prints the one command that does it later.
+Once the files are written, init also asks GitHub, through `gh`, to require the application's four checks on the default branch. Repository admins can bypass them, which is what lets you push the init commit. When init cannot ask, or GitHub refuses, it still succeeds, says why, and prints the one command that does it later. It asks only when `origin` names github.com directly, not a `~/.ssh/config` alias of it, and prints that command otherwise.
 
 ## Identifiers
 

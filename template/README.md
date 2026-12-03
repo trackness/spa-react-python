@@ -318,7 +318,7 @@ It is read like the core settings, from the process environment: in development 
 
 ## Repository setup
 
-Nothing on GitHub needs configuring: pushing the project is enough. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
+Nothing on GitHub needs configuring beyond the one command under Required checks, which `task init` ran itself when it could. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
 `.github/workflows/ci.yml` checks every pull request with the same tasks contributors run. Its `checks` job runs `task setup` and `task check` on Ubuntu 26.04 and macOS 26, and its `image` job runs `task setup` and `task image:check` natively on amd64 and arm64. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests.
 
@@ -340,9 +340,9 @@ Every action version is pinned in a composite action under `.github/actions/` (`
 
 ### Required checks
 
-`.github/required-checks.json` is a ruleset that requires `checks (ubuntu-26.04)`, `checks (macos-26)`, `image (amd64)` and `image (arm64)` on the default branch. The template's `task init` applied it if the repository already existed on GitHub and `gh` was signed in; otherwise apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`.
+`.github/required-checks.json` is a ruleset that requires `checks (ubuntu-26.04)`, `checks (macos-26)`, `image (amd64)` and `image (arm64)` on the default branch. The template's `task init` applied it if it was run in a clone of this repository, with `origin` naming github.com directly and `gh` signed in; otherwise apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`.
 
-With it, nobody but a repository admin can push to `main` or merge a pull request before the four checks pass, and an admin has to choose to bypass it. Dependabot's updates are unaffected, because the `auto-merge` job merges only after the same four checks. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
+With it, a repository admin's own push to `main` goes straight through, which is what lets the owner push the application's first commit, but an admin who merges a pull request before its checks pass has to choose to bypass the rule. Everyone else, and every bot, waits for the four checks. Dependabot's updates are unaffected, because the `auto-merge` job merges only after the same four checks. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
 
 ## Updating toolchain versions
 

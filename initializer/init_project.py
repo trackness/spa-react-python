@@ -117,6 +117,12 @@ def parse_origin(url: str) -> tuple[str, str]:
     return owner.lower(), repo.lower()
 
 
+def names_github_directly(url: str) -> bool:
+    """Whether an origin parse_origin accepted names github.com or ssh.github.com itself, not a ~/.ssh/config alias of it."""
+    match = re.match(r"(?:https://|ssh://)?(?:[^@/:]+@)?([^/:]+)", url)
+    return match is not None and match[1].lower() in GITHUB_SSH_HOSTS
+
+
 def git(cwd: Path, *args: str) -> str:
     """Run git in cwd and return stdout; --no-optional-locks keeps read-only calls from rewriting the index."""
     command = ["git", "--no-optional-locks", *args]
@@ -282,6 +288,9 @@ def _attempt[T](failures: list[str], step: Callable[..., T], *args: object, **kw
         return None
 
 
+GH_TIMEOUT = 30  # seconds: a stalled network must not keep a finished initialization waiting
+
+
 def checks_command(owner: str, repo: str) -> list[str]:
     """The gh command, run in the application, that posts its ruleset requiring the four checks on the default branch."""
     return ["gh", "api", f"repos/{owner}/{repo}/rulesets", "--input", ".github/required-checks.json"]
@@ -290,11 +299,13 @@ def checks_command(owner: str, repo: str) -> list[str]:
 def require_checks(root: Path, owner: str, repo: str) -> str | None:
     """Ask GitHub, through gh, to require the application's checks; return why it was not asked or refused, or None."""
     try:
-        result = subprocess.run(checks_command(owner, repo), cwd=root, stdin=subprocess.DEVNULL, capture_output=True)
+        result = subprocess.run(checks_command(owner, repo), cwd=root, stdin=subprocess.DEVNULL, capture_output=True, timeout=GH_TIMEOUT)
     except FileNotFoundError:
         return "gh is not installed"
     except OSError as error:
         return str(error)
+    except subprocess.TimeoutExpired:
+        return f"gh did not answer within {GH_TIMEOUT} seconds"
     if result.returncode == 0:
         return None
     said = (result.stderr.strip() or result.stdout.strip()).decode(errors="replace")
@@ -307,7 +318,8 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
     parser.add_argument("--owner", help="GitHub owner (adjacent mode)")
     parser.add_argument("--repo", help="GitHub repository (adjacent mode)")
     args = parser.parse_args(argv)
-    owner, repo = parse_origin(read_origin(root))
+    origin = read_origin(root)
+    owner, repo = parse_origin(origin)
     if (owner, repo) != TEMPLATE_IDENTITY:
         for flag, given, actual in (("--owner", args.owner, owner), ("--repo", args.repo, repo)):
             if given is not None and given.lower() != actual:
@@ -320,10 +332,13 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
         ids = derive(ask(args.name, "name"), owner, repo)
         write_in_place(root, render(root, ids))
         print(f"Initialized {root} in place as {ids.image}.")  # before gh, which may wait on the network
-        if (reason := require_checks(root, owner, repo)) is None:
+        command = " ".join(checks_command(owner, repo))
+        if not names_github_directly(origin):  # gh acts as its own signed-in account, which need not be the one behind the alias's key
+            print(f"origin's host is an SSH alias, so GitHub was not asked to require the four checks; to require them, run `{command}` with gh signed in as the account that owns the repository.")
+        elif (reason := require_checks(root, owner, repo)) is None:
             print("`main` now requires the four checks before a merge, and repository admins can bypass that.")
         else:
-            print(f"The four checks are not required on GitHub ({reason}); once that is fixed, run `{' '.join(checks_command(owner, repo))}`.")
+            print(f"GitHub was not asked to require the four checks, or refused ({reason}); to require them, run `{command}`.")
         print("Next: review the changes with `git status`, then commit them.")
         return
     name, owner, repo = ask(args.name, "name"), ask(args.owner, "owner"), ask(args.repo, "repo")
