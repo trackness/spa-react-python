@@ -85,6 +85,14 @@ Running `task init` without arguments in a terminal prompts for anything missing
 
 The repository's **Template repository** setting must be enabled, which needs admin permission.
 
+## Continuous integration
+
+`.github/workflows/template-ci.yml` runs on every pull request and on every push to `main`. Its jobs are `initializer` (`task test` on Ubuntu 26.04 and macOS 26), `baseline` (`task verify`, on both operating systems) and `image` (`task verify:image`, natively on amd64 and arm64).
+
+Required checks: add a ruleset on `main` that requires exactly `initializer (ubuntu-26.04)`, `initializer (macos-26)`, `baseline (ubuntu-26.04)`, `baseline (macos-26)`, `image (amd64)` and `image (arm64)`. Dependabot's pull requests in this repository run the same six checks, and a maintainer merges them after the checks pass. The template does not auto-merge.
+
+Dependencies: `.github/dependabot.yml` updates `initializer/`, `template/backend/`, `template/frontend/`, `template/Dockerfile`, and the action pins in this repository's workflows and setup action and in those under `template/.github/`, so new projects start from current dependencies and actions.
+
 ## Licence
 
 MIT, in `LICENSE`. Each application carries the notice in `THIRD-PARTY-NOTICES` and chooses its own licence.

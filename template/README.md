@@ -173,6 +173,21 @@ If you keep the database in a host directory instead of the named volume (see Da
 
 Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the `"127.0.0.1:8000:8000"` mapping from Running it, a proxy on the same host uses `http://127.0.0.1:8000`.
 
+## Publishing
+
+Each merge to `main` runs `.github/workflows/release.yml`. It builds the image natively for `linux/amd64` and `linux/arm64`, runs `task image:check` against each pushed image, and only then publishes both as `ghcr.io/spa-template-owner/spa-template-app:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
+
+Each platform image carries BuildKit provenance (`mode=min`) and an SPDX SBOM of its runtime image. Each command below prints one entry per platform:
+
+- `docker buildx imagetools inspect ghcr.io/spa-template-owner/spa-template-app:latest --format '{{json .Provenance}}'`
+- `docker buildx imagetools inspect ghcr.io/spa-template-owner/spa-template-app:latest --format '{{json .SBOM}}'`
+
+When several merges land close together, each is built and tested, and `latest` moves to the newest commit. A merge overtaken by a newer one is built and tested but not tagged.
+
+The workflow authenticates with `GITHUB_TOKEN` and the `packages: write` permission, and publishing from the workflow links the package to the repository.
+
+Package visibility is a one-time setting. The Deployment section's `docker compose up -d` pulls anonymously, which needs the package to be public, and public Container registry packages can be pulled without signing in. An admin of the package makes it public in the package's settings: Package settings → Danger Zone → Change visibility → Public. GitHub's documentation disagrees on whether a package published from a workflow starts with the repository's visibility, so check the package's visibility after the first release.
+
 ## Telemetry
 
 Nothing is exported until it is configured, and no collector ships with the application: point it at your own OpenTelemetry Collector or any OTLP-compatible backend. Telemetry uses the standard `OTEL_*` variables plus two `FRONTEND_OTEL_*` ones, read from the process environment. In a deployment, put them in `.env` beside `compose.yaml` and run `docker compose up -d`, which recreates the container from the same image. In development, put them in `backend/.env`, which the application loads into its environment at startup, or export them in the shell, which wins over `backend/.env`. A timeout that is not a number, or a browser endpoint that is not an absolute `http` or `https` URL or that carries credentials, stops startup and names the variable. A mistyped backend endpoint, such as one without its `http://`, does not: the application starts and logs an error at each export. An unknown exporter name is ignored with a warning. An endpoint variable without a signal name (`OTEL_EXPORTER_OTLP_ENDPOINT`) applies to traces, metrics and logs alike, and each signal's own variable overrides it for that signal.
@@ -301,11 +316,36 @@ Keep every run well within the budget; longer work belongs in a separate worker 
 
 It is read like the core settings, from the process environment: in development the application loads `backend/.env` into it, and in a deployment Compose supplies it from `.env` beside `compose.yaml`.
 
+## Repository setup
+
+`.github/workflows/ci.yml` checks every pull request with the same tasks contributors run. Its `checks` job runs `task setup` and `task check` on Ubuntu 26.04 and macOS 26, and its `image` job runs `task setup` and `task image:check` natively on amd64 and arm64. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests, and `.github/workflows/dependabot-auto-merge.yml` handles them.
+
+### Required checks
+
+On `main`, add a branch ruleset (or branch protection) that requires exactly these four status checks, plus any approvals the project wants:
+
+- `checks (ubuntu-26.04)`
+- `checks (macos-26)`
+- `image (amd64)`
+- `image (arm64)`
+
+Dependabot's pull requests run the same four checks, and GitHub merges them only after the checks pass and the required approvals are given. Leave "Require branches to be up to date before merging" off: a Dependabot pull request that is behind `main` reports `BEHIND`, and the auto-merge workflow then leaves it open for review.
+
+### Dependabot auto-merge
+
+- In the repository, go to Settings → General → Pull Requests and select **Allow auto-merge**.
+- Create the auto-merge GitHub App once per account or organisation: Settings → Developer settings → GitHub Apps → New GitHub App. Give it a name and a Homepage URL (the repository's URL will do), deselect the webhook's **Active** box, grant the repository permissions Contents, Pull requests and Workflows, each **Read and write**, choose **Only on this account**, and create it. Under **Credentials → Key pairs**, choose **New key** and keep the downloaded private key. Install the App on this repository.
+- Add the App's client ID and the private key's contents as the **Dependabot** secrets `AUTOMERGE_APP_CLIENT_ID` and `AUTOMERGE_APP_PRIVATE_KEY`: Settings → Secrets and variables → Dependabot → New repository secret, or at organisation level for selected repositories. Without them, Dependabot pull requests stay open for a manual merge and the workflow says so.
+- What it does: for a Dependabot pull request whose every update is a patch or minor update (0.x minor updates included), and only while GitHub reports the pull request `BLOCKED` because required checks or reviews are outstanding, the workflow enables auto-merge with the App's token. GitHub then merges once everything required has passed, and that merge triggers `release.yml`. Major updates, updates it cannot classify, and pull requests GitHub could merge immediately stay open for review. The workflow never merges directly.
+- Do not use a merge queue with this workflow.
+
 ## Updating toolchain versions
 
-- Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check`. That one declaration is what local development, the image build and CI use.
-- pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install` and `task check`.
-- TypeScript: TypeScript 7 is the `typescript7` alias (`npm:typescript`), and TypeScript 6 stays installed as `typescript` (`npm:@typescript/typescript6`) only because typescript-eslint and Hey API still need its compiler API. Update each with `pnpm --dir frontend add -D` and the same alias form. Once stable releases of both tools support TypeScript 7, remove the TypeScript 6 alias, install TypeScript 7 as `typescript`, and drop `typescript7`.
+Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the GitHub Actions in `.github/workflows/` and in the setup action, `.github/actions/setup/`. Major updates arrive as separate pull requests for review. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
+
+- Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check` and `task image:check`. That one declaration is what local development, the image build and CI use.
+- pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install`, `task check` and `task image:check`.
+- TypeScript: TypeScript 7 is the `typescript7` alias (`npm:typescript`), and TypeScript 6 stays installed as `typescript` (`npm:@typescript/typescript6`) only because typescript-eslint and Hey API still need its compiler API. Update each with `pnpm --dir frontend add -D` and the same alias form, then `task check` and `task image:check`. Once stable releases of both tools support TypeScript 7, remove the TypeScript 6 alias, install TypeScript 7 as `typescript`, and drop `typescript7`.
 
 ## Licence
 
