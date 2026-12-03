@@ -31,7 +31,7 @@ updates:
       - dependency-name: node
         update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
-    directories: ["/", "/.github/actions/*"] # the workflows and every composite action, such as setup (E8-35)
+    directories: ["/.github/actions/*"] # every composite action: the workflow files hold no action pins
     schedule:
       interval: weekly
     groups:
