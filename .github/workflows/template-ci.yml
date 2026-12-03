@@ -14,6 +14,8 @@ env:
 jobs:
   initializer:
     name: initializer (${{ matrix.os }})
+    # A repository created from the template has this workflow until `task init` replaces .github/; the checks run only in the template repository.
+    if: github.event.repository.is_template
     strategy:
       fail-fast: false
       matrix:
@@ -26,6 +28,7 @@ jobs:
 
   baseline:
     name: baseline (${{ matrix.os }})
+    if: github.event.repository.is_template
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +45,7 @@ jobs:
 
   image:
     name: image (${{ matrix.arch }})
+    if: github.event.repository.is_template
     strategy:
       fail-fast: false
       matrix:

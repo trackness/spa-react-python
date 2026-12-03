@@ -55,7 +55,7 @@ git commit -m "feat: initial application"
 
 ## Path 2: from a repository created on GitHub
 
-On GitHub, choose **Use this template**. The new repository starts from a single commit of the template's default branch. Clone it, then run the initializer in the clone:
+On GitHub, choose **Use this template**. The new repository starts from a single commit of the template's default branch. Until the `task init` commit is pushed, the repository still holds the template's own `.github/`: its `template-ci` jobs are skipped there, but Dependabot may open pull requests from the template's configuration, and those should be closed, because the `task init` commit replaces `.github/` with the application's. Clone it, then run the initializer in the clone:
 
 ```sh
 task init -- --name "My App"
@@ -86,7 +86,7 @@ The repository's **Template repository** setting must be enabled, which needs ad
 
 ## Continuous integration
 
-`.github/workflows/template-ci.yml` runs on every pull request and on every push to `main`. Its jobs are `initializer` (`task test` on Ubuntu 26.04 and macOS 26), `baseline` (`task verify`, on both operating systems) and `image` (`task verify:image`, natively on amd64 and arm64).
+`.github/workflows/template-ci.yml` runs on every pull request and on every push to `main`. Its jobs are `initializer` (`task test` on Ubuntu 26.04 and macOS 26), `baseline` (`task verify`, on both operating systems) and `image` (`task verify:image`, natively on amd64 and arm64). The jobs run only in a repository whose **Template repository** setting is on (see the Maintainer note), so enable that setting before the required checks can report.
 
 Required checks: add a ruleset on `main` that requires exactly `initializer (ubuntu-26.04)`, `initializer (macos-26)`, `baseline (ubuntu-26.04)`, `baseline (macos-26)`, `image (amd64)` and `image (arm64)`. Dependabot's pull requests in this repository run the same six checks, and a maintainer merges them after the checks pass. The template does not auto-merge.
 

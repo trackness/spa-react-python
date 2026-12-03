@@ -76,6 +76,7 @@ jobs:
     concurrency:
       group: publish
       cancel-in-progress: false
+      queue: max # every publish waits its turn; the head check picks the one that tags
     env:
       IMAGE: ${{ needs.build.outputs.image }}
     steps:
@@ -104,6 +105,9 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - if: steps.head.outputs.current == 'true'
         working-directory: ${{ runner.temp }}/digests
-        run: docker buildx imagetools create --tag "$IMAGE:latest" $(printf "$IMAGE@sha256:%s " *)
+        run: |
+          # One digest per platform, or nothing is tagged: a re-run long after the build can find one artifact expired.
+          test "$(ls | wc -l)" -eq 2
+          docker buildx imagetools create --tag "$IMAGE:latest" $(printf "$IMAGE@sha256:%s " *)
       - if: steps.head.outputs.current == 'true'
         run: docker buildx imagetools inspect "$IMAGE:latest"

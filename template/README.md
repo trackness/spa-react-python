@@ -104,7 +104,7 @@ An outbound call that fails, and that the application lets propagate, returns 50
 
 ## Deployment
 
-The application ships as one image, `ghcr.io/spa-template-owner/spa-template-app:latest`, run by one Compose service, `app`, on one Docker host. Identity providers, reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
+The application ships as one image, `ghcr.io/spa-template-owner/spa-template-app:latest`, run by one Compose service, `app`, on one Docker host. Reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
 
 Besides the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, and `/healthz`, FastAPI itself answers `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation, on the published port too; every other path goes to the SPA.
 
@@ -336,7 +336,7 @@ Dependabot's pull requests run the same four checks, and GitHub merges them only
 - In the repository, go to Settings → General → Pull Requests and select **Allow auto-merge**.
 - Create the auto-merge GitHub App once per account or organisation: Settings → Developer settings → GitHub Apps → New GitHub App. Give it a name and a Homepage URL (the repository's URL will do), deselect the webhook's **Active** box, grant the repository permissions Contents, Pull requests and Workflows, each **Read and write**, choose **Only on this account**, and create it. Under **Credentials → Key pairs**, choose **New key** and keep the downloaded private key. Install the App on this repository.
 - Add the App's client ID and the private key's contents as the **Dependabot** secrets `AUTOMERGE_APP_CLIENT_ID` and `AUTOMERGE_APP_PRIVATE_KEY`: Settings → Secrets and variables → Dependabot → New repository secret, or at organisation level for selected repositories. Without them, Dependabot pull requests stay open for a manual merge and the workflow says so.
-- What it does: for a Dependabot pull request whose every update is a patch or minor update (0.x minor updates included), and only while GitHub reports the pull request `BLOCKED` because required checks or reviews are outstanding, the workflow enables auto-merge with the App's token. GitHub then merges once everything required has passed, and that merge triggers `release.yml`. Major updates, updates it cannot classify, and pull requests GitHub could merge immediately stay open for review. The workflow never merges directly.
+- What it does: for a Dependabot pull request whose every update is a patch or minor update (0.x minor updates included), and only while GitHub reports the pull request `BLOCKED` because required checks or reviews are outstanding, the workflow enables auto-merge with the App's token. GitHub then merges once everything required has passed, and that merge triggers `release.yml`. Major updates, updates it cannot classify, and pull requests GitHub could merge immediately stay open for review. The workflow never merges directly. It asks GitHub to merge with a merge commit: if the repository does not allow merge commits, change `mergeMethod` in `.github/workflows/dependabot-auto-merge.yml` to `SQUASH` or `REBASE`.
 - Do not use a merge queue with this workflow.
 
 ## Updating toolchain versions
