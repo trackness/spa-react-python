@@ -18,7 +18,6 @@ jobs:
         os: [ubuntu-26.04, macos-26]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7.0.1
       - uses: $/.github/actions/setup
       - run: task setup
       - if: runner.os == 'Linux'
@@ -37,8 +36,19 @@ jobs:
             runner: ubuntu-26.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7.0.1
       - uses: $/.github/actions/setup
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task image:check
+
+  # Dependabot's patch and minor updates merge themselves once every check in this run has passed; no repository setting is needed.
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    needs: [checks, image]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: $/.github/actions/auto-merge

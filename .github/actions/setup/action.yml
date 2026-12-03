@@ -1,9 +1,10 @@
 name: setup
-description: The shared setup steps every template CI job runs after actions/checkout (D8-01)
+description: Check out the repository and install the toolchain every template CI job needs (D8-01)
 
 runs:
   using: composite
   steps:
+    - uses: actions/checkout@v7.0.1
     - uses: go-task/setup-task@v2.2.0
     - uses: astral-sh/setup-uv@v10.4.2
     - run: uv python install

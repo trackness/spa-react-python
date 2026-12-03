@@ -90,7 +90,7 @@ The repository's **Template repository** setting must be enabled, which needs ad
 
 Required checks: add a ruleset on `main` that requires exactly `initializer (ubuntu-26.04)`, `initializer (macos-26)`, `baseline (ubuntu-26.04)`, `baseline (macos-26)`, `image (amd64)` and `image (arm64)`. Dependabot's pull requests in this repository run the same six checks, and a maintainer merges them after the checks pass. The template does not auto-merge.
 
-Dependencies: `.github/dependabot.yml` updates `initializer/`, `template/backend/`, `template/frontend/`, `template/Dockerfile`, and the action pins in this repository's workflows and setup action and in those under `template/.github/`, so new projects start from current dependencies and actions.
+Dependencies: `.github/dependabot.yml` updates `initializer/`, `template/backend/`, `template/frontend/`, `template/Dockerfile`, and the action pins, which live in this repository's `setup` action and in the composite actions under `template/.github/actions/`; the workflow files hold none. So new projects start from current dependencies and actions.
 
 ## Licence
 

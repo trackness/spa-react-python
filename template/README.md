@@ -175,7 +175,7 @@ Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, do
 
 ## Publishing
 
-Each merge to `main` runs `.github/workflows/release.yml`. It builds the image natively for `linux/amd64` and `linux/arm64`, runs `task image:check` against each pushed image, and only then publishes both as `ghcr.io/spa-template-owner/spa-template-app:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
+Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it, and the `auto-merge` job starts it for a merge it made. It builds the image natively for `linux/amd64` and `linux/arm64`, runs `task image:check` against each pushed image, and only then publishes both as `ghcr.io/spa-template-owner/spa-template-app:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
 
 Each platform image carries BuildKit provenance (`mode=min`) and an SPDX SBOM of its runtime image. Each command below prints one entry per platform:
 
@@ -186,7 +186,7 @@ When several merges land close together, each is built and tested, and `latest` 
 
 The workflow authenticates with `GITHUB_TOKEN` and the `packages: write` permission, and publishing from the workflow links the package to the repository.
 
-Package visibility is a one-time setting. The Deployment section's `docker compose up -d` pulls anonymously, which needs the package to be public, and public Container registry packages can be pulled without signing in. An admin of the package makes it public in the package's settings: Package settings → Danger Zone → Change visibility → Public. GitHub's documentation disagrees on whether a package published from a workflow starts with the repository's visibility, so check the package's visibility after the first release.
+Package visibility is a one-time setting. The Deployment section's `docker compose up -d` pulls anonymously, which needs the package to be public, and public Container registry packages can be pulled without signing in. An admin of the package makes it public in the package's settings: Package settings → Danger Zone → Change visibility → Public. GitHub's documentation disagrees on whether a package published from a workflow starts with the repository's visibility, so check the package's visibility after the first release. When this template was proven on 2026-12-03, a package first published by the workflow from a public repository was public.
 
 ## Telemetry
 
@@ -318,30 +318,36 @@ It is read like the core settings, from the process environment: in development 
 
 ## Repository setup
 
-`.github/workflows/ci.yml` checks every pull request with the same tasks contributors run. Its `checks` job runs `task setup` and `task check` on Ubuntu 26.04 and macOS 26, and its `image` job runs `task setup` and `task image:check` natively on amd64 and arm64. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests, and `.github/workflows/dependabot-auto-merge.yml` handles them.
+Nothing on GitHub needs configuring: pushing the project is enough. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
-### Required checks
+`.github/workflows/ci.yml` checks every pull request with the same tasks contributors run. Its `checks` job runs `task setup` and `task check` on Ubuntu 26.04 and macOS 26, and its `image` job runs `task setup` and `task image:check` natively on amd64 and arm64. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests.
 
-On `main`, add a branch ruleset (or branch protection) that requires exactly these four status checks, plus any approvals the project wants:
+### Dependabot updates merge themselves
+
+On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed on both operating systems and both architectures in that same run. If every update in the pull request is a patch or minor update (0.x minor updates included), the job merges the pull request with a merge commit, exactly the commit that was checked, and then starts `release.yml`, because a merge made with a workflow's own token does not start it. Major updates and updates it cannot classify stay open for review, and the job says so. It uses only the workflow's built-in token: no App, no secret and no repository setting.
+
+When GitHub refuses the merge, for example because of a conflict with `main` or a rule you added such as a required approval, the job fails visibly and the pull request stays open.
+
+If the repository does not allow merge commits, change `--merge` in `.github/actions/auto-merge/action.yml` to `--squash` or `--rebase`.
+
+### Action versions live in composite actions
+
+Every action version is pinned in a composite action under `.github/actions/` (`setup`, `push-image`, `record-digest`, `publish` and `auto-merge`), and the workflow files call only those. That is deliberate: GitHub does not let a workflow's built-in token merge a pull request that changes a file under `.github/workflows/`, so a version pinned there would be an update Dependabot could open but the `auto-merge` job could not merge. Pin any action you add in a composite action too; `task check` fails if a workflow file holds a pin.
+
+### Required checks (optional)
+
+Nothing above depends on a ruleset. To stop anyone, including you, merging a pull request before its checks pass, add a branch ruleset on `main` that requires exactly these four status checks:
 
 - `checks (ubuntu-26.04)`
 - `checks (macos-26)`
 - `image (amd64)`
 - `image (arm64)`
 
-Dependabot's pull requests run the same four checks, and GitHub merges them only after the checks pass and the required approvals are given. Leave "Require branches to be up to date before merging" off: a Dependabot pull request that is behind `main` reports `BEHIND`, and the auto-merge workflow then leaves it open for review.
-
-### Dependabot auto-merge
-
-- In the repository, go to Settings → General → Pull Requests and select **Allow auto-merge**.
-- Create the auto-merge GitHub App once per account or organisation: Settings → Developer settings → GitHub Apps → New GitHub App. Give it a name and a Homepage URL (the repository's URL will do), deselect the webhook's **Active** box, grant the repository permissions Contents, Pull requests and Workflows, each **Read and write**, choose **Only on this account**, and create it. Under **Credentials → Key pairs**, choose **New key** and keep the downloaded private key. Install the App on this repository.
-- Add the App's client ID and the private key's contents as the **Dependabot** secrets `AUTOMERGE_APP_CLIENT_ID` and `AUTOMERGE_APP_PRIVATE_KEY`: Settings → Secrets and variables → Dependabot → New repository secret, or at organisation level for selected repositories. Without them, Dependabot pull requests stay open for a manual merge and the workflow says so.
-- What it does: for a Dependabot pull request whose every update is a patch or minor update (0.x minor updates included), and only while GitHub reports the pull request `BLOCKED` because required checks or reviews are outstanding, the workflow enables auto-merge with the App's token. GitHub then merges once everything required has passed, and that merge triggers `release.yml`. Major updates, updates it cannot classify, and pull requests GitHub could merge immediately stay open for review. The workflow never merges directly. It asks GitHub to merge with a merge commit: if the repository does not allow merge commits, change `mergeMethod` in `.github/workflows/dependabot-auto-merge.yml` to `SQUASH` or `REBASE`.
-- Do not use a merge queue with this workflow.
+With that ruleset every change goes through a pull request: GitHub then refuses a direct push to `main` ("4 of 4 required status checks are expected"). Leave "Require branches to be up to date before merging" off: with it on, GitHub refuses to merge a Dependabot pull request that is behind `main`, and it waits until Dependabot rebases it.
 
 ## Updating toolchain versions
 
-Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the GitHub Actions in `.github/workflows/` and in the setup action, `.github/actions/setup/`. Major updates arrive as separate pull requests for review. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
+Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the action versions pinned in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is a few days old (three, when this template was proven), so a release published today is not offered yet. Major updates arrive as separate pull requests for review. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
 
 - Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check` and `task image:check`. That one declaration is what local development, the image build and CI use.
 - pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install`, `task check` and `task image:check`.

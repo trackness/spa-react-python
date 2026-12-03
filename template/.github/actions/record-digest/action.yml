@@ -1,0 +1,26 @@
+name: record-digest
+description: Hand one tested platform digest to the publish job as an artifact (D8-03)
+
+inputs:
+  arch:
+    description: amd64 or arm64
+    required: true
+  digest:
+    description: The digest of the pushed image that passed its checks
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        DIGEST: ${{ inputs.digest }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/digests"
+        touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+    - uses: actions/upload-artifact@v7.0.2
+      with:
+        name: digest-${{ inputs.arch }}
+        path: ${{ runner.temp }}/digests/*
+        if-no-files-found: error
+        retention-days: 1
