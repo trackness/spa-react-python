@@ -175,7 +175,7 @@ Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, do
 
 ## Publishing
 
-Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it, and the `auto-merge` job starts it for a merge it made. It builds the image natively for `linux/amd64` and `linux/arm64`, runs `task image:check` against each pushed image, and only then publishes both as `ghcr.io/spa-template-owner/spa-template-app:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
+Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it, and the `auto-merge` job starts it for a merge it made. You can also start it by hand, for example after the `auto-merge` job merged an update but could not start the release: in the repository's Actions tab, choose the `release` workflow and **Run workflow** on `main`. It builds the image natively for `linux/amd64` and `linux/arm64`, runs `task image:check` against each pushed image, and only then publishes both as `ghcr.io/spa-template-owner/spa-template-app:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
 
 Each platform image carries BuildKit provenance (`mode=min`) and an SPDX SBOM of its runtime image. Each command below prints one entry per platform:
 
@@ -327,6 +327,10 @@ Nothing on GitHub needs configuring: pushing the project is enough. The workflow
 On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed on both operating systems and both architectures in that same run. If every update in the pull request is a patch or minor update (0.x minor updates included), the job merges the pull request with a merge commit, exactly the commit that was checked, and then starts `release.yml`, because a merge made with a workflow's own token does not start it. Major updates and updates it cannot classify stay open for review, and the job says so. It uses only the workflow's built-in token: no App, no secret and no repository setting.
 
 When GitHub refuses the merge, for example because of a conflict with `main` or a rule you added such as a required approval, the job fails visibly and the pull request stays open.
+
+The job judges Dependabot's own update: it checks that the pull request, and its first commit, are Dependabot's. A commit that someone with write access pushes onto that branch afterwards merges with the update once the checks pass, with no review. Push such a fix as a separate pull request if it should be reviewed.
+
+If a check fails or is cancelled for a reason that has nothing to do with the update (GitHub sometimes cannot find a runner for a job), the `auto-merge` job does not run and the pull request stays open. Re-run the failed jobs and the `auto-merge` job runs after them; otherwise the pull request waits until Dependabot next rebases it.
 
 If the repository does not allow merge commits, change `--merge` in `.github/actions/auto-merge/action.yml` to `--squash` or `--rebase`.
 

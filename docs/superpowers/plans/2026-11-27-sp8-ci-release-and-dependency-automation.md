@@ -12,6 +12,8 @@
 
 **Prerequisite:** SP7 (Authentication) implemented and verified, following the order D0-02 fixes (SP1 → SP2 → SP3 → SP4 → SP5 → SP6 → SP7 → SP8). This plan starts from SP7's finished state, in which all of the following pass: `task test` (`2 deselected`), `task verify`, `task verify:image` (Playwright `packaged` 6, the contract tests, pytest `packaged` 11, Playwright `auth` 4), `task --dir template check` and `task --dir template image:check`.
 
+**Amended 2026-12-03, by the owner's decision during implementation.** SP7 (Authentication) is omitted from this project; this plan was executed from SP6's finished state, and every step that mentions SP7, D7-06, the `auth` Playwright project or Authlib is void. Task 4's `dependabot-auto-merge.yml`, the App and secrets it needs, and Task 6's `### Dependabot auto-merge` and required-checks setup were built, then replaced before release by a design that needs no repository configuration (an `auto-merge` job in `ci.yml` using the built-in token, and every action pin in a composite action under `.github/actions/` so that no Dependabot update touches a workflow file). Task 7's Steps 6 and 12–15 were replaced by a proof of that design in the same disposable repositories. Task 8 landed by pull request, not by `git push origin main`. The pull request that carried SP8 records what was run and observed.
+
 ## Global Constraints
 
 These bind every task. The umbrella's cross-cutting decisions apply throughout:
