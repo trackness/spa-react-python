@@ -205,7 +205,7 @@ def test_ignored_symlinked_ancestor_is_rejected(make_checkout, tmp_path, capsys)
     (checkout / ".github").symlink_to(scratch)
     before = tree_digest(checkout)
     assert main(ARGS, root=checkout) == 1
-    assert ".github/workflows/pj06-fixture.yml" in capsys.readouterr().err
+    assert ".github on this path is a file or a symbolic link" in capsys.readouterr().err
     assert tree_digest(checkout) == before
     assert not any(scratch.iterdir())
 
