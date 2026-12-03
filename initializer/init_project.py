@@ -282,6 +282,25 @@ def _attempt[T](failures: list[str], step: Callable[..., T], *args: object, **kw
         return None
 
 
+def checks_command(owner: str, repo: str) -> list[str]:
+    """The gh command, run in the application, that posts its ruleset requiring the four checks on the default branch."""
+    return ["gh", "api", f"repos/{owner}/{repo}/rulesets", "--input", ".github/required-checks.json"]
+
+
+def require_checks(root: Path, owner: str, repo: str) -> str | None:
+    """Ask GitHub, through gh, to require the application's checks; return why it was not asked or refused, or None."""
+    try:
+        result = subprocess.run(checks_command(owner, repo), cwd=root, stdin=subprocess.DEVNULL, capture_output=True)
+    except FileNotFoundError:
+        return "gh is not installed"
+    except OSError as error:
+        return str(error)
+    if result.returncode == 0:
+        return None
+    said = (result.stderr.strip() or result.stdout.strip()).decode(errors="replace")
+    return said.splitlines()[0] if said else f"gh exited with status {result.returncode}"
+
+
 def _run(argv: Sequence[str] | None, root: Path) -> None:
     parser = argparse.ArgumentParser(prog="task init --", description="Create an application from template/.")
     parser.add_argument("--name", help="application name")
@@ -300,16 +319,22 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
         _derive_slug("origin's repository", repo, advice)
         ids = derive(ask(args.name, "name"), owner, repo)
         write_in_place(root, render(root, ids))
-        print(f"Initialized {root} in place as {ids.image}.\nNext: review the changes with `git status`, then commit them.")
+        print(f"Initialized {root} in place as {ids.image}.")  # before gh, which may wait on the network
+        if (reason := require_checks(root, owner, repo)) is None:
+            print("`main` now requires the four checks before a merge, and repository admins can bypass that.")
+        else:
+            print(f"The four checks are not required on GitHub ({reason}); once that is fixed, run `{' '.join(checks_command(owner, repo))}`.")
+        print("Next: review the changes with `git status`, then commit them.")
         return
-    ids = derive(ask(args.name, "name"), ask(args.owner, "owner"), ask(args.repo, "repo"))
+    name, owner, repo = ask(args.name, "name"), ask(args.owner, "owner"), ask(args.repo, "repo")
+    ids = derive(name, owner, repo)
     dest = root.parent / ids.slug
     if dest.exists() and dest.samefile(root):  # samefile, not ==: on a case-insensitive filesystem My-App is my-app
         raise InitError(f"{root}: this template clone's own directory is named after the application's slug {ids.slug!r}, so the application cannot be created next to it. Clone the template into a directory with another name, or choose a different --repo.")
     if os.path.lexists(dest):
         raise InitError(f"{dest}: already exists. Remove it or choose a different --repo.")
     write_adjacent(dest, render(root, ids))
-    print(f"Created {dest}\nNext: cd {dest}, add a remote with `git remote add origin <url>`, then commit.")
+    print(f"Created {dest}\nNext: cd {dest}, add a remote with `git remote add origin <url>`, then commit.\nOnce the repository exists on GitHub, run `{' '.join(checks_command(owner, repo))}` in {dest} to require its four checks before a merge.")
 
 
 def main(argv: Sequence[str] | None = None, *, root: Path | None = None) -> int:

@@ -16,6 +16,7 @@ A template for a React single-page application and a FastAPI backend, served fro
 - [git](https://git-scm.com/)
 - [Task](https://taskfile.dev/)
 - [uv](https://docs.astral.sh/uv/)
+- Optionally, the GitHub CLI, [gh](https://cli.github.com/): with it signed in, `task init` also turns on required checks for a repository that already exists on GitHub.
 
 Python needs no separate install: uv downloads CPython 3.15 when it is missing.
 
@@ -53,6 +54,12 @@ git add -A
 git commit -m "feat: initial application"
 ```
 
+Once the repository exists on GitHub and this commit is pushed, require the application's four checks before a merge, as `task init` printed:
+
+```sh
+gh api repos/my-org/my-app/rulesets --input .github/required-checks.json
+```
+
 ## Path 2: from a repository created on GitHub
 
 On GitHub, choose **Use this template**. The new repository starts from a single commit of the template's default branch. Until the `task init` commit is pushed, the repository still holds the template's own `.github/`: its `template-ci` jobs are skipped there, but Dependabot may open pull requests from the template's configuration, and those should be closed, because the `task init` commit replaces `.github/` with the application's. Clone it, then run the initializer in the clone:
@@ -70,6 +77,8 @@ Review `git status`, then commit. In this mode:
 - The run stops before anything is written if the checkout has a submodule, if anything other than a directory (a file, tracked or ignored, or a symbolic link) sits where an application file's directory belongs, if a directory sits where an application file belongs, or if an untracked or ignored file or symbolic link sits where an application file belongs (a tracked one there is replaced).
 - A failed run is rolled back.
 - `.git` is never changed, except that rolling back a failed run may refresh the index's cached stat data, with its entries unchanged.
+
+Once the files are written, init also asks GitHub, through `gh`, to require the application's four checks on the default branch. Repository admins can bypass them, which is what lets you push the init commit. When init cannot ask, or GitHub refuses, it still succeeds, says why, and prints the one command that does it later.
 
 ## Identifiers
 

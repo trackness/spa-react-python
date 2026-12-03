@@ -338,16 +338,11 @@ If the repository does not allow merge commits, change `--merge` in `.github/act
 
 Every action version is pinned in a composite action under `.github/actions/` (`setup`, `push-image`, `record-digest`, `publish` and `auto-merge`), and the workflow files call only those. That is deliberate: GitHub does not let a workflow's built-in token merge a pull request that changes a file under `.github/workflows/`, so a version pinned there would be an update Dependabot could open but the `auto-merge` job could not merge. Pin any action you add in a composite action too; `task check` fails if a workflow file holds a pin.
 
-### Required checks (optional)
+### Required checks
 
-Nothing above depends on a ruleset. To stop anyone, including you, merging a pull request before its checks pass, add a branch ruleset on `main` that requires exactly these four status checks:
+`.github/required-checks.json` is a ruleset that requires `checks (ubuntu-26.04)`, `checks (macos-26)`, `image (amd64)` and `image (arm64)` on the default branch. The template's `task init` applied it if the repository already existed on GitHub and `gh` was signed in; otherwise apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`.
 
-- `checks (ubuntu-26.04)`
-- `checks (macos-26)`
-- `image (amd64)`
-- `image (arm64)`
-
-With that ruleset every change goes through a pull request: GitHub then refuses a direct push to `main` ("4 of 4 required status checks are expected"). Leave "Require branches to be up to date before merging" off: with it on, GitHub refuses to merge a Dependabot pull request that is behind `main`, and it waits until Dependabot rebases it.
+With it, nobody but a repository admin can push to `main` or merge a pull request before the four checks pass, and an admin has to choose to bypass it. Dependabot's updates are unaffected, because the `auto-merge` job merges only after the same four checks. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
 
 ## Updating toolchain versions
 

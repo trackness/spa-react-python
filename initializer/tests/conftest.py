@@ -1,5 +1,6 @@
 import itertools
 import os
+import shlex
 import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -25,6 +26,31 @@ def isolated_git(monkeypatch, tmp_path_factory):
     previous = os.umask(0o022)  # under umask 002 git restore writes 0664 and 0775, which no copied checkout holds
     yield
     os.umask(previous)
+
+
+# logs its arguments on one line, then the --input file's contents; FAKE_GH_STDERR and FAKE_GH_STATUS set how it answers
+FAKE_GH = r"""#!/bin/sh
+printf '%s\n' "$*" >> {log}
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --input ]; then cat "$2" >> {log}; fi
+  shift
+done
+printf '%s' "$FAKE_GH_STDERR" >&2
+exit "${{FAKE_GH_STATUS:-0}}"
+"""
+
+
+@pytest.fixture(autouse=True)
+def fake_gh(monkeypatch, tmp_path_factory) -> Path:
+    """Put a fake gh first on PATH for every test, and for every task init a test starts, so no test reaches GitHub; return its log."""
+    home = tmp_path_factory.mktemp("fake-gh")
+    log = home / "log"
+    log.write_text("")
+    (home / "bin").mkdir()
+    (home / "bin/gh").write_text(FAKE_GH.format(log=shlex.quote(str(log))))
+    (home / "bin/gh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{home / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    return log
 
 
 @pytest.fixture
