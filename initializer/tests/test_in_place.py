@@ -201,11 +201,11 @@ def test_ignored_symlinked_ancestor_is_rejected(make_checkout, tmp_path, capsys)
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    (checkout / ".git/info/exclude").write_text(".github\n")
-    (checkout / ".github").symlink_to(scratch)
+    (checkout / ".git/info/exclude").write_text("/backend\n")
+    (checkout / "backend").symlink_to(scratch)
     before = tree_digest(checkout)
     assert main(ARGS, root=checkout) == 1
-    assert ".github on this path is a file or a symbolic link" in capsys.readouterr().err
+    assert "backend on this path is a file or a symbolic link" in capsys.readouterr().err
     assert tree_digest(checkout) == before
     assert not any(scratch.iterdir())
 
@@ -250,8 +250,8 @@ def test_failed_removal_still_restores_every_tracked_file(make_checkout, monkeyp
     real = init_project.write_file
 
     def write(path, data, mode):
-        if (checkout / ".github").exists():  # something else writes into the directory the run created, so its rmdir fails
-            (checkout / ".github/foreign.txt").write_text("not the run's\n")
+        if (checkout / "backend").exists():  # something else writes into the directory the run created, so its rmdir fails
+            (checkout / "backend/foreign.txt").write_text("not the run's\n")
             raise OSError("disk full")
         real(path, data, mode)
 
@@ -259,8 +259,8 @@ def test_failed_removal_still_restores_every_tracked_file(make_checkout, monkeyp
     assert main(ARGS, root=checkout) == 1
     err = capsys.readouterr().err
     assert git(checkout, "ls-files", "--stage") == stage
-    assert git(checkout, "status", "--porcelain") == "?? .github/\n"  # every tracked file is back as committed
-    assert (checkout / ".github/foreign.txt").read_text() == "not the run's\n"
+    assert git(checkout, "status", "--porcelain") == "?? backend/\n"  # every tracked file is back as committed
+    assert (checkout / "backend/foreign.txt").read_text() == "not the run's\n"
     assert "deletes the untracked entries listed above" in err
     assert "Restore the checkout with:\ngit restore --source=HEAD --staged --worktree -- .\ngit clean -fd\nerror: disk full" in err
 
@@ -272,7 +272,7 @@ def test_interrupt_between_rollback_steps_still_restores(make_checkout, monkeypa
     failed = []
 
     def write(path, data, mode):
-        if (checkout / ".github").exists():  # fail once the run has created a directory, so the rollback has one to remove
+        if (checkout / "backend").exists():  # fail once the run has created a directory, so the rollback has one to remove
             failed.append(True)
             raise OSError("disk full")
         real_write(path, data, mode)
@@ -299,17 +299,17 @@ def test_interrupt_between_rollback_steps_still_restores(make_checkout, monkeypa
 
 def test_rollback_removes_directories_it_created_that_excludes_match(make_checkout, monkeypatch, capsys):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
-    (checkout / ".git/info/exclude").write_text(".github/\n")
+    (checkout / ".git/info/exclude").write_text("/backend/\n")
     before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
     real = init_project.write_file
 
     def write(path, data, mode):
-        if (checkout / ".github").exists():  # fail on the first write after the run created .github, whatever the file order
+        if (checkout / "backend").exists():  # fail on the first write after the run created backend, whatever the file order
             raise OSError("disk full")
         real(path, data, mode)
 
     monkeypatch.setattr(init_project, "write_file", write)
-    assert main(ARGS, root=checkout) == 1  # 0 here means the run never created .github, so the test would check nothing
+    assert main(ARGS, root=checkout) == 1  # 0 here means the run never created backend, so the test would check nothing
     assert "disk full" in capsys.readouterr().err  # the injected failure, not some earlier rejection
-    assert not (checkout / ".github").exists()
+    assert not (checkout / "backend").exists()
     assert_restored(checkout, before, stage)
