@@ -56,10 +56,7 @@ tasks:
     desc: Run every project check that needs no Docker
     cmds:
       - task: backend:check
-      - task: frontend:lint
-      - task: frontend:format:check
-      - task: frontend:types
-      - task: frontend:test
+      - task: frontend:check
       - task: check:api
       - task: check:dev
 
@@ -72,9 +69,9 @@ tasks:
   api:generate:
     desc: Export the OpenAPI schema from the backend without a server, then regenerate the frontend API client from it
     cmds:
-      - task: api:schema
+      - task: backend:api:schema
         vars: { SCHEMA: ../frontend/openapi.json }
-      - task: api:client
+      - task: frontend:api:client
 
   check:api:
     desc: Fail if the committed OpenAPI schema or generated client differs from a fresh export, including added or removed files
@@ -84,25 +81,12 @@ tasks:
         sh: mktemp -d "${TMPDIR:-/tmp}/check-api.XXXXXX"
     cmds:
       - defer: rm -rf '{{.FRESH}}'
-      - task: api:schema
+      - task: backend:api:schema
         vars: { SCHEMA: "{{.FRESH}}/openapi.json" }
-      - task: api:client
+      - task: frontend:api:client
         vars: { CLIENT_DIR: "{{.FRESH}}/client" }
       - git diff --no-index --exit-code frontend/openapi.json '{{.FRESH}}/openapi.json'
       - git diff --no-index --exit-code frontend/src/client '{{.FRESH}}/client'
-
-  api:schema:
-    internal: true
-    dir: backend
-    cmds:
-      - uv run python -m app.openapi '{{.SCHEMA}}'
-
-  api:client:
-    internal: true
-    dir: frontend
-    cmds:
-      # A command prefix, unlike env:, wins over an exported API_CLIENT_DIR.
-      - API_CLIENT_DIR='{{.CLIENT_DIR}}' pnpm exec openapi-ts
 
   image:build:
     desc: Build the production image from the Dockerfile, tagged with the project's image name and ':check'

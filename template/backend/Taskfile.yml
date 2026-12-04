@@ -58,3 +58,8 @@ tasks:
       - task: types
       - task: test
       - task: migrations:check
+
+  api:schema:
+    internal: true
+    cmds:
+      - uv run python -m app.openapi '{{.SCHEMA}}'
