@@ -175,9 +175,11 @@ Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, do
 
 ## Publishing
 
-Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it, and the `auto-merge` job starts it for a merge it made. You can also start it by hand, for example after the `auto-merge` job merged an update but could not start the release: in the repository's Actions tab, choose the `release` workflow and **Run workflow** on `main`. It builds the image natively for `linux/amd64` and `linux/arm64`, runs `task image:check` against each pushed image, and only then publishes both as `ghcr.io/spa-template-owner/spa-template-app:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
+Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it, and the `auto-merge` job starts it for a merge it made. You can also start it by hand, for example after the `auto-merge` job merged an update but could not start the release: in the repository's Actions tab, choose the `release` workflow and **Run workflow** on `main`. It builds the image for `linux/amd64`, runs `task image:check` against the pushed image, and only then publishes it as `ghcr.io/spa-template-owner/spa-template-app:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
 
-Each platform image carries BuildKit provenance (`mode=min`) and an SPDX SBOM of its runtime image. Each command below prints one entry per platform:
+The project is checked and published for one platform, Linux on amd64. An image you build on your own machine, with `task image:build` or `task image:check`, is built for that machine instead, and the published image runs on an Apple-silicon Mac under emulation.
+
+The image carries BuildKit provenance (`mode=min`) and an SPDX SBOM of its runtime image, which these commands print:
 
 - `docker buildx imagetools inspect ghcr.io/spa-template-owner/spa-template-app:latest --format '{{json .Provenance}}'`
 - `docker buildx imagetools inspect ghcr.io/spa-template-owner/spa-template-app:latest --format '{{json .SBOM}}'`
@@ -320,11 +322,11 @@ It is read like the core settings, from the process environment: in development 
 
 Nothing on GitHub needs configuring beyond the one command under Required checks, which `task init` ran itself when it could. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
-`.github/workflows/ci.yml` checks every pull request with the same tasks contributors run. Its `checks` job runs `task setup` and `task check` on Ubuntu 26.04 and macOS 26, and its `image` job runs `task setup` and `task image:check` natively on amd64 and arm64. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests.
+`.github/workflows/ci.yml` checks every pull request with the same tasks contributors run. Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests.
 
 ### Dependabot updates merge themselves
 
-On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed on both operating systems and both architectures in that same run. If every update in the pull request is a patch or minor update (0.x minor updates included), the job merges the pull request with a merge commit, exactly the commit that was checked, and then starts `release.yml`, because a merge made with a workflow's own token does not start it. Major updates and updates it cannot classify stay open for review, and the job says so. It uses only the workflow's built-in token: no App, no secret and no repository setting.
+On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed in that same run. If every update in the pull request is a patch or minor update (0.x minor updates included), the job merges the pull request with a merge commit, exactly the commit that was checked, and then starts `release.yml`, because a merge made with a workflow's own token does not start it. Major updates and updates it cannot classify stay open for review, and the job says so. It uses only the workflow's built-in token: no App, no secret and no repository setting.
 
 When GitHub refuses the merge, for example because of a conflict with `main` or a rule you added such as a required approval, the job fails visibly and the pull request stays open.
 
@@ -336,13 +338,13 @@ If the repository does not allow merge commits, change `--merge` in `.github/act
 
 ### Action versions live in composite actions
 
-Every action version is pinned in a composite action under `.github/actions/` (`setup`, `push-image`, `record-digest`, `publish` and `auto-merge`), and the workflow files call only those. That is deliberate: GitHub does not let a workflow's built-in token merge a pull request that changes a file under `.github/workflows/`, so a version pinned there would be an update Dependabot could open but the `auto-merge` job could not merge. Pin any action you add in a composite action too; `task check` fails if a workflow file holds a pin.
+Every action version is pinned in a composite action under `.github/actions/` (`setup`, `push-image`, `publish` and `auto-merge`), and the workflow files call only those. That is deliberate: GitHub does not let a workflow's built-in token merge a pull request that changes a file under `.github/workflows/`, so a version pinned there would be an update Dependabot could open but the `auto-merge` job could not merge. Pin any action you add in a composite action too; `task check` fails if a workflow file holds a pin.
 
 ### Required checks
 
-`.github/required-checks.json` is a ruleset that requires `checks (ubuntu-26.04)`, `checks (macos-26)`, `image (amd64)` and `image (arm64)` on the default branch. The template's `task init` applied it through a signed-in `gh` when it created this repository on GitHub, or when it initialized a clone of this repository whose `origin` names github.com directly; otherwise apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`.
+`.github/required-checks.json` is a ruleset that requires `checks` and `image` on the default branch. The template's `task init` applied it through a signed-in `gh` when it created this repository on GitHub, or when it initialized a clone of this repository whose `origin` names github.com directly; otherwise apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`.
 
-With it, a repository admin's own push to `main` goes straight through, which is what lets the owner push the application's first commit, but an admin who merges a pull request before its checks pass has to choose to bypass the rule. Everyone else, and every bot, waits for the four checks. Dependabot's updates are unaffected, because the `auto-merge` job merges only after the same four checks. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
+With it, a repository admin's own push to `main` goes straight through, which is what lets the owner push the application's first commit, but an admin who merges a pull request before its checks pass has to choose to bypass the rule. Everyone else, and every bot, waits for `checks` and `image`. Dependabot's updates are unaffected, because the `auto-merge` job merges only after those same checks. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
 
 ## Updating toolchain versions
 

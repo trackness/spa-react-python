@@ -9,7 +9,7 @@ A template for a React single-page application and a FastAPI backend, served fro
 - **Production image and Compose deployment:** one non-root container image that serves the SPA and the API from one origin, migrates its SQLite database on a named volume before serving, recovers on its own, stops within its budget and can be backed up and restored. `compose.yaml` runs it from a download, and `task image:check` checks the image itself.
 - **Observability:** traces, metrics and logs exported to your own OpenTelemetry backend (or Prometheus metrics) only when the standard `OTEL_*` variables say so. Every log line carries its trace, and authentication parameters never reach logs or telemetry. The browser sends its own logs and traces to a destination configured at run time.
 - **Scheduled jobs:** an APScheduler `AsyncIOScheduler` inside the single Uvicorn process, started and stopped by the lifespan. Every job is registered through one helper that requires an explicit timezone, overlap, missed-run and coalescing policy, and job failures land in the structured logs.
-- **CI, release and dependency automation:** GitHub Actions checks every change on macOS and Linux, and the image on amd64 and arm64. Each merge to `main` publishes the tested images as `ghcr.io/<owner>/<repo>:latest` with provenance and a per-platform SPDX SBOM, and Dependabot's patch and minor updates merge themselves only after every check passes.
+- **CI, release and dependency automation:** GitHub Actions checks every change, and the image, on Linux on amd64. Each merge to `main` publishes the tested image as `ghcr.io/<owner>/<repo>:latest` with provenance and an SPDX SBOM, and Dependabot's patch and minor updates merge themselves only after every check passes.
 
 ## Prerequisites
 
@@ -36,7 +36,7 @@ cd spa-react-python
 task init -- --name "My App"
 ```
 
-Answer its one question, `Create github.com/<owner>/my-app? [public/private/no]`, where `<owner>` is the account `gh` is signed in as. With `public` or `private`, that is all: init creates the application in `../my-app`, creates the repository on GitHub with that visibility, commits the application as `feat: initial application`, pushes it to `main` and requires the four checks before a merge. `--github public`, `--github private` or `--github no` answers the question in advance, and without a terminal the answer is `no`.
+Answer its one question, `Create github.com/<owner>/my-app? [public/private/no]`, where `<owner>` is the account `gh` is signed in as. With `public` or `private`, that is all: init creates the application in `../my-app`, creates the repository on GitHub with that visibility, commits the application as `feat: initial application`, pushes it to `main` and requires its checks, `checks` and `image`, to pass before a merge. `--github public`, `--github private` or `--github no` answers the question in advance, and without a terminal the answer is `no`.
 
 With `no`, init changes nothing on GitHub: `../my-app` is a new repository on `main` with no commits and no remote, and init prints what remains. In `../my-app`, that is:
 
@@ -70,7 +70,7 @@ On GitHub, choose **Use this template**. The new repository starts from a single
 task init
 ```
 
-That is all; init asks nothing. Once the files are written, it asks GitHub, through `gh`, to require the application's four checks on the default branch, notes Dependabot's open pull requests, commits the result as `feat: initial application` and pushes it with `git push origin HEAD`. Repository admins can bypass the required checks, which is what lets that push through. If the pushed branch is `origin`'s default branch, init then closes the pull requests it noted, because they came from the template's configuration, which the commit replaces with the application's. From another branch it closes nothing, and merging that branch into the default branch is what remains.
+That is all; init asks nothing. Once the files are written, it asks GitHub, through `gh`, to require the application's checks, `checks` and `image`, on the default branch, notes Dependabot's open pull requests, commits the result as `feat: initial application` and pushes it with `git push origin HEAD`. Repository admins can bypass the required checks, which is what lets that push through. If the pushed branch is `origin`'s default branch, init then closes the pull requests it noted, because they came from the template's configuration, which the commit replaces with the application's. From another branch it closes nothing, and merging that branch into the default branch is what remains.
 
 When `origin` is a `~/.ssh/config` alias of github.com rather than github.com itself, init never runs `gh`, which acts as its own signed-in account rather than the one behind the alias's key: it prints the `gh` commands instead, and still commits and pushes. A step that fails stops only the steps that depend on it: when GitHub refuses the required checks, or `gh` is missing, init still commits and pushes, and when the push fails, it closes no pull request. Each failure is reported with its reason and the commands that remain, and the written files stay.
 
@@ -99,9 +99,9 @@ The repository's **Template repository** setting must be enabled, which needs ad
 
 ## Continuous integration
 
-`.github/workflows/template-ci.yml` runs on every pull request and on every push to `main`. Its jobs are `initializer` (`task test` on Ubuntu 26.04 and macOS 26), `baseline` (`task verify`, on both operating systems) and `image` (`task verify:image`, natively on amd64 and arm64). The jobs run only in a repository whose **Template repository** setting is on (see the Maintainer note), so enable that setting before the required checks can report.
+`.github/workflows/template-ci.yml` runs on every pull request and on every push to `main`. Its jobs are `initializer` (`task test`), `baseline` (`task verify`) and `image` (`task verify:image`), each on Ubuntu 26.04 on amd64. The jobs run only in a repository whose **Template repository** setting is on (see the Maintainer note), so enable that setting before the required checks can report.
 
-Required checks: add a ruleset on `main` that requires exactly `initializer (ubuntu-26.04)`, `initializer (macos-26)`, `baseline (ubuntu-26.04)`, `baseline (macos-26)`, `image (amd64)` and `image (arm64)`. Dependabot's pull requests in this repository run the same six checks, and a maintainer merges them after the checks pass. The template does not auto-merge.
+Required checks: add a ruleset on `main` that requires exactly `initializer`, `baseline` and `image`. Dependabot's pull requests in this repository run the same checks, and a maintainer merges them after the checks pass. The template does not auto-merge.
 
 Dependencies: `.github/dependabot.yml` updates `initializer/`, `template/backend/`, `template/frontend/`, `template/Dockerfile`, and the action pins, which live in this repository's `setup` action and in the composite actions under `template/.github/actions/`; the workflow files hold none. So new projects start from current dependencies and actions.
 

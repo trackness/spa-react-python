@@ -102,7 +102,7 @@ def test_github_public_creates_the_repository_pushes_the_first_commit_then_requi
     assert git(remote, "log", "--format=%s", "main") == "feat: initial application\n"
     assert pushed(remote, tmp_path) == expected
     out = capsys.readouterr().out
-    assert f"https://github.com/{EXAMPLE_OWNER}/{EXAMPLE_REPO}" in out and "`main` now requires the four checks before a merge" in out
+    assert f"https://github.com/{EXAMPLE_OWNER}/{EXAMPLE_REPO}" in out and "`main` now requires the project's checks to pass before a merge" in out
 
 
 def test_without_github_or_a_terminal_nothing_is_done_on_github_and_the_commands_are_printed(make_checkout, no_terminal, capsys, fake_gh):

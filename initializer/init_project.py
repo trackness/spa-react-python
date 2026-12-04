@@ -293,11 +293,11 @@ GH_TIMEOUT = 30  # seconds: a stalled network must not keep a finished initializ
 PUSH_TIMEOUT = 120  # seconds: the first push carries the whole application
 GITHUB = ("public", "private", "no")
 COMMIT_MESSAGE = "feat: initial application"
-REQUIRED = "`main` now requires the four checks before a merge, and repository admins can bypass that."
+REQUIRED = "`main` now requires the project's checks to pass before a merge, and repository admins can bypass that."
 
 
 def checks_command(owner: str, repo: str) -> list[str]:
-    """The gh command, run in the application, that posts its ruleset requiring the four checks on the default branch."""
+    """The gh command, run in the application, that posts its ruleset requiring the project's checks on the default branch."""
     return ["gh", "api", f"repos/{owner}/{repo}/rulesets", "--input", ".github/required-checks.json"]
 
 
@@ -341,7 +341,7 @@ def publish_in_place(root: Path, origin: str, owner: str, repo: str, written: It
     on_default = attempt(root, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])[1].strip() == f"origin/{branch}"
     numbers: list[str] = []
     if not names_github_directly(origin):  # gh acts as its own signed-in account, which need not be the one behind the alias's key
-        print(f"origin's host is an SSH alias, so GitHub was not asked to require the four checks; to require them, run `{shlex.join(checks_command(owner, repo))}` with gh signed in as the account that owns the repository.")
+        print(f"origin's host is an SSH alias, so GitHub was not asked to require the project's checks; to require them, run `{shlex.join(checks_command(owner, repo))}` with gh signed in as the account that owns the repository.")
         if on_default:
             print(f"With that account, close the template's Dependabot pull requests too: `{shlex.join(listing)}` lists them, and `{close}` closes each.")
     else:
