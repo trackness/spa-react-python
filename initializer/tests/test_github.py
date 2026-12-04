@@ -1,6 +1,7 @@
 import io
 import os
 import shlex
+import shutil
 import sys
 from pathlib import Path
 
@@ -157,12 +158,20 @@ def test_from_the_template_a_missing_answer_names_its_flag(make_checkout, monkey
     assert tree_digest(checkout.parent) == before and "repo create" not in fake_gh.read_text(encoding="utf-8")
 
 
+def without_gh(checkout, monkeypatch):
+    only_git = checkout.parent / "only-git"
+    only_git.mkdir()
+    (only_git / "git").symlink_to(shutil.which("git"))
+    monkeypatch.setenv("PATH", str(only_git))
+
+
 @pytest.mark.parametrize(("setup", "repo", "message"), [
     (lambda c, m: m.delenv("FAKE_GH_LOGIN"), EXAMPLE_REPO, "gh is not signed in"),
+    (without_gh, EXAMPLE_REPO, "gh is not installed. Install it from https://cli.github.com"),
     (lambda c, m: (c.parent / EXAMPLE_REPO).mkdir(), EXAMPLE_REPO, EXAMPLE_REPO),
     (None, "a..b", "--repo"),
     (None, "my__app", "--repo"),
-], ids=["gh-not-signed-in", "destination-exists", "invalid-repo", "invalid-slug"])
+], ids=["gh-not-signed-in", "gh-not-installed", "destination-exists", "invalid-repo", "invalid-slug"])
 def test_from_the_template_rejections_create_nothing(make_checkout, monkeypatch, capsys, fake_gh, setup, repo, message):
     checkout = from_template(make_checkout, monkeypatch)
     if setup:
