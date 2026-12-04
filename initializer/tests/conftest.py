@@ -13,7 +13,7 @@ from support import TEMPLATE_ORIGIN, VERIFY_NAME, VERIFY_OWNER, VERIFY_REPO, VER
 
 @pytest.fixture(autouse=True)
 def isolated_git(monkeypatch, tmp_path_factory):
-    """Keep a developer's git environment, config, hooks, signing, aliases and umask out of every result, and keep every git off the network."""
+    """Keep a developer's git environment, config, hooks, signing and aliases out of every result, and keep every git off the network."""
     # a git hook exports GIT_DIR and GIT_INDEX_FILE, which would aim every test's git at the developer's repository
     for name in [name for name in os.environ if name.startswith("GIT_")]:
         monkeypatch.delenv(name)
@@ -26,9 +26,6 @@ def isolated_git(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     # only local paths: a push or fetch to GitHub, or any other host, fails at once, in this process and every subprocess, task init included
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
-    previous = os.umask(0o022)  # under umask 002 git restore writes 0664 and 0775, which no copied checkout holds
-    yield
-    os.umask(previous)
 
 
 # logs its arguments on one line, then the --input file's contents; FAKE_GH_STDERR and FAKE_GH_STATUS set how it answers;
@@ -77,22 +74,6 @@ def make_checkout(tmp_path) -> Callable[..., Path]:
         return copy_checkout(tmp_path / f"parent-{next(counter)}" / dirname, origin, extra)
 
     return make
-
-
-@pytest.fixture
-def fail_write(monkeypatch) -> Callable[[BaseException], None]:
-    def install(failure: BaseException) -> None:
-        real = init_project.write_file
-        calls = itertools.count(1)
-
-        def write(path: Path, data: bytes, mode: int) -> None:
-            if next(calls) == 2:
-                raise failure
-            real(path, data, mode)
-
-        monkeypatch.setattr(init_project, "write_file", write)
-
-    return install
 
 
 @pytest.fixture

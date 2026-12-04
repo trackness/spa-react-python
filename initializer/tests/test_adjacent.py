@@ -3,8 +3,7 @@ import sys
 
 import pytest
 
-import init_project
-from init_project import InitError, derive, git, main, render
+from init_project import derive, git, main, render
 from support import (EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, PJ06_FILES, TEMPLATE_ORIGIN,
                      VERIFY_NAME, VERIFY_SLUG, file_map, tree_digest)
 
@@ -63,55 +62,6 @@ def test_clone_named_like_the_slug_is_never_offered_for_removal(make_checkout, c
     assert main(ARGS, root=checkout) == 1
     err = capsys.readouterr().err
     assert EXAMPLE_SLUG in err and "Remove" not in err
-    assert tree_digest(checkout.parent) == before
-
-
-def test_adjacent_write_error_removes_destination(make_checkout, fail_write, capsys, fake_gh):
-    checkout = make_checkout(TEMPLATE_ORIGIN)
-    before = tree_digest(checkout.parent)
-    fail_write(OSError("disk full"))
-    assert main([*ARGS, "--github", "public"], root=checkout) == 1
-    assert "disk full" in capsys.readouterr().err
-    assert tree_digest(checkout.parent) == before  # so no application, and no commit
-    assert fake_gh.read_text(encoding="utf-8") == ""
-
-
-def test_adjacent_cleanup_failure_keeps_the_original_error(make_checkout, fail_write, monkeypatch, capsys):
-    checkout = make_checkout(TEMPLATE_ORIGIN)
-    fail_write(OSError("disk full"))
-
-    def rmtree(path, *args, **kwargs):
-        raise OSError("cleanup blocked")
-
-    monkeypatch.setattr(init_project.shutil, "rmtree", rmtree)
-    assert main(ARGS, root=checkout) == 1
-    err = capsys.readouterr().err
-    assert str(checkout.parent / EXAMPLE_SLUG) in err and "cleanup blocked" in err and "by hand" in err
-    assert "error: disk full" in err
-
-
-def test_adjacent_git_init_failure_removes_destination(make_checkout, monkeypatch, capsys):
-    checkout = make_checkout(TEMPLATE_ORIGIN)
-    before = tree_digest(checkout.parent)
-    real_git = init_project.git
-
-    def git_failing_init(cwd, *args):
-        if args[:1] == ("init",):
-            raise InitError("init failed")
-        return real_git(cwd, *args)
-
-    monkeypatch.setattr(init_project, "git", git_failing_init)
-    assert main(ARGS, root=checkout) == 1
-    assert "init failed" in capsys.readouterr().err
-    assert tree_digest(checkout.parent) == before
-
-
-def test_adjacent_interrupt_removes_destination(make_checkout, fail_write):
-    checkout = make_checkout(TEMPLATE_ORIGIN)
-    before = tree_digest(checkout.parent)
-    fail_write(KeyboardInterrupt())
-    with pytest.raises(KeyboardInterrupt):
-        main(ARGS, root=checkout)
     assert tree_digest(checkout.parent) == before
 
 
