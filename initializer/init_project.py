@@ -359,12 +359,15 @@ def publish_in_place(root: Path, origin: str, owner: str, repo: str, written: It
     # by path, so the commit holds exactly what init changed; --force keeps a written file that the user's own excludes ignore
     stage = [["git", "add", "-u"], ["git", "--literal-pathspecs", "add", "--force", "--", *written]]
     after_merge = "" if on_default else f"  # once {branch} is merged into the default branch"
-    if run_steps(root, [*stage, ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "origin", "HEAD"]], *(shlex.join(command) + after_merge for command in closes)) is None:
+    if run_steps(root, [*stage, ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "-u", "origin", "HEAD"]], *(shlex.join(command) + after_merge for command in closes)) is None:
         return
     closed = [number for number, command in zip(numbers, closes) if on_default and run_steps(root, [command]) is not None]
     print(f"Committed the initialization and pushed it to origin's {branch}" + (f", and closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in closed)}" if closed else "") + ".")
     if not on_default:
-        print(f"`{branch}` is not origin's default branch, so no pull request was closed; what remains is merging it into the default branch" + (", then running:" if closes else "."), *map(shlex.join, closes), sep="\n")
+        if closes:
+            print(f"`{branch}` is not origin's default branch, so no pull request was closed; what remains is merging it into the default branch, then running:", *map(shlex.join, closes), sep="\n")
+        else:
+            print(f"`{branch}` is not origin's default branch, so what remains is merging it into the default branch.")
 
 
 def _run(argv: Sequence[str] | None, root: Path) -> None:

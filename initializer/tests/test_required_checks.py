@@ -30,7 +30,7 @@ def test_in_place_task_init_posts_the_ruleset_to_origin(make_checkout, fake_gh):
     assert contexts(ruleset) == CHECKS
     assert ruleset["bypass_actors"] == REPOSITORY_ADMIN
     assert "`main` now requires the project's checks to pass before a merge" in out
-    assert "`git push origin HEAD` failed (fatal: transport 'https' not allowed)" in out  # the test guard holds in task init's subprocess too
+    assert "`git push -u origin HEAD` failed (fatal: transport 'https' not allowed)" in out  # the test guard holds in task init's subprocess too
 
 
 def test_a_refusal_leaves_the_checkout_initialized_and_prints_the_command(make_checkout, monkeypatch, capsys, fake_gh):

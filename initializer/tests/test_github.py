@@ -183,15 +183,20 @@ def test_in_place_commits_pushes_and_then_closes_the_template_dependabot_pull_re
     assert pushed(remote, tmp_path) == expected
 
 
-def test_in_place_on_a_branch_that_is_not_the_default_closes_nothing(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
+@pytest.mark.parametrize(("numbers", "ending"), [
+    ("3", f"`initialize` is not origin's default branch, so no pull request was closed; what remains is merging it into the default branch, then running:\ngh pr close 3 --repo {FULL}\n"),
+    ("", "`initialize` is not origin's default branch, so what remains is merging it into the default branch.\n"),
+], ids=["pull-requests-recorded", "none-recorded"])
+def test_in_place_on_a_branch_that_is_not_the_default_closes_nothing(make_checkout, monkeypatch, capsys, fake_gh, tmp_path, numbers, ending):
     checkout = make_checkout(APP_ORIGINS["https"])
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     git(checkout, "switch", "-q", "-c", "initialize")
-    monkeypatch.setenv("FAKE_GH_PRS", "3")
+    monkeypatch.setenv("FAKE_GH_PRS", numbers)
     assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
     assert gh_log(fake_gh).endswith(f"\n{LISTING}\npush\n")
     assert git(remote, "log", "-1", "--format=%s", "initialize") == "feat: initial application\n"
-    assert capsys.readouterr().out.endswith(f"what remains is merging it into the default branch, then running:\ngh pr close 3 --repo {FULL}\n")
+    assert git(checkout, "rev-parse", "--abbrev-ref", "initialize@{upstream}") == "origin/initialize\n"  # a new work branch tracks what was pushed
+    assert capsys.readouterr().out.endswith(ending)
 
 
 def test_in_place_with_an_ssh_alias_commits_and_pushes_without_gh(make_checkout, aliases, capsys, fake_gh, tmp_path):
@@ -254,8 +259,8 @@ def test_in_place_a_rejected_push_gives_git_s_reason_and_closes_nothing(make_che
     log = fake_gh.read_text(encoding="utf-8")
     assert "\npush\n" not in log and "pr close" not in log
     out = capsys.readouterr().out
-    assert "`git push origin HEAD` failed (! [rejected]" in out  # git's first line is "To <url>", which gives no reason
-    assert out.endswith(f":\ngit push origin HEAD\ngh pr close 3 --repo {FULL}\n")
+    assert "`git push -u origin HEAD` failed (! [rejected]" in out  # git's first line is "To <url>", which gives no reason
+    assert out.endswith(f":\ngit push -u origin HEAD\ngh pr close 3 --repo {FULL}\n")
 
 
 def test_a_failed_first_push_skips_the_ruleset(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
@@ -276,7 +281,7 @@ def test_only_a_push_waits_longer_than_the_other_calls(monkeypatch, tmp_path):
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(init_project.subprocess, "run", run)
-    attempt(tmp_path, ["git", "push", "origin", "HEAD"])
+    attempt(tmp_path, ["git", "push", "-u", "origin", "HEAD"])
     attempt(tmp_path, ["git", "commit", "-m", "feat: initial application"])
     attempt(tmp_path, ["gh", "api", "user", "--jq", ".login"])
     assert timeouts == [120, 30, 30]
@@ -290,5 +295,5 @@ def test_in_place_failed_push_keeps_the_commit_and_prints_the_push(make_checkout
     assert git(checkout, "log", "-1", "--format=%s") == "feat: initial application\n"
     assert git(checkout, "status", "--porcelain") == ""
     out = capsys.readouterr().out
-    assert "`git push origin HEAD` failed (fatal: transport 'https' not allowed)" in out
-    assert out.endswith(":\ngit push origin HEAD\n")
+    assert "`git push -u origin HEAD` failed (fatal: transport 'https' not allowed)" in out
+    assert out.endswith(":\ngit push -u origin HEAD\n")
