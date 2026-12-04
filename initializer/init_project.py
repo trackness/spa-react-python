@@ -197,10 +197,9 @@ def publish_in_place(root: Path, owner: str, repo: str, written: Iterable[str]) 
     closed = [number for number in (listed[0].split() if listed else []) if run_steps(root, [["gh", "pr", "close", number, "--repo", full]]) is not None]
     if closed:
         print(f"Closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in closed)}.")
-    written = sorted(written)
-    # by path, so the commit holds exactly what init changed; --force keeps a written file that the user's own excludes ignore
-    stage = [["git", "add", "-u"], ["git", "--literal-pathspecs", "add", "--force", "--", *written]]
-    if run_steps(root, [*stage, ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "-u", "origin", "HEAD"]]) is not None:
+    # by path, so the commit holds exactly what init changed (git rm already staged the deletions); --force keeps a written file that the user's own excludes ignore
+    stage = ["git", "--literal-pathspecs", "add", "--force", "--", *written]
+    if run_steps(root, [stage, ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "-u", "origin", "HEAD"]]) is not None:
         print("Committed the initialization and pushed it to origin.")
 
 
