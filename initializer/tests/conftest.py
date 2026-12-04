@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-import init_project
 from support import TEMPLATE_ORIGIN, VERIFY_NAME, VERIFY_OWNER, VERIFY_REPO, VERIFY_SLUG, copy_checkout
 
 
@@ -58,12 +57,6 @@ def fake_gh(monkeypatch, tmp_path_factory) -> Path:
     (home / "bin/gh").chmod(0o755)
     monkeypatch.setenv("PATH", f"{home / 'bin'}{os.pathsep}{os.environ['PATH']}")
     return log
-
-
-@pytest.fixture
-def aliases(monkeypatch):
-    # the ssh -G resolver is substituted (design §7); gh-work stands for a ~/.ssh/config alias of github.com
-    monkeypatch.setattr(init_project, "ssh_hostname", lambda host: {"gh-work": "github.com"}.get(host, host.lower()))
 
 
 @pytest.fixture

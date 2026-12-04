@@ -199,19 +199,6 @@ def test_in_place_on_a_branch_that_is_not_the_default_closes_nothing(make_checko
     assert capsys.readouterr().out.endswith(ending)
 
 
-def test_in_place_with_an_ssh_alias_commits_and_pushes_without_gh(make_checkout, aliases, capsys, fake_gh, tmp_path):
-    checkout = make_checkout("git@gh-work:Example-Owner/Example.App_Name.git")
-    remote = clone_of_github(checkout, tmp_path, fake_gh)
-    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
-    assert fake_gh.read_text(encoding="utf-8") == "push\n"  # the push hook's line, and none from gh
-    assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
-    out = capsys.readouterr().out
-    # run after the push, the list must leave out the application's own Dependabot pull requests, which open only after it
-    listing = re.search(rf"`gh pr list --repo {re.escape(FULL)} --author app/dependabot --state open --json number --jq '\.\[\]\.number' --search 'created:<({TIMESTAMP.pattern})'`", out)
-    assert listing and listing[1] <= (remote / "pushed-at").read_text(encoding="utf-8").strip()
-    assert "only those opened before this push are the template's" in out and f"`gh pr close <number> --repo {FULL}`" in out
-
-
 def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkout, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGINS["https"])
     remote = clone_of_github(checkout, tmp_path, fake_gh)

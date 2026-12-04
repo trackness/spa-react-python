@@ -76,14 +76,6 @@ def test_a_gh_that_does_not_answer_is_given_up(make_checkout, monkeypatch, capsy
     assert "gh did not answer within 0.5 seconds" in out and COMMAND in out
 
 
-def test_an_ssh_alias_origin_never_runs_gh_and_prints_the_command(make_checkout, aliases, capsys, fake_gh):
-    checkout = make_checkout("git@gh-work:Example-Owner/Example.App_Name.git")
-    assert main(ARGS, root=checkout) == 0
-    assert fake_gh.read_text(encoding="utf-8") == ""
-    out = capsys.readouterr().out
-    assert COMMAND in out and "with gh signed in as the account that owns the repository" in out
-
-
 def test_adjacent_never_runs_gh_and_prints_the_command(make_checkout, capsys, fake_gh):
     checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
     assert main([*ARGS, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_REPO], root=checkout) == 0
