@@ -37,11 +37,6 @@ class Identifiers:
     image: str
 
 
-def _check_name(name: str) -> None:
-    if len(name) > MAX_LENGTH or name.endswith(" ") or not re.fullmatch(r"\w[\w .-]*", name):
-        raise InitError(f"--name: {name!r} must be 1-{MAX_LENGTH} characters: letters, digits, spaces, '.', '_' or '-', starting with a letter, digit or underscore and not ending with a space. Pass a name that follows this rule.")
-
-
 def _check_segment(flag: str, value: str, advice: str | None = None) -> None:
     if not re.fullmatch(SEGMENT, value):
         raise InitError(f"{flag}: {value!r} must be non-empty and use only letters, digits, '.', '_' and '-'. {advice or 'Pass a value that follows this rule.'}")
@@ -57,7 +52,6 @@ def _derive_slug(flag: str, repo: str, advice: str | None = None) -> str:
 
 
 def derive(name: str, owner: str, repo: str) -> Identifiers:
-    _check_name(name)
     _check_segment("--owner", owner)
     _check_segment("--repo", repo)
     return Identifiers(name, _derive_slug("--repo", repo), f"ghcr.io/{owner.lower()}/{repo.lower()}")
@@ -126,15 +120,13 @@ def render(root: Path, ids: Identifiers) -> dict[str, tuple[bytes, int]]:
     return files
 
 
-def ask(value: str | None, flag: str) -> str:
-    if value is not None:
-        return value
+def ask(prompt: str, flag: str) -> str:
     if sys.stdin.isatty():
         try:
-            return input(f"{flag}: ")
+            return input(prompt)
         except EOFError:
             pass
-    raise InitError(f"--{flag}: no value given and no terminal to ask on. Pass --{flag} <value>.")
+    raise InitError(f"{flag}: no value given and no terminal to ask on. Pass {flag} <value>.")
 
 
 def read_origin(root: Path) -> str:
@@ -156,14 +148,6 @@ def write_file(path: Path, data: bytes, mode: int) -> None:
     path.chmod(mode)
 
 
-def write_adjacent(dest: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
-    """Create dest as a fresh repository holding files."""
-    dest.mkdir()
-    git(dest, "init", "--initial-branch=main")
-    for relative, (data, mode) in files.items():
-        write_file(dest / relative, data, mode)
-
-
 def check_in_place(root: Path) -> None:
     dirty = git(root, "status", "--porcelain", "--untracked-files=normal").rstrip("\n")
     if dirty:
@@ -177,7 +161,7 @@ def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
         write_file(root / relative, data, mode)
 
 
-GITHUB = ("public", "private", "no")
+VISIBILITY = ("public", "private")
 COMMIT_MESSAGE = "feat: initial application"
 REQUIRED = "`main` now requires the project's checks to pass before a merge, and repository admins can bypass that."
 
@@ -198,7 +182,7 @@ def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
     if result.returncode == 0:
         return None, result.stdout.decode(errors="replace")
     said = (result.stderr if result.stderr.strip() else result.stdout).decode(errors="replace").strip()
-    return said or f"{command[0]} exited with status {result.returncode}", ""
+    return said or f"{command[0]} exited with status {result.returncode}", result.stdout.decode(errors="replace")
 
 
 def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[str] | None:
@@ -231,69 +215,50 @@ def publish_in_place(root: Path, owner: str, repo: str, written: Iterable[str]) 
         print("Committed the initialization and pushed it to origin.")
 
 
-def _run(argv: Sequence[str] | None, root: Path) -> None:
-    parser = argparse.ArgumentParser(prog="task init --", description="Create an application from template/.")
-    parser.add_argument("--name", help="application name")
-    parser.add_argument("--owner", help="GitHub owner (adjacent mode)")
-    parser.add_argument("--repo", help="GitHub repository (adjacent mode)")
-    parser.add_argument("--github", choices=GITHUB, help="create the repository on GitHub, public or private, or not (adjacent mode)")
-    args = parser.parse_args(argv)
-    origin = read_origin(root)
-    owner, repo = parse_origin(origin)
-    if (owner.lower(), repo.lower()) != TEMPLATE_IDENTITY:
-        for flag, given, actual in (("--owner", args.owner, owner), ("--repo", args.repo, repo)):
-            if given is not None and given.lower() != actual.lower():
-                raise InitError(f"{flag}: {given!r} differs from origin's {actual!r}, and an in-place initialization takes it from origin. Drop {flag}, or change origin with `git remote set-url origin <url>`.")
-        if args.github is not None:
-            raise InitError("--github: applies only when init creates the repository, from a clone of the template, and origin's repository already exists. Drop --github.")
-        check_in_place(root)
-        advice = "An in-place initialization takes the owner and repository from origin, so rename or transfer the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
-        _check_segment("origin's owner", owner, advice)
-        _check_segment("origin's repository", repo, advice)
-        _derive_slug("origin's repository", repo, advice)
-        ids = derive(repo if args.name is None else args.name, owner, repo)
-        files = render(root, ids)
-        write_in_place(root, files)
-        print(f"Initialized {root} in place as {ids.image}.")  # before gh, which may wait on the network
-        publish_in_place(root, owner, repo, files)
-        return
-    name = ask(args.name, "name")
-    _check_name(name)  # before it can become the repository name
-    owner = args.owner if args.owner is not None else (attempt(root, ["gh", "api", "user", "--jq", ".login"])[1].strip() or ask(None, "owner"))
-    repo = args.repo
+def from_template(root: Path, repo: str | None, visibility: str | None) -> Path:
+    """Create the person's repository from the template on GitHub, clone it next to root and return the clone."""
     if repo is None:
-        repo = re.sub(" +", "-", name.lower())
-        try:
-            _check_segment("--repo", repo)
-            _derive_slug("--repo", repo)
-        except InitError as error:
-            print(f"The name could not be turned into a repository name. {error}", file=sys.stderr)
-            repo = ask(None, "repo")
-    ids = derive(name, owner, repo)
-    dest = root.parent / ids.slug
-    if dest.exists() and dest.samefile(root):  # samefile, not ==: on a case-insensitive filesystem My-App is my-app
-        raise InitError(f"{root}: this template clone's own directory is named after the application's slug {ids.slug!r}, so the application cannot be created next to it. Clone the template into a directory with another name, or choose a different --repo.")
+        repo = ask("repo: ", "--repo")
+    while visibility not in VISIBILITY:
+        visibility = ask("Visibility [public/private]: ", "--visibility")
+    reason, login = attempt(root, ["gh", "api", "user", "--jq", ".login"])
+    owner = login.strip()
+    if not owner:
+        raise InitError(f"gh is not signed in ({reason or 'it named no account'}). Run `gh auth login`, then run init again.")
+    derive(repo, owner, repo)
+    dest = root.parent / repo
     if os.path.lexists(dest):
         raise InitError(f"{dest}: already exists. Remove it or choose a different --repo.")
-    visibility = args.github
-    while visibility not in GITHUB:
-        try:
-            visibility = input(f"Create github.com/{owner}/{repo}? [public/private/no]: ") if sys.stdin.isatty() else "no"
-        except EOFError:
-            visibility = "no"
-    write_adjacent(dest, render(root, ids))
-    print(f"Created {dest}.")
-    steps = [
-        ["gh", "repo", "create", f"{owner}/{repo}", "--private" if visibility == "no" else f"--{visibility}", "--source", str(dest)],
-        ["git", "add", "-A", "-f"],  # -f: the new repository holds only what init wrote, so even a file the person's own excludes match belongs in it
-        ["git", "commit", "-m", COMMIT_MESSAGE],
-        ["git", "push", "-u", "origin", "main"],
-        checks_command(owner, repo),
-    ]
-    if visibility == "no":
-        print(f"To put it on GitHub, run these in {dest}, in order (--public instead of --private makes the repository public):", *map(shlex.join, steps), sep="\n")
-    elif run_steps(dest, steps) is not None:
-        print(f"Created https://github.com/{owner}/{repo}.", "The first commit is pushed to its main branch.", REQUIRED, sep="\n")
+    create = ["gh", "repo", "create", f"{owner}/{repo}", "--template", "/".join(TEMPLATE_IDENTITY), f"--{visibility}", "--clone"]
+    reason, output = attempt(root.parent, create)
+    if reason is not None:
+        # gh prints the repository's URL once it is created, so a failure after that is the clone's
+        first = f"git clone https://github.com/{owner}/{repo}.git" if output.strip() else shlex.join(create)
+        raise InitError(f"`{shlex.join(create)}` failed ({reason}); to finish, run these in {root.parent}, in order:\n{first}\ncd {shlex.quote(repo)}\ntask init")
+    return dest
+
+
+def _run(argv: Sequence[str] | None, root: Path) -> None:
+    parser = argparse.ArgumentParser(prog="task init --", description="Create an application from template/.")
+    parser.add_argument("--repo", help="the GitHub repository to create (from a clone of the template)")
+    parser.add_argument("--visibility", choices=VISIBILITY, help="the new repository's visibility (from a clone of the template)")
+    args = parser.parse_args(argv)
+    owner, repo = parse_origin(read_origin(root))
+    if (owner.lower(), repo.lower()) == TEMPLATE_IDENTITY:
+        root = from_template(root, args.repo, args.visibility)
+        owner, repo = parse_origin(read_origin(root))
+    elif args.repo is not None and args.repo.lower() != repo.lower():
+        raise InitError(f"--repo: {args.repo!r} differs from origin's {repo!r}, and an in-place initialization takes it from origin. Drop --repo, or change origin with `git remote set-url origin <url>`.")
+    check_in_place(root)
+    advice = "An in-place initialization takes the owner and repository from origin, so rename or transfer the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
+    _check_segment("origin's owner", owner, advice)
+    _check_segment("origin's repository", repo, advice)
+    _derive_slug("origin's repository", repo, advice)
+    ids = derive(repo, owner, repo)
+    files = render(root, ids)
+    write_in_place(root, files)
+    print(f"Initialized {root} in place as {ids.image}.")  # before gh, which may wait on the network
+    publish_in_place(root, owner, repo, files)
 
 
 def main(argv: Sequence[str] | None = None, *, root: Path | None = None) -> int:
