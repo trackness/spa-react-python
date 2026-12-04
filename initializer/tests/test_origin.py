@@ -1,5 +1,3 @@
-import os
-
 import pytest
 
 from init_project import InitError, parse_origin, redact
@@ -21,30 +19,13 @@ def test_parse_origin_accepts_github_forms(url, identity):
 
 @pytest.mark.parametrize("url", [
     "/srv/git/r.git", "https://gitlab.com/o/r.git", "git@gitlab.com:o/r.git", "https://github.com/onlyowner", "https://github.com/o/r/extra",
+    "git@gh-work:o/r.git", "ssh://git@gh-work/o/r.git", "https://github.com/o/.git", "",
 ])
 def test_parse_origin_rejects_with_accepted_forms(url):
     with pytest.raises(InitError) as error:
         parse_origin(url)
     assert redact(url) in str(error.value)
     assert "https://github.com/<owner>/<repo>" in str(error.value)
-
-
-@pytest.mark.parametrize("url", ["git@gh-work:o/r.git", "ssh://git@gh-work/o/r.git"])
-def test_parse_origin_rejects_an_ssh_alias_of_github(monkeypatch, tmp_path, url):
-    # a fake ssh stands in for a ~/.ssh/config that resolves gh-work to github.com
-    (tmp_path / "ssh").write_text("#!/bin/sh\necho 'hostname github.com'\n")
-    (tmp_path / "ssh").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
-    with pytest.raises(InitError) as error:
-        parse_origin(url)
-    assert str(error.value).startswith("origin:") and "https://github.com/<owner>/<repo>" in str(error.value)
-
-
-@pytest.mark.parametrize("url", ["https://github.com/o/.git", ""], ids=["dot-git-only", "empty"])
-def test_parse_origin_rejects_a_dot_git_only_repository_and_an_empty_origin(url):
-    with pytest.raises(InitError) as error:
-        parse_origin(url)
-    assert str(error.value).startswith("origin:") and "https://github.com/<owner>/<repo>" in str(error.value)
 
 
 def test_errors_never_echo_credentials():

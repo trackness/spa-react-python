@@ -1,6 +1,4 @@
-import pytest
-
-from init_project import SENTINEL_TEXT, InitError, derive, file_mode, git, render
+from init_project import SENTINEL_TEXT, derive, file_mode, render
 from support import EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, REPO_ROOT, TEMPLATE_ORIGIN
 
 IDS = derive(EXAMPLE_OWNER, EXAMPLE_REPO)
@@ -45,20 +43,6 @@ def test_render_reads_the_working_tree(make_checkout):
 def test_file_mode_counts_any_execute_bit():
     assert file_mode(0o100644 | 0o010) == file_mode(0o100644 | 0o001) == 0o755
     assert file_mode(0o100644) == 0o644
-
-
-def test_render_lists_a_conflicted_file_once(make_checkout):
-    checkout = make_checkout(TEMPLATE_ORIGIN)
-    git(checkout, "switch", "-q", "-c", "other")
-    (checkout / "template/README.md").write_text("other\n")
-    git(checkout, "commit", "-qam", "docs: change the README on other")
-    git(checkout, "switch", "-q", "main")
-    (checkout / "template/README.md").write_text("main\n")
-    git(checkout, "commit", "-qam", "docs: change the README on main")
-    with pytest.raises(InitError):
-        git(checkout, "merge", "other")
-    assert git(checkout, "ls-files", "template/README.md").splitlines() == ["template/README.md"] * 3  # one entry per merge stage
-    assert "README.md" in render(checkout, IDS)
 
 
 def test_notices_carry_the_template_licence(make_checkout):

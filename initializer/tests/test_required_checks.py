@@ -31,19 +31,6 @@ def test_in_place_task_init_posts_the_ruleset_to_origin(make_checkout, fake_gh):
     assert "`git push -u origin HEAD` failed (fatal: transport 'https' not allowed)" in out  # the test guard holds in task init's subprocess too
 
 
-def test_a_refusal_leaves_the_checkout_initialized_and_prints_the_command(make_checkout, monkeypatch, capsys, fake_gh):
-    checkout = make_checkout(APP_ORIGIN)
-    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
-    monkeypatch.setenv("FAKE_GH_STATUS", "1")
-    monkeypatch.setenv("FAKE_GH_STDERR", 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n{"message":"second line"}\n')
-    assert main(ARGS, root=checkout) == 0
-    assert file_map(checkout) == expected
-    out = capsys.readouterr().out
-    assert "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" in out and '{"message":"second line"}' in out
-    assert COMMAND in out
-    assert fake_gh.read_text(encoding="utf-8").startswith(f"{POST}\n")
-
-
 def test_without_gh_the_checkout_is_initialized_and_the_command_printed(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
     expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))

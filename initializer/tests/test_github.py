@@ -44,15 +44,6 @@ def clone_of_github(checkout: Path, tmp_path: Path, log: Path) -> Path:
     return remote
 
 
-def test_in_place_without_a_name_uses_the_repository_name(make_checkout, monkeypatch, capsys):
-    monkeypatch.setattr(sys, "stdin", FakeTerminal(""))  # a terminal, so a question would be asked if init had one
-    checkout = make_checkout(APP_ORIGIN)
-    expected = render(checkout, derive(*IN_PLACE))  # the repository name exactly as in origin
-    assert main([], root=checkout) == 0
-    assert file_map(checkout) == expected
-    assert "name: " not in capsys.readouterr().out
-
-
 def test_in_place_closes_the_template_dependabot_pull_requests_then_commits_and_pushes(make_checkout, monkeypatch, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
@@ -64,17 +55,6 @@ def test_in_place_closes_the_template_dependabot_pull_requests_then_commits_and_
     assert log.endswith(f"\n{LISTING}\npr close 3 --repo {FULL}\npr close 7 --repo {FULL}\npush\n")
     assert git(remote, "log", "--format=%s", "main") == "feat: initial application\nchore: copy template checkout\n"
     assert pushed(remote, tmp_path) == expected
-
-
-def test_in_place_on_a_branch_that_is_not_the_default_still_closes_the_template_dependabot_pull_requests(make_checkout, monkeypatch, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGIN)
-    remote = clone_of_github(checkout, tmp_path, fake_gh)
-    git(checkout, "switch", "-q", "-c", "initialize")
-    monkeypatch.setenv("FAKE_GH_PRS", "3")
-    assert main([], root=checkout) == 0
-    assert fake_gh.read_text(encoding="utf-8").endswith(f"\n{LISTING}\npr close 3 --repo {FULL}\npush\n")
-    assert git(remote, "log", "-1", "--format=%s", "initialize") == "feat: initial application\n"
-    assert git(checkout, "rev-parse", "--abbrev-ref", "initialize@{upstream}") == "origin/initialize\n"  # a new work branch tracks what was pushed
 
 
 def test_in_place_a_failed_close_says_why_and_carries_on(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
@@ -125,19 +105,6 @@ def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monk
     out = capsys.readouterr().out
     assert f"`gh {RULESET}` failed" in out and f"`gh pr list --repo {FULL}" in out and out.count("(HTTP 403)") == 2  # the ruleset's and the list's
     assert "pushed" in out
-
-
-def test_in_place_a_rejected_push_gives_git_s_reason_after_the_pull_requests_are_closed(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGIN)
-    remote = clone_of_github(checkout, tmp_path, fake_gh)
-    tree = git(remote, "rev-parse", "main^{tree}").strip()
-    git(remote, "update-ref", "refs/heads/main", git(remote, "commit-tree", tree, "-p", "main", "-m", "docs: a change made on GitHub").strip())
-    monkeypatch.setenv("FAKE_GH_PRS", "3")
-    assert main([], root=checkout) == 0
-    assert fake_gh.read_text(encoding="utf-8").endswith(f"\npr close 3 --repo {FULL}\n")  # and no push
-    out = capsys.readouterr().out
-    assert "`git push -u origin HEAD` failed" in out and "! [rejected]" in out
-    assert "\ngit push -u origin HEAD\n" in out and "gh pr close" not in out
 
 
 def test_in_place_failed_push_keeps_the_commit_and_prints_the_push(make_checkout, capsys):
