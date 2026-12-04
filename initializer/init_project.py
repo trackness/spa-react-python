@@ -89,10 +89,10 @@ def parse_origin(url: str) -> tuple[str, str]:
 def git(cwd: Path, *args: str) -> str:
     """Run git in cwd and return stdout."""
     command = ["git", *args]
-    result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise InitError(f"`{' '.join(command)}` failed in {cwd}: {result.stderr.strip()}. Fix the cause git reports and run the command again.")
-    return result.stdout
+    reason, output = attempt(cwd, command)
+    if reason is not None:
+        raise InitError(f"`{' '.join(command)}` failed in {cwd}: {reason}. Fix the cause git reports and run the command again.")
+    return output
 
 
 def file_mode(st_mode: int) -> int:
