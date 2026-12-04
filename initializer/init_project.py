@@ -77,7 +77,7 @@ def _origin_error(url: str) -> InitError:
 
 
 def parse_origin(url: str) -> tuple[str, str]:
-    """Return the lowercased (owner, repo) of a GitHub origin URL."""
+    """Return the (owner, repo) of a GitHub origin URL, in origin's case."""
     ssh_user = r"(?:[^@/:]+@)?"
     host = r"(?i:(?:ssh\.)?github\.com)"
     path = rf"({SEGMENT})/({SEGMENT})/?"
@@ -90,7 +90,7 @@ def parse_origin(url: str) -> tuple[str, str]:
     repo = repo.removesuffix(".git")
     if not repo:
         raise _origin_error(url)
-    return owner.lower(), repo.lower()
+    return owner, repo
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -240,9 +240,9 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
     args = parser.parse_args(argv)
     origin = read_origin(root)
     owner, repo = parse_origin(origin)
-    if (owner, repo) != TEMPLATE_IDENTITY:
+    if (owner.lower(), repo.lower()) != TEMPLATE_IDENTITY:
         for flag, given, actual in (("--owner", args.owner, owner), ("--repo", args.repo, repo)):
-            if given is not None and given.lower() != actual:
+            if given is not None and given.lower() != actual.lower():
                 raise InitError(f"{flag}: {given!r} differs from origin's {actual!r}, and an in-place initialization takes it from origin. Drop {flag}, or change origin with `git remote set-url origin <url>`.")
         if args.github is not None:
             raise InitError("--github: applies only when init creates the repository, from a clone of the template, and origin's repository already exists. Drop --github.")
