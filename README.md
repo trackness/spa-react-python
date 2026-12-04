@@ -101,9 +101,9 @@ The repository's **Template repository** setting must be enabled, which needs ad
 
 `.github/workflows/template-ci.yml` runs on every pull request and on every push to `main`. Its jobs are `initializer` (`task test`), `baseline` (`task verify`) and `image` (`task verify:image`), each on Ubuntu 26.04 on amd64. The jobs run only in a repository whose **Template repository** setting is on (see the Maintainer note), so enable that setting before the required checks can report.
 
-Required checks: add a ruleset on `main` that requires exactly `initializer`, `baseline` and `image`. Dependabot's pull requests in this repository run the same checks, and a maintainer merges them after the checks pass. The template does not auto-merge.
+Required checks: add a ruleset on `main` that requires exactly `initializer`, `baseline` and `image`. Dependabot's pull requests in this repository run the same checks. Once all three pass, the workflow's `auto-merge` job squash-merges a pull request whose every update is a patch or minor update, then starts `template-ci` on `main`, because a merge made with the workflow's token starts no workflow. Any other update stays open for a maintainer.
 
-Dependencies: `.github/dependabot.yml` updates `initializer/`, `template/backend/`, `template/frontend/`, `template/Dockerfile`, and the action pins, which live in this repository's `setup` action and in the composite actions under `template/.github/actions/`; the workflow files hold none. So new projects start from current dependencies and actions.
+Dependencies: `.github/dependabot.yml` updates `initializer/`, `template/backend/`, `template/frontend/`, `template/Dockerfile`, and the action pins, which live in this repository's `setup` and `auto-merge` actions and in the composite actions under `template/.github/actions/`; the workflow files hold none. So new projects start from current dependencies and actions.
 
 ## Licence
 

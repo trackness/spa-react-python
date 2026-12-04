@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # the auto-merge job starts this for a merge it made, because that merge starts no workflow
 
 permissions:
   contents: read
@@ -37,3 +38,15 @@ jobs:
       - run: task --dir template frontend:setup
       - run: pnpm --dir template/frontend exec playwright install-deps chromium
       - run: task verify:image
+
+  # Dependabot's patch and minor updates to the template merge themselves once every check in this run has passed.
+  auto-merge:
+    if: github.event.repository.is_template && github.event.pull_request.user.login == 'dependabot[bot]'
+    needs: [initializer, baseline, image]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: $/.github/actions/auto-merge
