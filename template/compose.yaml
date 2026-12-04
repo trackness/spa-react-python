@@ -3,7 +3,7 @@ services:
     image: ghcr.io/spa-template-owner/spa-template-app:latest
     restart: unless-stopped
     ports:
-      - "8000:${PORT:-8000}"
+      - "${HOST_PORT:-8000}:${PORT:-8000}"
     env_file:
       - path: .env
         required: false
