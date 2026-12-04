@@ -13,8 +13,6 @@ from pathlib import Path
 IMAGE_SENTINEL = "ghcr.io/spa-template-owner/spa-template-app"
 NAME_SENTINEL = "SPA Template App"
 SLUG_SENTINEL = "spa-template-app"
-# The template's own identity, which no rendered output may contain.
-SENTINEL_TEXT = re.compile(rb"spa[- ]template", re.IGNORECASE)
 
 # GitHub path-segment shape for owner and repo.
 SEGMENT = r"[A-Za-z0-9._-]+"

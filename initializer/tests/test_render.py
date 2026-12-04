@@ -1,7 +1,11 @@
-from init_project import SENTINEL_TEXT, derive, file_mode, render
+import re
+
+from init_project import derive, file_mode, render
 from support import EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, REPO_ROOT, TEMPLATE_ORIGIN
 
 IDS = derive(EXAMPLE_OWNER, EXAMPLE_REPO)
+# The template's own identity, which no rendered output may contain.
+SENTINEL_TEXT = re.compile(rb"spa[- ]template", re.IGNORECASE)
 
 
 def test_render_reroots_template_and_renames_agents(make_checkout):
