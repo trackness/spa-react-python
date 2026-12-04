@@ -49,7 +49,7 @@ Nothing is rolled back: a run that fails while writing stops with an error and l
 ## Identifiers
 
 - The owner and the repository use only letters, digits, `.`, `_` and `-`, start and end with a letter or digit, and separate them only with `.`, `_`, `__` or a run of `-`.
-- The application is named after the repository exactly as written.
+- The application is named after the repository exactly as written in `origin`.
 - The slug is the repository name lowercased, with `.` and `_` turned into `-`. It must be at most 64 characters of letters and digits joined by single `-`, so `my__app` is rejected. It names the Python and npm projects and the default telemetry service name.
 - The image is `ghcr.io/<owner>/<repo>`, lowercased.
 
