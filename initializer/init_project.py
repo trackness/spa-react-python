@@ -134,26 +134,18 @@ def render(root: Path, ids: Identifiers) -> dict[str, tuple[bytes, int]]:
     """Map each application-relative POSIX path to its substituted bytes and mode, from root's template/ working tree."""
     listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate", "--", "template/").split("\0")
     files: dict[str, tuple[bytes, int]] = {}
-    sources: dict[str, str] = {}
     for source in filter(None, listed):
-        if (root / source).is_symlink():
-            raise InitError(f"{source}: is a symbolic link, and init copies only regular files from template/. Replace it with a regular file that holds the content the application needs.")
         if not (root / source).is_file():
             continue
         target = source.removeprefix("template/")
         if target == "AGENTS.md.tmpl":
             target = "AGENTS.md"
-        if target in sources:
-            raise InitError(f"{target}: {sources[target]} and {source} both map to this output path. Remove one of them.")
-        sources[target] = source
         data = (root / source).read_bytes()
         try:
             data = data.decode().replace(IMAGE_SENTINEL, ids.image).replace(NAME_SENTINEL, ids.name).replace(SLUG_SENTINEL, ids.slug).encode()
         except UnicodeDecodeError:
             pass
         files[target] = (data, file_mode((root / source).stat().st_mode))
-    if "AGENTS.md" not in files:
-        raise InitError(f"{root}: template/AGENTS.md.tmpl is missing, so this checkout is already initialized or has no template/ sources. Run init in a fresh checkout of the template.")
     return files
 
 
@@ -207,8 +199,6 @@ ROLLBACK_COMMANDS = (("restore", "--source=HEAD", "--staged", "--worktree", "--"
 
 
 def check_in_place(root: Path) -> None:
-    if not (root / "template").is_dir():
-        raise InitError(f"{root}: has no template/ directory, so it is already initialized. Run init in a fresh checkout of the template.")
     dirty = git(root, "status", "--porcelain", "--untracked-files=normal").rstrip("\n")
     if dirty:
         raise InitError(f"{root}: the working tree is not clean:\n{dirty}\nCommit, stash or remove these changes, then run init again.")
