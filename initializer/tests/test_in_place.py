@@ -30,7 +30,7 @@ def test_both_paths_write_identical_application_files(make_checkout, form):
     adjacent = file_map(template.parent / EXAMPLE_SLUG)
     assert adjacent == file_map(application)
     assert {"AGENTS.md", "Taskfile.yml", ".github/workflows/pj06-fixture.yml"} <= adjacent.keys()
-    assert not any(p.startswith(("template/", "initializer/", "docs/")) or p.endswith(".tmpl") or p == "LICENSE" for p in adjacent)
+    assert not any(p.startswith(("template/", "initializer/")) or p.endswith(".tmpl") or p == "LICENSE" for p in adjacent)
     assert not any(SENTINEL_TEXT.search(data) for data, _ in adjacent.values())
 
 
@@ -40,10 +40,10 @@ def hide_untracked(c): git(c, "config", "status.showUntrackedFiles", "no"); add_
 def ignored_at_application_path(c):
     (c / ".git/info/exclude").write_text("THIRD-PARTY-NOTICES\n")
     (c / "THIRD-PARTY-NOTICES").write_text("local\n")
-def directory_at_application_path(c):  # template/docs renders to docs, which is a tracked directory in the checkout
-    (c / "template/docs").write_text("a file the application needs\n")
-    git(c, "add", "template/docs")
-    git(c, "commit", "-qm", "chore: add template/docs")
+def directory_at_application_path(c):  # template/initializer renders to initializer, which is a tracked directory in the checkout
+    (c / "template/initializer").write_text("a file the application needs\n")
+    git(c, "add", "template/initializer")
+    git(c, "commit", "-qm", "chore: add template/initializer")
 
 
 @pytest.mark.parametrize(("setup", "args", "message"), [
@@ -51,7 +51,7 @@ def directory_at_application_path(c):  # template/docs renders to docs, which is
     (add_untracked, ARGS, "notes.txt"),
     (hide_untracked, ARGS, "notes.txt"),
     (ignored_at_application_path, ARGS, "THIRD-PARTY-NOTICES"),
-    (directory_at_application_path, ARGS, "docs: a directory sits where the application needs this file"),
+    (directory_at_application_path, ARGS, "initializer: a directory sits where the application needs this file"),
     (None, [*ARGS, "--owner", "someone-else"], "--owner"),
     (None, [*ARGS, "--repo", "other-repo"], "--repo"),
     (None, [*ARGS, "--github", "public"], "--github: applies only when init creates the repository"),
