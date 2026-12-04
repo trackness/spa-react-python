@@ -43,3 +43,17 @@ tasks:
     desc: Run the dev-server Playwright tests against BASE_URL (default http://localhost:5173; start task dev first)
     cmds:
       - pnpm run e2e --project dev
+
+  check:
+    desc: Run every frontend check
+    cmds:
+      - task: lint
+      - task: format:check
+      - task: types
+      - task: test
+
+  api:client:
+    internal: true
+    cmds:
+      # A command prefix, unlike env:, wins over an exported API_CLIENT_DIR.
+      - API_CLIENT_DIR='{{.CLIENT_DIR}}' pnpm exec openapi-ts
