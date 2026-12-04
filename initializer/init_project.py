@@ -25,7 +25,6 @@ MAX_LENGTH = 64
 
 # The canonical template identity; mode selection never reads the directory name or the current remote.
 TEMPLATE_IDENTITY = ("trackness", "spa-react-python")
-GITHUB_SSH_HOSTS = frozenset({"github.com", "ssh.github.com"})
 
 
 class InitError(Exception):
@@ -69,23 +68,11 @@ def redact(url: str) -> str:
     return re.sub(r"(?<=://)[^/]*@", "***@", url)
 
 
-def ssh_hostname(host: str) -> str:
-    """The hostname `ssh -G` resolves for host, so ~/.ssh/config aliases of GitHub are recognised."""
-    try:
-        result = subprocess.run(["ssh", "-G", host], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, timeout=10)
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        return host.lower()
-    for line in result.stdout.splitlines():
-        if line.startswith("hostname "):
-            return line.removeprefix("hostname ").strip().lower()
-    return host.lower()
-
-
 def _origin_error(url: str) -> InitError:
     return InitError(
         f"origin: cannot determine a GitHub owner and repository from {redact(url)!r}. "
-        "Set origin to one of https://github.com/<owner>/<repo>, git@github.com:<owner>/<repo> "
-        "or ssh://git@github.com/<owner>/<repo> (a ~/.ssh/config alias of github.com also works), "
+        "Set origin to one of https://github.com/<owner>/<repo>, git@github.com:<owner>/<repo>, "
+        "ssh://git@github.com/<owner>/<repo> or ssh://git@ssh.github.com:443/<owner>/<repo>, "
         "for example with `git remote set-url origin <url>`."
     )
 
@@ -93,26 +80,18 @@ def _origin_error(url: str) -> InitError:
 def parse_origin(url: str) -> tuple[str, str]:
     """Return the lowercased (owner, repo) of a GitHub origin URL."""
     ssh_user = r"(?:[^@/:]+@)?"
-    host = r"([A-Za-z0-9][A-Za-z0-9._-]*)"
+    host = r"(?i:(?:ssh\.)?github\.com)"
     path = rf"({SEGMENT})/({SEGMENT})/?"
     if match := re.fullmatch(rf"https://(?i:github\.com)/{path}", url):
         owner, repo = match.groups()
     elif match := re.fullmatch(rf"ssh://{ssh_user}{host}(?::\d+)?/{path}", url) or re.fullmatch(rf"{ssh_user}{host}:{path}", url):
-        ssh_host, owner, repo = match.groups()
-        if ssh_host.lower() not in GITHUB_SSH_HOSTS and ssh_hostname(ssh_host) not in GITHUB_SSH_HOSTS:
-            raise _origin_error(url)
+        owner, repo = match.groups()
     else:
         raise _origin_error(url)
     repo = repo.removesuffix(".git")
     if not repo:
         raise _origin_error(url)
     return owner.lower(), repo.lower()
-
-
-def names_github_directly(url: str) -> bool:
-    """Whether an origin parse_origin accepted names github.com or ssh.github.com itself, not a ~/.ssh/config alias of it."""
-    match = re.match(r"(?:https://|ssh://)?(?:[^@/:]+@)?([^/:]+)", url)
-    return match is not None and match[1].lower() in GITHUB_SSH_HOSTS
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -242,7 +221,7 @@ def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[st
     return outputs
 
 
-def publish_in_place(root: Path, origin: str, owner: str, repo: str, written: Iterable[str]) -> None:
+def publish_in_place(root: Path, owner: str, repo: str, written: Iterable[str]) -> None:
     """Require the checks, record Dependabot's open pull requests, commit and push exactly what init changed, then close those pull requests; a failure stops only the steps that depend on it."""
     full = f"{owner}/{repo}"
     # once the push puts the application's dependabot.yml on the default branch, Dependabot opens its own pull requests, so a list run later must stop before it
@@ -252,14 +231,10 @@ def publish_in_place(root: Path, origin: str, owner: str, repo: str, written: It
     branch = attempt(root, ["git", "branch", "--show-current"])[1].strip()
     on_default = attempt(root, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])[1].strip() == f"origin/{branch}"
     numbers: list[str] = []
-    if not names_github_directly(origin):  # gh acts as its own signed-in account, which need not be the one behind the alias's key
-        print(f"origin's host is an SSH alias, so GitHub was not asked to require the project's checks; to require them, run `{shlex.join(checks_command(owner, repo))}` with gh signed in as the account that owns the repository.")
-        print(f"With that account, once this commit is on the default branch, close the template's Dependabot pull requests: `{shlex.join(listing)}` lists them, as only those opened before this push are the template's, and `{close}` closes each.")
-    else:
-        if run_steps(root, [checks_command(owner, repo)]) is not None:
-            print(REQUIRED)
-        if (listed := run_steps(root, [listing], f"{close}  # each number it printed, once this commit is on the default branch; only those opened before this push are the template's")) is not None:
-            numbers = listed[0].split()
+    if run_steps(root, [checks_command(owner, repo)]) is not None:
+        print(REQUIRED)
+    if (listed := run_steps(root, [listing], f"{close}  # each number it printed, once this commit is on the default branch; only those opened before this push are the template's")) is not None:
+        numbers = listed[0].split()
     written = sorted(written)
     # check_in_place allowed only ignored local files, but one ignored only by template/.gitignore, which the write removed, is no longer ignored; say it stays out
     if stray := sorted(set(attempt(root, ["git", "ls-files", "-z", "--others", "--exclude-standard"])[1].split("\0")) - {"", *written}):
@@ -303,7 +278,7 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
         files = render(root, ids)
         write_in_place(root, files)
         print(f"Initialized {root} in place as {ids.image}.")  # before gh, which may wait on the network
-        publish_in_place(root, origin, owner, repo, files)
+        publish_in_place(root, owner, repo, files)
         return
     name = ask(args.name, "name")
     _check_name(name)  # before it can become the repository name
