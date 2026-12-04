@@ -1,10 +1,5 @@
 name: push-image
-description: Build the image for one architecture and push it to GHCR by digest, with provenance and an SBOM (D8-03)
-
-inputs:
-  arch:
-    description: amd64 or arm64, the runner's own architecture
-    required: true
+description: Build the image for Linux on amd64 and push it to GHCR by digest, with provenance and an SBOM (D8-03)
 
 outputs:
   image:
@@ -35,7 +30,7 @@ runs:
       uses: docker/build-push-action@v7.4.0
       with:
         context: .
-        platforms: linux/${{ inputs.arch }}
+        platforms: linux/amd64
         outputs: type=image,push-by-digest=true,name-canonical=true,push=true
         tags: ${{ steps.image.outputs.name }}
         provenance: mode=min

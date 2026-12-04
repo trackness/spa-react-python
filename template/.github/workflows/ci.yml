@@ -11,30 +11,15 @@ env:
 
 jobs:
   checks:
-    name: checks (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-26.04, macos-26]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-26.04
     steps:
       - uses: $/.github/actions/setup
       - run: task setup
-      - if: runner.os == 'Linux'
-        run: pnpm --dir frontend exec playwright install-deps chromium
+      - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task check
 
   image:
-    name: image (${{ matrix.arch }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-26.04
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04
     steps:
       - uses: $/.github/actions/setup
       - run: task setup

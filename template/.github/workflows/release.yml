@@ -10,36 +10,23 @@ env:
 
 jobs:
   build:
-    name: build (${{ matrix.arch }})
-    strategy:
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-26.04
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       packages: write
     outputs:
       image: ${{ steps.push.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: $/.github/actions/setup
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - id: push
         uses: $/.github/actions/push-image
-        with:
-          arch: ${{ matrix.arch }}
       # The "tests" of "builds and tests": the packaged checks against the digest just pushed (PC-27).
       - run: task image:check
         env:
           CHECK_IMAGE: ${{ steps.push.outputs.image }}@${{ steps.push.outputs.digest }}
-      - uses: $/.github/actions/record-digest
-        with:
-          arch: ${{ matrix.arch }}
-          digest: ${{ steps.push.outputs.digest }}
 
   publish:
     needs: build
@@ -67,3 +54,4 @@ jobs:
         uses: $/.github/actions/publish
         with:
           image: ${{ needs.build.outputs.image }}
+          digest: ${{ needs.build.outputs.digest }}
