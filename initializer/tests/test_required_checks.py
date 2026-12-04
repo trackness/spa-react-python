@@ -10,7 +10,6 @@ CHECKS = ["checks", "image"]
 POST = f"api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json"
 COMMAND = f"`gh {POST}`"
 REPOSITORY_ADMIN = [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
-ARGS = []
 
 
 def contexts(ruleset: dict) -> list[str]:
@@ -20,7 +19,7 @@ def contexts(ruleset: dict) -> list[str]:
 def test_in_place_task_init_posts_the_ruleset_to_origin(make_checkout, fake_gh):
     checkout = make_checkout(APP_ORIGIN)
     # the real task init, so this also proves the fake is first on its subprocess's PATH
-    out = subprocess.run(["task", "init", "--", *ARGS], cwd=checkout, check=True, capture_output=True, text=True).stdout
+    out = subprocess.run(["task", "init"], cwd=checkout, check=True, capture_output=True, text=True).stdout
     arguments, _, body = fake_gh.read_text(encoding="utf-8").partition("\n")
     assert arguments == POST
     ruleset, end = json.JSONDecoder().raw_decode(body)
@@ -39,7 +38,7 @@ def test_without_gh_the_checkout_is_initialized_and_the_command_printed(make_che
     (only_git / "git").symlink_to(shutil.which("git"))
     monkeypatch.setenv("PATH", str(only_git))  # no system directory: GitHub's Ubuntu runners install gh beside git
     assert shutil.which("gh") is None
-    assert main(ARGS, root=checkout) == 0
+    assert main([], root=checkout) == 0
     assert file_map(checkout) == expected
     out = capsys.readouterr().out
     assert "gh is not installed" in out and COMMAND in out

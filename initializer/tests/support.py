@@ -46,8 +46,6 @@ def copy_checkout(dest: Path, origin: str, extra: Mapping[str, tuple[bytes, int]
         (dest / relative).write_bytes(data)
         (dest / relative).chmod(mode)
     git(dest, "init", "--initial-branch=main")
-    git(dest, "config", "user.name", "Test User")
-    git(dest, "config", "user.email", "test@example.com")
     git(dest, "remote", "add", "origin", origin)
     git(dest, "add", "-A")
     git(dest, "commit", "-m", "chore: copy template checkout")

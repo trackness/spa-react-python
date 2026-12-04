@@ -70,8 +70,8 @@ def fake_gh(monkeypatch, tmp_path_factory) -> Path:
 def make_checkout(tmp_path) -> Callable[..., Path]:
     counter = itertools.count()
 
-    def make(origin: str, *, dirname: str = "spa-react-python", extra: Mapping[str, tuple[bytes, int]] | None = None) -> Path:
-        return copy_checkout(tmp_path / f"parent-{next(counter)}" / dirname, origin, extra)
+    def make(origin: str, *, extra: Mapping[str, tuple[bytes, int]] | None = None) -> Path:
+        return copy_checkout(tmp_path / f"parent-{next(counter)}" / "spa-react-python", origin, extra)
 
     return make
 
