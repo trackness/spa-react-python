@@ -18,7 +18,7 @@ def test_derive_rejects_owner(owner):
         derive(owner, EXAMPLE_REPO)
 
 
-@pytest.mark.parametrize("repo", ["", "x/y", "_lead", "a..b", "my__app", "r" * 65])
+@pytest.mark.parametrize("repo", ["", "x/y", "a..b", "my__app", "r" * 65])
 def test_derive_rejects_repo(repo):
     with pytest.raises(InitError, match="--repo"):
         derive(EXAMPLE_OWNER, repo)

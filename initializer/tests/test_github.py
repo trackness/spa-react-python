@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 
 from init_project import derive, git, main, render
-from support import APP_ORIGINS, EXAMPLE_OWNER, EXAMPLE_REPO, TEMPLATE_ORIGIN, FakeTerminal, file_map, tree_digest
+from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, TEMPLATE_ORIGIN, FakeTerminal, file_map, tree_digest
 
 CREATE = f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --template trackness/spa-react-python"
-IN_PLACE = (EXAMPLE_OWNER, EXAMPLE_REPO)  # the owner and repository parse_origin reads from APP_ORIGINS
+IN_PLACE = (EXAMPLE_OWNER, EXAMPLE_REPO)  # the owner and repository parse_origin reads from APP_ORIGIN
 FULL = "/".join(IN_PLACE)
 RULESET = f"api repos/{FULL}/rulesets --input .github/required-checks.json"
 LISTING = f"pr list --repo {FULL} --author app/dependabot --state open --json number --jq .[].number"
@@ -46,7 +46,7 @@ def clone_of_github(checkout: Path, tmp_path: Path, log: Path) -> Path:
 
 def test_in_place_without_a_name_uses_the_repository_name(make_checkout, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", FakeTerminal(""))  # a terminal, so a question would be asked if init had one
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     expected = render(checkout, derive(*IN_PLACE))  # the repository name exactly as in origin
     assert main([], root=checkout) == 0
     assert file_map(checkout) == expected
@@ -54,7 +54,7 @@ def test_in_place_without_a_name_uses_the_repository_name(make_checkout, monkeyp
 
 
 def test_in_place_closes_the_template_dependabot_pull_requests_then_commits_and_pushes(make_checkout, monkeypatch, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     expected = render(checkout, derive(*IN_PLACE))
     monkeypatch.setenv("FAKE_GH_PRS", "3 7")
@@ -67,7 +67,7 @@ def test_in_place_closes_the_template_dependabot_pull_requests_then_commits_and_
 
 
 def test_in_place_on_a_branch_that_is_not_the_default_still_closes_the_template_dependabot_pull_requests(make_checkout, monkeypatch, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     git(checkout, "switch", "-q", "-c", "initialize")
     monkeypatch.setenv("FAKE_GH_PRS", "3")
@@ -78,7 +78,7 @@ def test_in_place_on_a_branch_that_is_not_the_default_still_closes_the_template_
 
 
 def test_in_place_a_failed_close_says_why_and_carries_on(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     monkeypatch.setenv("FAKE_GH_PRS", "3 7")
     monkeypatch.setenv("FAKE_GH_FAIL_ON", "pr close")
@@ -92,7 +92,7 @@ def test_in_place_a_failed_close_says_why_and_carries_on(make_checkout, monkeypa
 
 
 def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkout, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     (checkout / "template/backend/data").mkdir(parents=True)
     (checkout / "template/backend/data/dev.db").write_text("local\n")  # template/.gitignore ignores it; the application's .gitignore will not
@@ -104,7 +104,7 @@ def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkou
 
 
 def test_in_place_commits_a_written_file_that_the_person_s_own_excludes_match(make_checkout, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     (checkout / ".git/info/exclude").write_text(".python-version\n")
     expected = render(checkout, derive(*IN_PLACE))
@@ -114,7 +114,7 @@ def test_in_place_commits_a_written_file_that_the_person_s_own_excludes_match(ma
 
 
 def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     monkeypatch.setenv("FAKE_GH_STATUS", "1")  # every gh call fails, so the pull requests are not listed either
     monkeypatch.setenv("FAKE_GH_STDERR", "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n")
@@ -128,7 +128,7 @@ def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monk
 
 
 def test_in_place_a_rejected_push_gives_git_s_reason_after_the_pull_requests_are_closed(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     tree = git(remote, "rev-parse", "main^{tree}").strip()
     git(remote, "update-ref", "refs/heads/main", git(remote, "commit-tree", tree, "-p", "main", "-m", "docs: a change made on GitHub").strip())
@@ -141,7 +141,7 @@ def test_in_place_a_rejected_push_gives_git_s_reason_after_the_pull_requests_are
 
 
 def test_in_place_failed_push_keeps_the_commit_and_prints_the_push(make_checkout, capsys):
-    checkout = make_checkout(APP_ORIGINS["https"])  # no push URL: the test guard refuses https://github.com at once
+    checkout = make_checkout(APP_ORIGIN)  # no push URL: the test guard refuses https://github.com at once
     expected = render(checkout, derive(*IN_PLACE))
     assert main([], root=checkout) == 0
     assert file_map(checkout) == expected

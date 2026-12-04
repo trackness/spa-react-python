@@ -4,7 +4,7 @@ import shutil
 import subprocess
 
 from init_project import derive, main, render
-from support import APP_ORIGINS, EXAMPLE_OWNER, EXAMPLE_REPO, REPO_ROOT, file_map
+from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, REPO_ROOT, file_map
 
 CHECKS = ["checks", "image"]
 POST = f"api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json"
@@ -18,7 +18,7 @@ def contexts(ruleset: dict) -> list[str]:
 
 
 def test_in_place_task_init_posts_the_ruleset_to_origin(make_checkout, fake_gh):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     # the real task init, so this also proves the fake is first on its subprocess's PATH
     out = subprocess.run(["task", "init", "--", *ARGS], cwd=checkout, check=True, capture_output=True, text=True).stdout
     arguments, _, body = fake_gh.read_text(encoding="utf-8").partition("\n")
@@ -32,7 +32,7 @@ def test_in_place_task_init_posts_the_ruleset_to_origin(make_checkout, fake_gh):
 
 
 def test_a_refusal_leaves_the_checkout_initialized_and_prints_the_command(make_checkout, monkeypatch, capsys, fake_gh):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     monkeypatch.setenv("FAKE_GH_STATUS", "1")
     monkeypatch.setenv("FAKE_GH_STDERR", 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n{"message":"second line"}\n')
@@ -45,7 +45,7 @@ def test_a_refusal_leaves_the_checkout_initialized_and_prints_the_command(make_c
 
 
 def test_without_gh_the_checkout_is_initialized_and_the_command_printed(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     only_git = tmp_path / "only-git"
     only_git.mkdir()

@@ -4,13 +4,13 @@ import sys
 import pytest
 
 from init_project import derive, git, main, render
-from support import APP_ORIGINS, EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, VERIFY_REPO, VERIFY_SLUG, file_map, tree_digest
+from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, VERIFY_REPO, VERIFY_SLUG, file_map, tree_digest
 
 ARGS = []
 
 
 def test_in_place_initializes_and_commits(make_checkout):
-    checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)  # named spa-react-python: the name is not the identity
+    checkout = make_checkout(APP_ORIGIN, extra=PJ06_FILES)  # named spa-react-python: the name is not the identity
     expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     assert main(ARGS, root=checkout) == 0
     assert file_map(checkout) == expected
@@ -32,7 +32,7 @@ def hide_untracked(c): git(c, "config", "status.showUntrackedFiles", "no"); add_
 ], ids=["modified-tracked", "untracked", "untracked-hidden-by-config", "missing-origin"])
 def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, fake_gh, setup, args, message):
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     if setup:
         setup(checkout)
     before = tree_digest(checkout)
@@ -44,7 +44,7 @@ def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, 
 
 @pytest.mark.parametrize("args", [["--repo", EXAMPLE_REPO], ["--visibility", "public"]])
 def test_in_place_refuses_the_flags_that_apply_only_from_the_template(make_checkout, capsys, fake_gh, args):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     before = tree_digest(checkout)
     assert main(args, root=checkout) == 1
     err = capsys.readouterr().err
@@ -68,7 +68,7 @@ def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkou
 
 
 def test_in_place_keeps_ignored_files(make_checkout):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     cache = checkout / "initializer/__pycache__/init_project.pyc"
     cache.parent.mkdir()
     cache.write_bytes(b"cached")
@@ -77,7 +77,7 @@ def test_in_place_keeps_ignored_files(make_checkout):
 
 
 def test_tracked_symlink_at_application_path_is_replaced_not_followed(make_checkout, tmp_path):
-    checkout = make_checkout(APP_ORIGINS["https"])
+    checkout = make_checkout(APP_ORIGIN)
     outside = tmp_path / "outside.txt"
     outside.write_bytes(b"precious\n")
     (checkout / "README.md").unlink()
