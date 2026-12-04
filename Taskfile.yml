@@ -2,7 +2,7 @@ version: '3'
 
 tasks:
   init:
-    desc: 'Create an application from template/ (task init -- --name NAME [--owner OWNER --repo REPO])'
+    desc: 'Create an application from template/ (task init -- [--name NAME] [--owner OWNER] [--repo REPO] [--github public|private|no])'
     interactive: true
     cmds:
       - uv run --no-project --python 3.15 initializer/init_project.py {{.CLI_ARGS}}

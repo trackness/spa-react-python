@@ -290,6 +290,7 @@ def _attempt[T](failures: list[str], step: Callable[..., T], *args: object, **kw
 
 
 GH_TIMEOUT = 30  # seconds: a stalled network must not keep a finished initialization waiting
+PUSH_TIMEOUT = 120  # seconds: the first push carries the whole application
 GITHUB = ("public", "private", "no")
 COMMIT_MESSAGE = "feat: initial application"
 REQUIRED = "`main` now requires the four checks before a merge, and repository admins can bypass that."
@@ -302,18 +303,21 @@ def checks_command(owner: str, repo: str) -> list[str]:
 
 def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
     """Run one gh or git step in cwd, bounded and with stdin closed; return why it failed (None if it did not) and what it printed."""
+    timeout = PUSH_TIMEOUT if tuple(command[:2]) == ("git", "push") else GH_TIMEOUT
     try:
-        result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=GH_TIMEOUT)
+        result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
     except FileNotFoundError:
         return f"{command[0]} is not installed", ""
     except OSError as error:
         return str(error), ""
     except subprocess.TimeoutExpired:
-        return f"{command[0]} did not answer within {GH_TIMEOUT} seconds", ""
+        return f"{command[0]} did not answer within {timeout} seconds", ""
     if result.returncode == 0:
         return None, result.stdout.decode(errors="replace")
-    said = (result.stderr.strip() or result.stdout.strip()).decode(errors="replace")
-    return said.splitlines()[0] if said else f"{command[0]} exited with status {result.returncode}", ""
+    said = [line for line in (result.stderr if result.stderr.strip() else result.stdout).decode(errors="replace").splitlines() if line.strip()]
+    # git's own reason, not the "To <url>" line a rejected push starts with
+    reason = next((line for line in said if line.startswith(("fatal:", "error:", " ! "))), said[0] if said else f"{command[0]} exited with status {result.returncode}")
+    return reason.strip(), ""
 
 
 def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[str] | None:
@@ -329,11 +333,10 @@ def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[st
 
 
 def publish_in_place(root: Path, origin: str, owner: str, repo: str, written: Iterable[str]) -> None:
-    """Require the checks, record Dependabot's open pull requests, commit and push exactly the written files, then close those pull requests."""
+    """Require the checks, record Dependabot's open pull requests, commit and push exactly what init changed, then close those pull requests; a failure stops only the steps that depend on it."""
     full = f"{owner}/{repo}"
     listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number", "--jq", ".[].number"]
     close = f"gh pr close <number> --repo {full}"
-    push = [["git", "add", "-A"], ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "origin", "HEAD"]]
     branch = attempt(root, ["git", "branch", "--show-current"])[1].strip()
     on_default = attempt(root, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])[1].strip() == f"origin/{branch}"
     numbers: list[str] = []
@@ -341,20 +344,22 @@ def publish_in_place(root: Path, origin: str, owner: str, repo: str, written: It
         print(f"origin's host is an SSH alias, so GitHub was not asked to require the four checks; to require them, run `{shlex.join(checks_command(owner, repo))}` with gh signed in as the account that owns the repository.")
         if on_default:
             print(f"With that account, close the template's Dependabot pull requests too: `{shlex.join(listing)}` lists them, and `{close}` closes each.")
-    elif (outputs := run_steps(root, [checks_command(owner, repo), listing], *map(shlex.join, push), *([f"{close}  # each number the list printed"] if on_default else []))) is None:
-        return
     else:
-        print(REQUIRED)
-        numbers = outputs[1].split() if on_default else []
-    steps = [*push, *(["gh", "pr", "close", number, "--repo", full] for number in numbers)]
-    # check_in_place allowed only ignored local files, but one ignored only by template/.gitignore, which the write removed, is no longer ignored
+        if run_steps(root, [checks_command(owner, repo)]) is not None:
+            print(REQUIRED)
+        if (listed := run_steps(root, [listing], *([f"{close}  # each number the list printed"] if on_default else []))) is not None and on_default:
+            numbers = listed[0].split()
+    written = sorted(written)
+    # check_in_place allowed only ignored local files, but one ignored only by template/.gitignore, which the write removed, is no longer ignored; say it stays out
     if stray := sorted(set(attempt(root, ["git", "ls-files", "-z", "--others", "--exclude-standard"])[1].split("\0")) - {"", *written}):
-        print(f"init did not write {', '.join(stray)}, and the application's .gitignore does not ignore it, so nothing was committed; move it out of the checkout, then run these in {root}, in order:", *map(shlex.join, steps), sep="\n")
+        print(f"The commit leaves out {', '.join(stray)}, which init did not write.")
+    closes = [["gh", "pr", "close", number, "--repo", full] for number in numbers]
+    # by path, so the commit holds exactly what init changed; --force keeps a written file that the user's own excludes ignore
+    stage = [["git", "add", "-u"], ["git", "--literal-pathspecs", "add", "--force", "--", *written]]
+    if run_steps(root, [*stage, ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "origin", "HEAD"]], *map(shlex.join, closes)) is None:
         return
-    if run_steps(root, steps) is None:
-        return
-    closed = f", and closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in numbers)}" if numbers else ""
-    print(f"Committed the initialization and pushed it to origin's {branch}{closed}.")
+    closed = [number for number, command in zip(numbers, closes) if run_steps(root, [command]) is not None]
+    print(f"Committed the initialization and pushed it to origin's {branch}" + (f", and closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in closed)}" if closed else "") + ".")
     if not on_default:
         print(f"`{branch}` is not origin's default branch, so no pull request was closed; what remains is merging it into the default branch.")
 
@@ -372,6 +377,8 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
         for flag, given, actual in (("--owner", args.owner, owner), ("--repo", args.repo, repo)):
             if given is not None and given.lower() != actual:
                 raise InitError(f"{flag}: {given!r} differs from origin's {actual!r}, and an in-place initialization takes it from origin. Drop {flag}, or change origin with `git remote set-url origin <url>`.")
+        if args.github is not None:
+            raise InitError("--github: applies only when init creates the repository, from a clone of the template, and origin's repository already exists. Drop --github.")
         check_in_place(root)
         advice = "An in-place initialization takes the owner and repository from origin, so rename or transfer the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
         _check_segment("origin's owner", owner, advice)

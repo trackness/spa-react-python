@@ -1,11 +1,13 @@
 import io
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from init_project import derive, git, main, render
+import init_project
+from init_project import attempt, derive, git, main, render
 from support import APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, TEMPLATE_ORIGIN, FakeTerminal, file_map
 
 ADJACENT = ["--name", EXAMPLE_NAME, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_REPO]
@@ -178,16 +180,69 @@ def test_in_place_with_an_ssh_alias_commits_and_pushes_without_gh(make_checkout,
     assert f"`gh pr list --repo {FULL} --author app/dependabot --state open --json number --jq '.[].number'`" in out and f"`gh pr close <number> --repo {FULL}`" in out
 
 
-def test_in_place_commits_nothing_init_did_not_write(make_checkout, capsys, fake_gh, tmp_path):
+def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkout, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGINS["https"])
-    clone_of_github(checkout, tmp_path, fake_gh)
+    remote = clone_of_github(checkout, tmp_path, fake_gh)
     (checkout / "template/backend/data").mkdir(parents=True)
     (checkout / "template/backend/data/dev.db").write_text("local\n")  # template/.gitignore ignores it; the application's .gitignore will not
+    expected = render(checkout, derive(EXAMPLE_NAME, *IN_PLACE))
     assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
-    assert git(checkout, "log", "-1", "--format=%s") == "chore: copy template checkout\n"
-    assert not fake_gh.read_text(encoding="utf-8").endswith("push\n")
+    assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
+    assert pushed(remote, tmp_path) == expected  # exactly the rendered files, so not dev.db
+    assert git(checkout, "status", "--porcelain", "--untracked-files=all") == "?? template/backend/data/dev.db\n"
+    assert "The commit leaves out template/backend/data/dev.db, which init did not write." in capsys.readouterr().out
+
+
+def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
+    checkout = make_checkout(APP_ORIGINS["https"])
+    remote = clone_of_github(checkout, tmp_path, fake_gh)
+    monkeypatch.setenv("FAKE_GH_STATUS", "1")  # every gh call fails, so the pull requests are not listed either
+    monkeypatch.setenv("FAKE_GH_STDERR", "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n")
+    monkeypatch.setenv("FAKE_GH_PRS", "3")
+    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
+    assert fake_gh.read_text(encoding="utf-8").endswith(f"\n{LISTING}\npush\n")
     out = capsys.readouterr().out
-    assert "template/backend/data/dev.db" in out and out.endswith(":\ngit add -A\ngit commit -m 'feat: initial application'\ngit push origin HEAD\n")
+    assert f"`gh {RULESET}` failed (gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403))" in out
+    assert "Committed the initialization and pushed it to origin's main." in out
+
+
+def test_in_place_a_rejected_push_gives_git_s_reason_and_closes_nothing(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
+    checkout = make_checkout(APP_ORIGINS["https"])
+    remote = clone_of_github(checkout, tmp_path, fake_gh)
+    tree = git(remote, "rev-parse", "main^{tree}").strip()
+    git(remote, "update-ref", "refs/heads/main", git(remote, "commit-tree", tree, "-p", "main", "-m", "docs: a change made on GitHub").strip())
+    monkeypatch.setenv("FAKE_GH_PRS", "3")
+    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    log = fake_gh.read_text(encoding="utf-8")
+    assert "\npush\n" not in log and "pr close" not in log
+    out = capsys.readouterr().out
+    assert "`git push origin HEAD` failed (! [rejected]" in out  # git's first line is "To <url>", which gives no reason
+    assert out.endswith(f":\ngit push origin HEAD\ngh pr close 3 --repo {FULL}\n")
+
+
+def test_a_failed_first_push_skips_the_ruleset(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
+    monkeypatch.setenv("FAKE_GH_REMOTE", str(tmp_path / "missing.git"))
+    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
+    assert main([*ADJACENT, "--github", "public"], root=checkout) == 0
+    dest = checkout.parent / EXAMPLE_SLUG
+    assert fake_gh.read_text(encoding="utf-8") == f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --public --source {dest}\n"
+    assert git(dest, "log", "--format=%s") == "feat: initial application\n"
+    assert capsys.readouterr().out.endswith(f":\ngit push -u origin main\ngh api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json\n")
+
+
+def test_only_a_push_waits_longer_than_the_other_calls(monkeypatch, tmp_path):
+    timeouts = []
+
+    def run(command, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    monkeypatch.setattr(init_project.subprocess, "run", run)
+    attempt(tmp_path, ["git", "push", "origin", "HEAD"])
+    attempt(tmp_path, ["git", "commit", "-m", "feat: initial application"])
+    attempt(tmp_path, ["gh", "api", "user", "--jq", ".login"])
+    assert timeouts == [120, 30, 30]
 
 
 def test_in_place_failed_push_keeps_the_commit_and_prints_the_push(make_checkout, capsys):

@@ -54,9 +54,10 @@ def directory_at_application_path(c):  # template/docs renders to docs, which is
     (directory_at_application_path, ARGS, "docs: a directory sits where the application needs this file"),
     (None, [*ARGS, "--owner", "someone-else"], "--owner"),
     (None, [*ARGS, "--repo", "other-repo"], "--repo"),
+    (None, [*ARGS, "--github", "public"], "--github: applies only when init creates the repository"),
     (None, ["--name", "a<b"], "--name"),
 ], ids=["modified-tracked", "untracked", "untracked-hidden-by-config", "ignored-at-application-path",
-        "directory-at-application-path", "owner-differs", "repo-differs", "invalid-name"])
+        "directory-at-application-path", "owner-differs", "repo-differs", "github-given", "invalid-name"])
 def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, fake_gh, setup, args, message):
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     checkout = make_checkout(APP_ORIGINS["https"])

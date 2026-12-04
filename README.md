@@ -72,15 +72,15 @@ task init
 
 That is all; init asks nothing. Once the files are written, it asks GitHub, through `gh`, to require the application's four checks on the default branch, notes Dependabot's open pull requests, commits the result as `feat: initial application` and pushes it with `git push origin HEAD`. Repository admins can bypass the required checks, which is what lets that push through. If the pushed branch is `origin`'s default branch, init then closes the pull requests it noted, because they came from the template's configuration, which the commit replaces with the application's. From another branch it closes nothing, and merging that branch into the default branch is what remains.
 
-When `origin` is a `~/.ssh/config` alias of github.com rather than github.com itself, init never runs `gh`, which acts as its own signed-in account rather than the one behind the alias's key: it prints the `gh` commands instead, and still commits and pushes. When a step fails, for example because GitHub refuses the required checks, init stops there, says why and prints the commands that remain; the written files stay.
+When `origin` is a `~/.ssh/config` alias of github.com rather than github.com itself, init never runs `gh`, which acts as its own signed-in account rather than the one behind the alias's key: it prints the `gh` commands instead, and still commits and pushes. A step that fails stops only the steps that depend on it: when GitHub refuses the required checks, or `gh` is missing, init still commits and pushes, and when the push fails, it closes no pull request. Each failure is reported with its reason and the commands that remain, and the written files stay.
 
 In this mode:
 
 - The name defaults to the repository's name; `--name "My App"` sets another.
 - Owner and repository come from the clone's `origin` and follow the rules under [Identifiers](#identifiers), so `--owner` and `--repo` are not needed.
-- An `--owner` or `--repo` that differs from `origin` is rejected.
+- An `--owner` or `--repo` that differs from `origin` is rejected, and so is `--github`, which applies only when init creates the repository.
 - The working tree must be clean.
-- Ignored files are never touched or committed. If the application's `.gitignore` no longer ignores one that the template's did, init commits nothing, names it and prints the commands that remain.
+- The commit holds exactly what init changed: the files it wrote and the template files it removed, staged by path. Ignored files are never touched, and an untracked file init did not write, such as one that only the template's `.gitignore` ignored, stays out of the commit; init names it.
 - The run stops before anything is written if the checkout has a submodule, if anything other than a directory (a file, tracked or ignored, or a symbolic link) sits where an application file's directory belongs, if a directory sits where an application file belongs, or if an untracked or ignored file or symbolic link sits where an application file belongs (a tracked one there is replaced).
 - A run that fails while writing the files is rolled back, and `.git` is left as it was, except that the rollback may refresh the index's cached stat data, with its entries unchanged. A failure after the files are written never rolls them back.
 
