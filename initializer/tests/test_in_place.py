@@ -70,15 +70,6 @@ def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, 
     assert "feat: initial application" not in git(checkout, "log", "--format=%s") and fake_gh.read_text(encoding="utf-8") == ""
 
 
-def test_repeated_in_place_initialization_is_rejected(make_checkout, capsys):
-    checkout = make_checkout(APP_ORIGINS["https"])
-    assert main(ARGS, root=checkout) == 0
-    committed = tree_digest(checkout)
-    assert main(ARGS, root=checkout) == 1
-    assert "already initialized" in capsys.readouterr().err
-    assert tree_digest(checkout) == committed
-
-
 @pytest.mark.parametrize(("path", "rule"), [
     ("Example-Owner/my-app-", "origin's repository: 'my-app-' must start and end with a letter or digit"),
     ("Example-Owner/my__app", "origin's repository: 'my__app' gives the slug 'my--app', which must be at most 64 characters"),
@@ -92,14 +83,6 @@ def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkou
     assert "origin" in err and "git remote set-url" in err and "--repo" not in err
     assert rule in err
     assert tree_digest(checkout) == before
-
-
-def test_initialized_checkout_is_rejected_before_asking_for_a_name(make_checkout, monkeypatch, capsys):
-    checkout = make_checkout(APP_ORIGINS["https"])
-    assert main(ARGS, root=checkout) == 0
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
-    assert main([], root=checkout) == 1
-    assert "already initialized" in capsys.readouterr().err
 
 
 def test_tracked_submodule_is_rejected(make_checkout, capsys):

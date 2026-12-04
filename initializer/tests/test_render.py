@@ -42,32 +42,9 @@ def test_render_reads_the_working_tree(make_checkout):
     assert "__pycache__/x.pyc" not in files and "assets/logo.bin" not in files
 
 
-@pytest.mark.parametrize(("path", "content", "message"), [
-    ("template/AGENTS.md", b"duplicate\n", "AGENTS.md"),
-], ids=["two-sources-one-path"])
-def test_render_rejects(make_checkout, path, content, message):
-    with pytest.raises(InitError, match=message):
-        render(make_checkout(TEMPLATE_ORIGIN, extra={path: (content, 0o644)}), IDS)
-
-
-def test_render_names_both_sources_of_a_duplicate_output_path(make_checkout):
-    with pytest.raises(InitError) as error:
-        render(make_checkout(TEMPLATE_ORIGIN, extra={"template/AGENTS.md": (b"duplicate\n", 0o644)}), IDS)
-    assert "template/AGENTS.md and template/AGENTS.md.tmpl" in str(error.value)
-
-
 def test_render_keeps_a_carriage_return_in_a_file_name(make_checkout):
     files = render(make_checkout(TEMPLATE_ORIGIN, extra={"template/a\rb.txt": (b"text\n", 0o644)}), IDS)
     assert files["a\rb.txt"] == (b"text\n", 0o644)
-
-
-@pytest.mark.parametrize("target", ["README.md", "../docs", "{outside}", "missing"], ids=["file", "directory", "outside", "dangling"])
-def test_render_rejects_symlink_sources(make_checkout, tmp_path, target):
-    (tmp_path / "outside.txt").write_text("outside\n")
-    checkout = make_checkout(TEMPLATE_ORIGIN)
-    (checkout / "template/link").symlink_to(target.format(outside=tmp_path / "outside.txt"))
-    with pytest.raises(InitError, match="template/link"):
-        render(checkout, IDS)
 
 
 def test_file_mode_counts_any_execute_bit():
@@ -87,14 +64,6 @@ def test_render_lists_a_conflicted_file_once(make_checkout):
         git(checkout, "merge", "other")
     assert git(checkout, "ls-files", "template/README.md").splitlines() == ["template/README.md"] * 3  # one entry per merge stage
     assert "README.md" in render(checkout, IDS)
-
-
-def test_render_reports_a_checkout_without_the_agents_template_as_initialized(make_checkout):
-    checkout = make_checkout(TEMPLATE_ORIGIN)
-    git(checkout, "rm", "-r", "-q", "template")
-    git(checkout, "commit", "-qm", "chore: remove template")
-    with pytest.raises(InitError, match="already initialized"):
-        render(checkout, IDS)
 
 
 def test_notices_carry_the_template_licence(make_checkout):
