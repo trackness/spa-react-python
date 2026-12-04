@@ -94,12 +94,12 @@ def parse_origin(url: str) -> tuple[str, str]:
 
 
 def git(cwd: Path, *args: str) -> str:
-    """Run git in cwd and return stdout; --no-optional-locks keeps read-only calls from rewriting the index."""
-    command = ["git", "--no-optional-locks", *args]
-    result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
+    """Run git in cwd and return stdout."""
+    command = ["git", *args]
+    result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if result.returncode != 0:
-        raise InitError(f"`{' '.join(command)}` failed in {cwd}: {result.stderr.decode(errors='replace').strip()}. Fix the cause git reports and run the command again.")
-    return os.fsdecode(result.stdout)  # bytes mode keeps a \r inside a -z file name; fsdecode round-trips a non-UTF-8 one
+        raise InitError(f"`{' '.join(command)}` failed in {cwd}: {result.stderr.strip()}. Fix the cause git reports and run the command again.")
+    return result.stdout
 
 
 def file_mode(st_mode: int) -> int:
