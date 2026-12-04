@@ -421,7 +421,7 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
     print(f"Created {dest}.")
     steps = [
         ["gh", "repo", "create", f"{owner}/{repo}", "--private" if visibility == "no" else f"--{visibility}", "--source", str(dest)],
-        ["git", "add", "-A"],
+        ["git", "add", "-A", "-f"],  # -f: the new repository holds only what init wrote, so even a file the person's own excludes match belongs in it
         ["git", "commit", "-m", COMMIT_MESSAGE],
         ["git", "push", "-u", "origin", "main"],
         checks_command(owner, repo),

@@ -52,7 +52,7 @@ def commands(dest: Path, visibility: str) -> str:
     """The adjacent mode's GitHub work, as init prints it."""
     return "\n".join([
         f"gh repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} {visibility} --source {shlex.quote(str(dest))}",
-        "git add -A",
+        "git add -A -f",
         "git commit -m 'feat: initial application'",
         "git push -u origin main",
         f"gh api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json",
@@ -116,6 +116,17 @@ def test_github_public_creates_the_repository_pushes_the_first_commit_then_requi
     assert pushed(remote, tmp_path) == expected
     out = capsys.readouterr().out
     assert f"https://github.com/{EXAMPLE_OWNER}/{EXAMPLE_REPO}" in out and "`main` now requires the project's checks to pass before a merge" in out
+
+
+def test_github_public_commits_a_written_file_that_the_person_s_own_excludes_match(make_checkout, monkeypatch, fake_gh, tmp_path):
+    remote = bare(tmp_path / "remote.git")
+    monkeypatch.setenv("FAKE_GH_REMOTE", str(remote))
+    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
+    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
+    (tmp_path / "excludes").write_text(".python-version\n")
+    git(tmp_path, "config", "--global", "core.excludesFile", str(tmp_path / "excludes"))  # the isolated global config stands in for the person's
+    assert main([*ADJACENT, "--github", "public"], root=checkout) == 0
+    assert "backend/.python-version" in expected and pushed(remote, tmp_path) == expected
 
 
 def test_without_github_or_a_terminal_nothing_is_done_on_github_and_the_commands_are_printed(make_checkout, no_terminal, capsys, fake_gh):

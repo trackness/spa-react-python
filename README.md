@@ -45,7 +45,7 @@ gh repo create <owner>/my-app --private --source .
 ```
 
 ```sh
-git add -A
+git add -A -f
 ```
 
 ```sh
