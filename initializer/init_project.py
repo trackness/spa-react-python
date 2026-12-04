@@ -248,8 +248,8 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
     if (owner.lower(), repo.lower()) == TEMPLATE_IDENTITY:
         root = from_template(root, args.repo, args.visibility)
         owner, repo = parse_origin(read_origin(root))
-    elif args.repo is not None and args.repo.lower() != repo.lower():
-        raise InitError(f"--repo: {args.repo!r} differs from origin's {repo!r}, and an in-place initialization takes it from origin. Drop --repo, or change origin with `git remote set-url origin <url>`.")
+    elif args.repo is not None or args.visibility is not None:
+        raise InitError("--repo and --visibility apply only when init runs in a clone of the template; this clone's repository comes from origin. Drop them.")
     check_in_place(root)
     advice = "An in-place initialization takes the owner and repository from origin, so rename or transfer the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
     ids = derive(owner, repo, "origin's owner", "origin's repository", advice)
