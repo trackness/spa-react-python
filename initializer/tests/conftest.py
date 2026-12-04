@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from support import TEMPLATE_ORIGIN, VERIFY_NAME, VERIFY_OWNER, VERIFY_REPO, VERIFY_SLUG, copy_checkout
+from support import VERIFY_OWNER, VERIFY_REPO, copy_checkout
 
 
 @pytest.fixture(autouse=True)
@@ -73,10 +73,10 @@ def make_checkout(tmp_path) -> Callable[..., Path]:
 
 @pytest.fixture
 def initialized_app(make_checkout) -> Path:
-    """D1-08 steps 1 and 2: a fresh template checkout, initialized through the real `task init`."""
-    checkout = make_checkout(TEMPLATE_ORIGIN)
-    subprocess.run(["task", "init", "--", "--name", VERIFY_NAME, "--owner", VERIFY_OWNER, "--repo", VERIFY_REPO, "--github", "no"], cwd=checkout, check=True)
-    return checkout.parent / VERIFY_SLUG
+    """D1-08 steps 1 and 2: a clone of the application's own repository, initialized through the real `task init`, whose push the tests' git refuses."""
+    checkout = make_checkout(f"https://github.com/{VERIFY_OWNER}/{VERIFY_REPO}.git")
+    subprocess.run(["task", "init"], cwd=checkout, check=True)
+    return checkout
 
 
 @pytest.fixture

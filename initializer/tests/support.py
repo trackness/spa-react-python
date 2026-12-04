@@ -28,7 +28,6 @@ APP_ORIGINS = {
 }
 TEMPLATE_ORIGIN = TEMPLATE_ORIGINS["https"]
 
-VERIFY_NAME = "Ærøskøbing Café " + "漢字" * 24
 VERIFY_OWNER = "Verify-Owner"
 VERIFY_REPO = "Verify.Max_Length-Repository-" + "x" * 35
 VERIFY_SLUG = "verify-max-length-repository-" + "x" * 35

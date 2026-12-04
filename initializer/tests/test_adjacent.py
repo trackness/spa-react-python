@@ -5,7 +5,7 @@ import pytest
 
 from init_project import derive, git, main, render
 from support import (EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, PJ06_FILES, TEMPLATE_ORIGIN,
-                     VERIFY_NAME, VERIFY_SLUG, file_map, tree_digest)
+                     file_map, tree_digest)
 
 ARGS = ["--name", EXAMPLE_NAME, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_REPO]
 
@@ -64,9 +64,3 @@ def test_clone_named_like_the_slug_is_never_offered_for_removal(make_checkout, c
     assert EXAMPLE_SLUG in err and "Remove" not in err
     assert tree_digest(checkout.parent) == before
 
-
-def test_task_init_creates_application_with_maximum_length_identifiers(initialized_app):
-    assert initialized_app.name == VERIFY_SLUG
-    assert len(VERIFY_SLUG) == len(VERIFY_NAME) == 64
-    assert (initialized_app / "README.md").read_text(encoding="utf-8").startswith(f"# {VERIFY_NAME}\n")
-    assert git(initialized_app, "symbolic-ref", "HEAD").strip() == "refs/heads/main"

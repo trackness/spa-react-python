@@ -5,7 +5,7 @@ import pytest
 
 from init_project import SENTINEL_TEXT, derive, git, main, render
 from support import (APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, PJ06_FILES,
-                     TEMPLATE_ORIGINS, file_map, tree_digest)
+                     TEMPLATE_ORIGINS, VERIFY_REPO, VERIFY_SLUG, file_map, tree_digest)
 
 ARGS = ["--name", EXAMPLE_NAME]
 
@@ -94,3 +94,10 @@ def test_tracked_symlink_at_application_path_is_replaced_not_followed(make_check
     assert main(ARGS, root=checkout) == 0
     assert outside.read_bytes() == b"precious\n"
     assert file_map(checkout) == expected
+
+
+def test_task_init_initializes_maximum_length_identifiers(initialized_app):
+    assert len(VERIFY_REPO) == len(VERIFY_SLUG) == 64
+    readme = (initialized_app / "README.md").read_text(encoding="utf-8")
+    assert readme.startswith(f"# {VERIFY_REPO}\n") and f"`OTEL_SERVICE_NAME` | `{VERIFY_SLUG}`" in readme
+    assert git(initialized_app, "log", "-1", "--format=%s") == "feat: initial application\n"
