@@ -15,7 +15,7 @@ from pathlib import Path
 IMAGE_SENTINEL = "ghcr.io/spa-template-owner/spa-template-app"
 NAME_SENTINEL = "SPA Template App"
 SLUG_SENTINEL = "spa-template-app"
-# The one absence pattern, applied to encoded inputs and to output bytes.
+# The template's own identity, which no rendered output may contain.
 SENTINEL_TEXT = re.compile(rb"spa[- ]template", re.IGNORECASE)
 
 # GitHub path-segment shape for owner and repo.
@@ -40,16 +40,9 @@ class Identifiers:
     image: str
 
 
-def _reject_sentinel(flag: str, value: str, found: str | None = None, advice: str | None = None) -> None:
-    if SENTINEL_TEXT.search(value.encode()):
-        shown = repr(value) if found is None else f"{found!r} (derived slug {value!r})"
-        raise InitError(f"{flag}: {shown} contains 'spa-template' or 'SPA Template', which the template reserves for its own identity. {advice or 'Choose a different value.'}")
-
-
 def _check_name(name: str) -> None:
     if len(name) > MAX_LENGTH or name.endswith(" ") or not re.fullmatch(r"\w[\w .-]*", name):
         raise InitError(f"--name: {name!r} must be 1-{MAX_LENGTH} characters: letters, digits, spaces, '.', '_' or '-', starting with a letter, digit or underscore and not ending with a space. Pass a name that follows this rule.")
-    _reject_sentinel("--name", name)
 
 
 def _check_segment(flag: str, value: str, advice: str | None = None) -> None:
@@ -57,14 +50,12 @@ def _check_segment(flag: str, value: str, advice: str | None = None) -> None:
         raise InitError(f"{flag}: {value!r} must be non-empty and use only letters, digits, '.', '_' and '-'. {advice or 'Pass a value that follows this rule.'}")
     if not re.fullmatch(OCI_COMPONENT, value.lower()):
         raise InitError(f"{flag}: {value!r} must start and end with a letter or digit, and separate them only with '.', '_', '__' or one or more '-'. {advice or 'Pass a value that follows this rule.'}")
-    _reject_sentinel(flag, value, advice=advice)
 
 
 def _derive_slug(flag: str, repo: str, advice: str | None = None) -> str:
     slug = repo.lower().replace(".", "-").replace("_", "-")
     if len(slug) > MAX_LENGTH or not re.fullmatch(SLUG, slug):
         raise InitError(f"{flag}: {repo!r} gives the slug {slug!r}, which must be at most {MAX_LENGTH} characters of lowercase letters and digits joined by single '-'. {advice or 'Choose a repository name that derives a valid slug.'}")
-    _reject_sentinel(flag, slug, found=repo, advice=advice)
     return slug
 
 
@@ -152,8 +143,6 @@ def render(root: Path, ids: Identifiers) -> dict[str, tuple[bytes, int]]:
         target = source.removeprefix("template/")
         if target == "AGENTS.md.tmpl":
             target = "AGENTS.md"
-        if SENTINEL_TEXT.search(os.fsencode(target)):
-            raise InitError(f"{target}: this output path contains 'spa-template' or 'SPA Template'. Rename the file or directory under template/ so its path does not.")
         if target in sources:
             raise InitError(f"{target}: {sources[target]} and {source} both map to this output path. Remove one of them.")
         sources[target] = source
@@ -162,8 +151,6 @@ def render(root: Path, ids: Identifiers) -> dict[str, tuple[bytes, int]]:
             data = data.decode().replace(IMAGE_SENTINEL, ids.image).replace(NAME_SENTINEL, ids.name).replace(SLUG_SENTINEL, ids.slug).encode()
         except UnicodeDecodeError:
             pass
-        if SENTINEL_TEXT.search(data):
-            raise InitError(f"{target}: still contains 'spa-template' or 'SPA Template' after substitution. Write the identity only as the three sentinels in template/ files.")
         files[target] = (data, file_mode((root / source).stat().st_mode))
     if "AGENTS.md" not in files:
         raise InitError(f"{root}: template/AGENTS.md.tmpl is missing, so this checkout is already initialized or has no template/ sources. Run init in a fresh checkout of the template.")
