@@ -1,6 +1,6 @@
 import pytest
 
-from init_project import InitError, derive, file_mode, git, render
+from init_project import SENTINEL_TEXT, InitError, derive, file_mode, git, render
 from support import EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, REPO_ROOT, TEMPLATE_ORIGIN
 
 IDS = derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO)
@@ -23,6 +23,12 @@ def test_render_copies_binary_bytes_and_keeps_executable_bit(make_checkout):
     files = render(make_checkout(TEMPLATE_ORIGIN, extra=PJ06_FILES), IDS)
     assert files["assets/logo.bin"] == PJ06_FILES["template/assets/logo.bin"]
     assert files["scripts/hello.sh"] == (b"#!/bin/sh\necho example-app-name\n", 0o755)
+
+
+def test_rendered_template_holds_no_template_identity(make_checkout):
+    files = render(make_checkout(TEMPLATE_ORIGIN), IDS)
+    assert not [path for path in files if SENTINEL_TEXT.search(path.encode())]
+    assert not [path for path, (data, _) in files.items() if SENTINEL_TEXT.search(data)]
 
 
 def test_render_reads_the_working_tree(make_checkout):
