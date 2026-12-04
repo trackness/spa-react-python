@@ -11,16 +11,14 @@ from support import (APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXA
 ARGS = ["--name", EXAMPLE_NAME]
 
 
-def test_in_place_initializes_without_changing_git(make_checkout):
+def test_in_place_initializes_and_commits(make_checkout):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)  # named spa-react-python: the name is not the identity
     expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
-    git_before = tree_digest(checkout / ".git")
     assert main(ARGS, root=checkout) == 0
-    assert tree_digest(checkout / ".git") == git_before
     assert file_map(checkout) == expected
     assert not (checkout / "template").exists() and not (checkout / "initializer").exists()
-    assert git(checkout, "rev-list", "--count", "HEAD").strip() == "1"
-    assert git(checkout, "status", "--porcelain") != ""
+    assert git(checkout, "rev-list", "--count", "HEAD").strip() == "2"
+    assert git(checkout, "status", "--porcelain") == ""
 
 
 @pytest.mark.parametrize("form", ["https", "scp", "ssh"])
@@ -56,11 +54,11 @@ def directory_at_application_path(c):  # template/docs renders to docs, which is
     (directory_at_application_path, ARGS, "docs: a directory sits where the application needs this file"),
     (None, [*ARGS, "--owner", "someone-else"], "--owner"),
     (None, [*ARGS, "--repo", "other-repo"], "--repo"),
+    (None, [*ARGS, "--github", "public"], "--github: applies only when init creates the repository"),
     (None, ["--name", "a<b"], "--name"),
-    (None, [], "--name"),
 ], ids=["modified-tracked", "untracked", "untracked-hidden-by-config", "ignored-at-application-path",
-        "directory-at-application-path", "owner-differs", "repo-differs", "invalid-name", "missing-name"])
-def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, setup, args, message):
+        "directory-at-application-path", "owner-differs", "repo-differs", "github-given", "invalid-name"])
+def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, fake_gh, setup, args, message):
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     checkout = make_checkout(APP_ORIGINS["https"])
     if setup:
@@ -69,16 +67,12 @@ def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, 
     assert main(args, root=checkout) == 1
     assert message in capsys.readouterr().err
     assert tree_digest(checkout) == before
+    assert "feat: initial application" not in git(checkout, "log", "--format=%s") and fake_gh.read_text(encoding="utf-8") == ""
 
 
 def test_repeated_in_place_initialization_is_rejected(make_checkout, capsys):
     checkout = make_checkout(APP_ORIGINS["https"])
     assert main(ARGS, root=checkout) == 0
-    dirty = tree_digest(checkout)
-    assert main(ARGS, root=checkout) == 1
-    assert tree_digest(checkout) == dirty
-    git(checkout, "add", "-A")
-    git(checkout, "commit", "-m", "feat: initialize application")
     committed = tree_digest(checkout)
     assert main(ARGS, root=checkout) == 1
     assert "already initialized" in capsys.readouterr().err
@@ -148,13 +142,14 @@ def assert_restored(checkout, before, stage):
     assert git(checkout, "status", "--porcelain") == ""
 
 
-def test_in_place_write_error_rolls_back(make_checkout, fail_write, capsys):
+def test_in_place_write_error_rolls_back(make_checkout, fail_write, capsys, fake_gh):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
     before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
     fail_write(OSError("disk full"))
     assert main(ARGS, root=checkout) == 1
     assert "disk full" in capsys.readouterr().err
     assert_restored(checkout, before, stage)
+    assert "feat: initial application" not in git(checkout, "log", "--format=%s") and fake_gh.read_text(encoding="utf-8") == ""
 
 
 def test_in_place_interrupt_rolls_back(make_checkout, fail_write):
@@ -201,11 +196,11 @@ def test_ignored_symlinked_ancestor_is_rejected(make_checkout, tmp_path, capsys)
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    (checkout / ".git/info/exclude").write_text(".github\n")
-    (checkout / ".github").symlink_to(scratch)
+    (checkout / ".git/info/exclude").write_text("/backend\n")
+    (checkout / "backend").symlink_to(scratch)
     before = tree_digest(checkout)
     assert main(ARGS, root=checkout) == 1
-    assert ".github/workflows/pj06-fixture.yml" in capsys.readouterr().err
+    assert "backend on this path is a file or a symbolic link" in capsys.readouterr().err
     assert tree_digest(checkout) == before
     assert not any(scratch.iterdir())
 
@@ -250,8 +245,8 @@ def test_failed_removal_still_restores_every_tracked_file(make_checkout, monkeyp
     real = init_project.write_file
 
     def write(path, data, mode):
-        if (checkout / ".github").exists():  # something else writes into the directory the run created, so its rmdir fails
-            (checkout / ".github/foreign.txt").write_text("not the run's\n")
+        if (checkout / "backend").exists():  # something else writes into the directory the run created, so its rmdir fails
+            (checkout / "backend/foreign.txt").write_text("not the run's\n")
             raise OSError("disk full")
         real(path, data, mode)
 
@@ -259,8 +254,8 @@ def test_failed_removal_still_restores_every_tracked_file(make_checkout, monkeyp
     assert main(ARGS, root=checkout) == 1
     err = capsys.readouterr().err
     assert git(checkout, "ls-files", "--stage") == stage
-    assert git(checkout, "status", "--porcelain") == "?? .github/\n"  # every tracked file is back as committed
-    assert (checkout / ".github/foreign.txt").read_text() == "not the run's\n"
+    assert git(checkout, "status", "--porcelain") == "?? backend/\n"  # every tracked file is back as committed
+    assert (checkout / "backend/foreign.txt").read_text() == "not the run's\n"
     assert "deletes the untracked entries listed above" in err
     assert "Restore the checkout with:\ngit restore --source=HEAD --staged --worktree -- .\ngit clean -fd\nerror: disk full" in err
 
@@ -272,7 +267,7 @@ def test_interrupt_between_rollback_steps_still_restores(make_checkout, monkeypa
     failed = []
 
     def write(path, data, mode):
-        if (checkout / ".github").exists():  # fail once the run has created a directory, so the rollback has one to remove
+        if (checkout / "backend").exists():  # fail once the run has created a directory, so the rollback has one to remove
             failed.append(True)
             raise OSError("disk full")
         real_write(path, data, mode)
@@ -299,17 +294,17 @@ def test_interrupt_between_rollback_steps_still_restores(make_checkout, monkeypa
 
 def test_rollback_removes_directories_it_created_that_excludes_match(make_checkout, monkeypatch, capsys):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
-    (checkout / ".git/info/exclude").write_text(".github/\n")
+    (checkout / ".git/info/exclude").write_text("/backend/\n")
     before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
     real = init_project.write_file
 
     def write(path, data, mode):
-        if (checkout / ".github").exists():  # fail on the first write after the run created .github, whatever the file order
+        if (checkout / "backend").exists():  # fail on the first write after the run created backend, whatever the file order
             raise OSError("disk full")
         real(path, data, mode)
 
     monkeypatch.setattr(init_project, "write_file", write)
-    assert main(ARGS, root=checkout) == 1  # 0 here means the run never created .github, so the test would check nothing
+    assert main(ARGS, root=checkout) == 1  # 0 here means the run never created backend, so the test would check nothing
     assert "disk full" in capsys.readouterr().err  # the injected failure, not some earlier rejection
-    assert not (checkout / ".github").exists()
+    assert not (checkout / "backend").exists()
     assert_restored(checkout, before, stage)

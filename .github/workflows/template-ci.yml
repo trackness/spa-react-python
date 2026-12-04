@@ -1,0 +1,39 @@
+name: template-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  UV_LOCKED: 1 # no uv command in CI may relock (BT-02)
+
+jobs:
+  initializer:
+    # A repository created from the template has this workflow until `task init` replaces .github/; the checks run only in the template repository.
+    if: github.event.repository.is_template
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: $/.github/actions/setup
+      - run: task test
+
+  baseline:
+    if: github.event.repository.is_template
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: $/.github/actions/setup
+      - run: task --dir template frontend:setup
+      - run: pnpm --dir template/frontend exec playwright install-deps chromium
+      - run: task verify
+
+  image:
+    if: github.event.repository.is_template
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: $/.github/actions/setup
+      - run: task --dir template frontend:setup
+      - run: pnpm --dir template/frontend exec playwright install-deps chromium
+      - run: task verify:image

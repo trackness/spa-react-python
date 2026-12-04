@@ -1,0 +1,57 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # the auto-merge job starts the release for a merge it made, because that merge starts no workflow
+
+env:
+  UV_LOCKED: 1 # no uv command in CI may relock (BT-02)
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: $/.github/actions/setup
+      - run: task setup
+      - run: pnpm --dir frontend exec playwright install-deps chromium
+      - id: push
+        uses: $/.github/actions/push-image
+      # The "tests" of "builds and tests": the packaged checks against the digest just pushed (PC-27).
+      - run: task image:check
+        env:
+          CHECK_IMAGE: ${{ steps.push.outputs.image }}@${{ steps.push.outputs.digest }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+      queue: max # every publish waits its turn; the head check picks the one that tags
+    steps:
+      # latest only moves forward: a run whose commit is no longer the head of main leaves tagging to the newer run.
+      - id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main has moved on to $head, whose own release run publishes latest; $GITHUB_SHA was built and tested but is not tagged."
+          fi
+      - if: steps.head.outputs.current == 'true'
+        uses: $/.github/actions/publish
+        with:
+          image: ${{ needs.build.outputs.image }}
+          digest: ${{ needs.build.outputs.digest }}

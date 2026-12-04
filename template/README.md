@@ -104,7 +104,7 @@ An outbound call that fails, and that the application lets propagate, returns 50
 
 ## Deployment
 
-The application ships as one image, `ghcr.io/spa-template-owner/spa-template-app:latest`, run by one Compose service, `app`, on one Docker host. Identity providers, reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
+The application ships as one image, `ghcr.io/spa-template-owner/spa-template-app:latest`, run by one Compose service, `app`, on one Docker host. Reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
 
 Besides the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, and `/healthz`, FastAPI itself answers `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation, on the published port too; every other path goes to the SPA.
 
@@ -172,6 +172,23 @@ If you keep the database in a host directory instead of the named volume (see Da
 ### Behind a reverse proxy
 
 Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the `"127.0.0.1:8000:8000"` mapping from Running it, a proxy on the same host uses `http://127.0.0.1:8000`.
+
+## Publishing
+
+Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it, and the `auto-merge` job starts it for a merge it made. You can also start it by hand, for example after the `auto-merge` job merged an update but could not start the release: in the repository's Actions tab, choose the `release` workflow and **Run workflow** on `main`. It builds the image for `linux/amd64`, runs `task image:check` against the pushed image, and only then publishes it as `ghcr.io/spa-template-owner/spa-template-app:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
+
+The project is checked and published for one platform, Linux on amd64. An image you build on your own machine, with `task image:build` or `task image:check`, is built for that machine instead, and the published image runs on an Apple-silicon Mac under emulation.
+
+The image carries BuildKit provenance (`mode=min`) and an SPDX SBOM of its runtime image, which these commands print:
+
+- `docker buildx imagetools inspect ghcr.io/spa-template-owner/spa-template-app:latest --format '{{json .Provenance}}'`
+- `docker buildx imagetools inspect ghcr.io/spa-template-owner/spa-template-app:latest --format '{{json .SBOM}}'`
+
+When several merges land close together, each is built and tested, and `latest` moves to the newest commit. A merge overtaken by a newer one is built and tested but not tagged.
+
+The workflow authenticates with `GITHUB_TOKEN` and the `packages: write` permission, and publishing from the workflow links the package to the repository.
+
+Package visibility is a one-time setting. The Deployment section's `docker compose up -d` pulls anonymously, which needs the package to be public, and public Container registry packages can be pulled without signing in. An admin of the package makes it public in the package's settings: Package settings → Danger Zone → Change visibility → Public. GitHub's documentation disagrees on whether a package published from a workflow starts with the repository's visibility, so check the package's visibility after the first release. When this template was proven on 2026-12-03, a package first published by the workflow from a public repository was public.
 
 ## Telemetry
 
@@ -301,11 +318,41 @@ Keep every run well within the budget; longer work belongs in a separate worker 
 
 It is read like the core settings, from the process environment: in development the application loads `backend/.env` into it, and in a deployment Compose supplies it from `.env` beside `compose.yaml`.
 
+## Repository setup
+
+Nothing on GitHub needs configuring beyond the one command under Required checks, which `task init` ran itself when it could. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
+
+`.github/workflows/ci.yml` checks every pull request with the same tasks contributors run. Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests.
+
+### Dependabot updates merge themselves
+
+On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed in that same run. If every update in the pull request is a patch or minor update (0.x minor updates included), the job merges the pull request with a merge commit, exactly the commit that was checked, and then starts `release.yml`, because a merge made with a workflow's own token does not start it. Major updates and updates it cannot classify stay open for review, and the job says so. It uses only the workflow's built-in token: no App, no secret and no repository setting.
+
+When GitHub refuses the merge, for example because of a conflict with `main` or a rule you added such as a required approval, the job fails visibly and the pull request stays open.
+
+The job judges Dependabot's own update: it checks that the pull request, and its first commit, are Dependabot's. A commit that someone with write access pushes onto that branch afterwards merges with the update once the checks pass, with no review. Push such a fix as a separate pull request if it should be reviewed.
+
+If a check fails or is cancelled for a reason that has nothing to do with the update (GitHub sometimes cannot find a runner for a job), the `auto-merge` job does not run and the pull request stays open. Re-run the failed jobs and the `auto-merge` job runs after them; otherwise the pull request waits until Dependabot next rebases it.
+
+If the repository does not allow merge commits, change `--merge` in `.github/actions/auto-merge/action.yml` to `--squash` or `--rebase`.
+
+### Action versions live in composite actions
+
+Every action version is pinned in a composite action under `.github/actions/` (`setup`, `push-image`, `publish` and `auto-merge`), and the workflow files call only those. That is deliberate: GitHub does not let a workflow's built-in token merge a pull request that changes a file under `.github/workflows/`, so a version pinned there would be an update Dependabot could open but the `auto-merge` job could not merge. Pin any action you add in a composite action too; `task check` fails if a workflow file holds a pin.
+
+### Required checks
+
+`.github/required-checks.json` is a ruleset that requires `checks` and `image` on the default branch. The template's `task init` applied it through a signed-in `gh` when it created this repository on GitHub, or when it initialized a clone of this repository whose `origin` names github.com directly; otherwise apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`.
+
+With it, a repository admin's own push to `main` goes straight through, which is what lets the owner push the application's first commit, but an admin who merges a pull request before its checks pass has to choose to bypass the rule. Everyone else, and every bot, waits for `checks` and `image`. Dependabot's updates are unaffected, because the `auto-merge` job merges only after those same checks. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
+
 ## Updating toolchain versions
 
-- Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check`. That one declaration is what local development, the image build and CI use.
-- pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install` and `task check`.
-- TypeScript: TypeScript 7 is the `typescript7` alias (`npm:typescript`), and TypeScript 6 stays installed as `typescript` (`npm:@typescript/typescript6`) only because typescript-eslint and Hey API still need its compiler API. Update each with `pnpm --dir frontend add -D` and the same alias form. Once stable releases of both tools support TypeScript 7, remove the TypeScript 6 alias, install TypeScript 7 as `typescript`, and drop `typescript7`.
+Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the action versions pinned in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is a few days old (three, when this template was proven), so a release published today is not offered yet. Major updates arrive as separate pull requests for review. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
+
+- Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check` and `task image:check`. That one declaration is what local development, the image build and CI use.
+- pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install`, `task check` and `task image:check`.
+- TypeScript: TypeScript 7 is the `typescript7` alias (`npm:typescript`), and TypeScript 6 stays installed as `typescript` (`npm:@typescript/typescript6`) only because typescript-eslint and Hey API still need its compiler API. Update each with `pnpm --dir frontend add -D` and the same alias form, then `task check` and `task image:check`. Once stable releases of both tools support TypeScript 7, remove the TypeScript 6 alias, install TypeScript 7 as `typescript`, and drop `typescript7`.
 
 ## Licence
 

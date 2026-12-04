@@ -4,12 +4,7 @@ import sys
 import pytest
 
 from init_project import Identifiers, InitError, ask, derive
-from support import EXAMPLE_IMAGE, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG
-
-
-class FakeTerminal(io.StringIO):
-    def isatty(self) -> bool:
-        return True
+from support import EXAMPLE_IMAGE, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, FakeTerminal
 
 
 def test_derive_computes_slug_and_image():

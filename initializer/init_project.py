@@ -3,11 +3,13 @@
 import argparse
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 IMAGE_SENTINEL = "ghcr.io/spa-template-owner/spa-template-app"
@@ -115,6 +117,12 @@ def parse_origin(url: str) -> tuple[str, str]:
     if not repo:
         raise _origin_error(url)
     return owner.lower(), repo.lower()
+
+
+def names_github_directly(url: str) -> bool:
+    """Whether an origin parse_origin accepted names github.com or ssh.github.com itself, not a ~/.ssh/config alias of it."""
+    match = re.match(r"(?:https://|ssh://)?(?:[^@/:]+@)?([^/:]+)", url)
+    return match is not None and match[1].lower() in GITHUB_SSH_HOSTS
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -282,34 +290,149 @@ def _attempt[T](failures: list[str], step: Callable[..., T], *args: object, **kw
         return None
 
 
+GH_TIMEOUT = 30  # seconds: a stalled network must not keep a finished initialization waiting
+PUSH_TIMEOUT = 120  # seconds: the first push carries the whole application
+GITHUB = ("public", "private", "no")
+COMMIT_MESSAGE = "feat: initial application"
+REQUIRED = "`main` now requires the project's checks to pass before a merge, and repository admins can bypass that."
+
+
+def checks_command(owner: str, repo: str) -> list[str]:
+    """The gh command, run in the application, that posts its ruleset requiring the project's checks on the default branch."""
+    return ["gh", "api", f"repos/{owner}/{repo}/rulesets", "--input", ".github/required-checks.json"]
+
+
+def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
+    """Run one gh or git step in cwd, bounded and with stdin closed; return why it failed (None if it did not) and what it printed."""
+    timeout = PUSH_TIMEOUT if tuple(command[:2]) == ("git", "push") else GH_TIMEOUT
+    try:
+        result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+    except FileNotFoundError:
+        return f"{command[0]} is not installed", ""
+    except OSError as error:
+        return str(error), ""
+    except subprocess.TimeoutExpired:
+        return f"{command[0]} did not answer within {timeout} seconds", ""
+    if result.returncode == 0:
+        return None, result.stdout.decode(errors="replace")
+    said = [line for line in (result.stderr if result.stderr.strip() else result.stdout).decode(errors="replace").splitlines() if line.strip()]
+    # git's own reason, not the "To <url>" line a rejected push starts with
+    reason = next((line for line in said if line.startswith(("fatal:", "error:", " ! "))), said[0] if said else f"{command[0]} exited with status {result.returncode}")
+    return reason.strip(), ""
+
+
+def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[str] | None:
+    """Run steps in cwd in order and return what each printed; at the first failure say which and why, print it, the steps after it and later, and return None."""
+    outputs = []
+    for index, command in enumerate(steps):
+        reason, output = attempt(cwd, command)
+        if reason is not None:
+            print(f"`{shlex.join(command)}` failed ({reason}); to finish, run these in {cwd}, in order:", *map(shlex.join, steps[index:]), *later, sep="\n")
+            return None
+        outputs.append(output)
+    return outputs
+
+
+def publish_in_place(root: Path, origin: str, owner: str, repo: str, written: Iterable[str]) -> None:
+    """Require the checks, record Dependabot's open pull requests, commit and push exactly what init changed, then close those pull requests; a failure stops only the steps that depend on it."""
+    full = f"{owner}/{repo}"
+    # once the push puts the application's dependabot.yml on the default branch, Dependabot opens its own pull requests, so a list run later must stop before it
+    before = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number", "--jq", ".[].number", "--search", f"created:<{before}"]
+    close = f"gh pr close <number> --repo {full}"
+    branch = attempt(root, ["git", "branch", "--show-current"])[1].strip()
+    on_default = attempt(root, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])[1].strip() == f"origin/{branch}"
+    numbers: list[str] = []
+    if not names_github_directly(origin):  # gh acts as its own signed-in account, which need not be the one behind the alias's key
+        print(f"origin's host is an SSH alias, so GitHub was not asked to require the project's checks; to require them, run `{shlex.join(checks_command(owner, repo))}` with gh signed in as the account that owns the repository.")
+        print(f"With that account, once this commit is on the default branch, close the template's Dependabot pull requests: `{shlex.join(listing)}` lists them, as only those opened before this push are the template's, and `{close}` closes each.")
+    else:
+        if run_steps(root, [checks_command(owner, repo)]) is not None:
+            print(REQUIRED)
+        if (listed := run_steps(root, [listing], f"{close}  # each number it printed, once this commit is on the default branch; only those opened before this push are the template's")) is not None:
+            numbers = listed[0].split()
+    written = sorted(written)
+    # check_in_place allowed only ignored local files, but one ignored only by template/.gitignore, which the write removed, is no longer ignored; say it stays out
+    if stray := sorted(set(attempt(root, ["git", "ls-files", "-z", "--others", "--exclude-standard"])[1].split("\0")) - {"", *written}):
+        print(f"The commit leaves out {', '.join(stray)}, which init did not write.")
+    closes = [["gh", "pr", "close", number, "--repo", full] for number in numbers]
+    # by path, so the commit holds exactly what init changed; --force keeps a written file that the user's own excludes ignore
+    stage = [["git", "add", "-u"], ["git", "--literal-pathspecs", "add", "--force", "--", *written]]
+    after_merge = "" if on_default else f"  # once {branch} is merged into the default branch"
+    if run_steps(root, [*stage, ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "-u", "origin", "HEAD"]], *(shlex.join(command) + after_merge for command in closes)) is None:
+        return
+    closed = [number for number, command in zip(numbers, closes) if on_default and run_steps(root, [command]) is not None]
+    print(f"Committed the initialization and pushed it to origin's {branch}" + (f", and closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in closed)}" if closed else "") + ".")
+    if not on_default:
+        if closes:
+            print(f"`{branch}` is not origin's default branch, so no pull request was closed; what remains is merging it into the default branch, then running:", *map(shlex.join, closes), sep="\n")
+        else:
+            print(f"`{branch}` is not origin's default branch, so what remains is merging it into the default branch.")
+
+
 def _run(argv: Sequence[str] | None, root: Path) -> None:
     parser = argparse.ArgumentParser(prog="task init --", description="Create an application from template/.")
     parser.add_argument("--name", help="application name")
     parser.add_argument("--owner", help="GitHub owner (adjacent mode)")
     parser.add_argument("--repo", help="GitHub repository (adjacent mode)")
+    parser.add_argument("--github", choices=GITHUB, help="create the repository on GitHub, public or private, or not (adjacent mode)")
     args = parser.parse_args(argv)
-    owner, repo = parse_origin(read_origin(root))
+    origin = read_origin(root)
+    owner, repo = parse_origin(origin)
     if (owner, repo) != TEMPLATE_IDENTITY:
         for flag, given, actual in (("--owner", args.owner, owner), ("--repo", args.repo, repo)):
             if given is not None and given.lower() != actual:
                 raise InitError(f"{flag}: {given!r} differs from origin's {actual!r}, and an in-place initialization takes it from origin. Drop {flag}, or change origin with `git remote set-url origin <url>`.")
+        if args.github is not None:
+            raise InitError("--github: applies only when init creates the repository, from a clone of the template, and origin's repository already exists. Drop --github.")
         check_in_place(root)
         advice = "An in-place initialization takes the owner and repository from origin, so rename or transfer the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
         _check_segment("origin's owner", owner, advice)
         _check_segment("origin's repository", repo, advice)
         _derive_slug("origin's repository", repo, advice)
-        ids = derive(ask(args.name, "name"), owner, repo)
-        write_in_place(root, render(root, ids))
-        print(f"Initialized {root} in place as {ids.image}.\nNext: review the changes with `git status`, then commit them.")
+        ids = derive(repo if args.name is None else args.name, owner, repo)
+        files = render(root, ids)
+        write_in_place(root, files)
+        print(f"Initialized {root} in place as {ids.image}.")  # before gh, which may wait on the network
+        publish_in_place(root, origin, owner, repo, files)
         return
-    ids = derive(ask(args.name, "name"), ask(args.owner, "owner"), ask(args.repo, "repo"))
+    name = ask(args.name, "name")
+    _check_name(name)  # before it can become the repository name
+    owner = args.owner if args.owner is not None else (attempt(root, ["gh", "api", "user", "--jq", ".login"])[1].strip() or ask(None, "owner"))
+    repo = args.repo
+    if repo is None:
+        repo = re.sub(" +", "-", name.lower())
+        try:
+            _check_segment("--repo", repo)
+            _derive_slug("--repo", repo)
+        except InitError as error:
+            print(f"The name could not be turned into a repository name. {error}", file=sys.stderr)
+            repo = ask(None, "repo")
+    ids = derive(name, owner, repo)
     dest = root.parent / ids.slug
     if dest.exists() and dest.samefile(root):  # samefile, not ==: on a case-insensitive filesystem My-App is my-app
         raise InitError(f"{root}: this template clone's own directory is named after the application's slug {ids.slug!r}, so the application cannot be created next to it. Clone the template into a directory with another name, or choose a different --repo.")
     if os.path.lexists(dest):
         raise InitError(f"{dest}: already exists. Remove it or choose a different --repo.")
+    visibility = args.github
+    while visibility not in GITHUB:
+        try:
+            visibility = input(f"Create github.com/{owner}/{repo}? [public/private/no]: ") if sys.stdin.isatty() else "no"
+        except EOFError:
+            visibility = "no"
     write_adjacent(dest, render(root, ids))
-    print(f"Created {dest}\nNext: cd {dest}, add a remote with `git remote add origin <url>`, then commit.")
+    print(f"Created {dest}.")
+    steps = [
+        ["gh", "repo", "create", f"{owner}/{repo}", "--private" if visibility == "no" else f"--{visibility}", "--source", str(dest)],
+        ["git", "add", "-A", "-f"],  # -f: the new repository holds only what init wrote, so even a file the person's own excludes match belongs in it
+        ["git", "commit", "-m", COMMIT_MESSAGE],
+        ["git", "push", "-u", "origin", "main"],
+        checks_command(owner, repo),
+    ]
+    if visibility == "no":
+        print(f"To put it on GitHub, run these in {dest}, in order (--public instead of --private makes the repository public):", *map(shlex.join, steps), sep="\n")
+    elif run_steps(dest, steps) is not None:
+        print(f"Created https://github.com/{owner}/{repo}.", "The first commit is pushed to its main branch.", REQUIRED, sep="\n")
 
 
 def main(argv: Sequence[str] | None = None, *, root: Path | None = None) -> int:

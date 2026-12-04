@@ -3,16 +3,10 @@ import subprocess
 import pytest
 
 import init_project
-from init_project import InitError, parse_origin, redact, ssh_hostname
+from init_project import InitError, names_github_directly, parse_origin, redact, ssh_hostname
 
 TEMPLATE = ("trackness", "spa-react-python")
 APP = ("example-owner", "example.app_name")
-
-
-@pytest.fixture
-def aliases(monkeypatch):
-    # the ssh -G resolver is substituted (design §7); gh-work stands for a ~/.ssh/config alias of github.com
-    monkeypatch.setattr(init_project, "ssh_hostname", lambda host: {"gh-work": "github.com"}.get(host, host.lower()))
 
 
 @pytest.mark.parametrize(("url", "identity"), [
@@ -82,3 +76,15 @@ def test_ssh_hostname_gives_up_on_a_hanging_ssh(monkeypatch):
 
 def test_parse_origin_accepts_an_uppercase_https_host():
     assert parse_origin("https://GitHub.COM/Example-Owner/Example.App_Name.git") == APP
+
+
+@pytest.mark.parametrize(("url", "direct"), [
+    ("https://GitHub.COM/Example-Owner/Example.App_Name.git", True),
+    ("git@github.com:Example-Owner/Example.App_Name.git", True),
+    ("github.com:Example-Owner/Example.App_Name", True),
+    ("ssh://git@ssh.github.com:443/Example-Owner/Example.App_Name.git", True),
+    ("git@gh-work:Example-Owner/Example.App_Name.git", False),
+    ("ssh://git@gh-work/Example-Owner/Example.App_Name.git", False),
+])
+def test_only_a_literal_github_host_names_github_directly(url, direct):
+    assert names_github_directly(url) is direct

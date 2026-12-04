@@ -1,0 +1,38 @@
+name: push-image
+description: Build the image for Linux on amd64 and push it to GHCR by digest, with provenance and an SBOM (D8-03)
+
+outputs:
+  image:
+    description: The image name, ghcr.io/<owner>/<repo>, lowercased
+    value: ${{ steps.image.outputs.name }}
+  digest:
+    description: The digest of the pushed image
+    value: ${{ steps.build.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    # OCI repository names are lowercase; github.repository keeps the owner's and repository's case (PC-28).
+    - id: image
+      shell: bash
+      run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+    - uses: docker/login-action@v4.8.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    - uses: docker/setup-buildx-action@v4.4.1
+    - id: meta
+      uses: docker/metadata-action@v6.2.0
+      with:
+        images: ghcr.io/${{ github.repository }}
+    - id: build
+      uses: docker/build-push-action@v7.4.0
+      with:
+        context: .
+        platforms: linux/amd64
+        outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+        tags: ${{ steps.image.outputs.name }}
+        provenance: mode=min
+        sbom: true
+        labels: ${{ steps.meta.outputs.labels }}

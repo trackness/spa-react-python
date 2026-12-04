@@ -1,0 +1,28 @@
+name: publish
+description: Tag the tested image as latest (D8-03)
+
+inputs:
+  image:
+    description: The image name, ghcr.io/<owner>/<repo>, lowercased
+    required: true
+  digest:
+    description: The digest of the pushed image that passed its checks
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: docker/login-action@v4.8.0
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    - shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        DIGEST: ${{ inputs.digest }}
+      run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+    - shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: docker buildx imagetools inspect "$IMAGE:latest"

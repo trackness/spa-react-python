@@ -37,7 +37,7 @@ def test_adjacent_creates_unborn_main_repository_next_to_checkout(make_checkout)
     (lambda c: git(c, "remote", "set-url", "origin", "https://gitlab.com/trackness/spa-react-python.git"), ARGS, "gitlab.com"),
 ], ids=["destination-dir", "destination-file", "destination-broken-link", "invalid-name", "invalid-owner",
         "invalid-repo", "missing-owner", "missing-origin", "unparseable-origin", "non-github-origin"])
-def test_adjacent_rejections_change_nothing(make_checkout, monkeypatch, capsys, setup, args, message):
+def test_adjacent_rejections_change_nothing(make_checkout, monkeypatch, capsys, fake_gh, setup, args, message):
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     checkout = make_checkout(TEMPLATE_ORIGIN)
     if setup:
@@ -45,7 +45,8 @@ def test_adjacent_rejections_change_nothing(make_checkout, monkeypatch, capsys, 
     before = tree_digest(checkout.parent)
     assert main(args, root=checkout) == 1
     assert message in capsys.readouterr().err
-    assert tree_digest(checkout.parent) == before
+    assert tree_digest(checkout.parent) == before  # so no application, and no commit
+    assert fake_gh.read_text(encoding="utf-8") == ("" if "--owner" in args else "api user --jq .login\n")  # gh only for a missing owner's login
 
 
 def test_repeated_adjacent_initialization_is_rejected(make_checkout):
@@ -65,13 +66,14 @@ def test_clone_named_like_the_slug_is_never_offered_for_removal(make_checkout, c
     assert tree_digest(checkout.parent) == before
 
 
-def test_adjacent_write_error_removes_destination(make_checkout, fail_write, capsys):
+def test_adjacent_write_error_removes_destination(make_checkout, fail_write, capsys, fake_gh):
     checkout = make_checkout(TEMPLATE_ORIGIN)
     before = tree_digest(checkout.parent)
     fail_write(OSError("disk full"))
-    assert main(ARGS, root=checkout) == 1
+    assert main([*ARGS, "--github", "public"], root=checkout) == 1
     assert "disk full" in capsys.readouterr().err
-    assert tree_digest(checkout.parent) == before
+    assert tree_digest(checkout.parent) == before  # so no application, and no commit
+    assert fake_gh.read_text(encoding="utf-8") == ""
 
 
 def test_adjacent_cleanup_failure_keeps_the_original_error(make_checkout, fail_write, monkeypatch, capsys):

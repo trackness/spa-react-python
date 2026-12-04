@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  UV_LOCKED: 1 # no uv command in CI may relock (BT-02)
+
+jobs:
+  checks:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: $/.github/actions/setup
+      - run: task setup
+      - run: pnpm --dir frontend exec playwright install-deps chromium
+      - run: task check
+
+  image:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: $/.github/actions/setup
+      - run: task setup
+      - run: pnpm --dir frontend exec playwright install-deps chromium
+      - run: task image:check
+
+  # Dependabot's patch and minor updates merge themselves once every check in this run has passed; no repository setting is needed.
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    needs: [checks, image]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: $/.github/actions/auto-merge
