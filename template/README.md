@@ -58,7 +58,7 @@ The backend reads its settings from environment variables when it starts. In dev
 
 Each feature keeps its own prefixed settings, described in its own section.
 
-The production image sets `DATABASE_PATH=/data/app.db`, `HOST=0.0.0.0` and `STATIC_DIR=/app/static`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. Inside the container `PORT` stays 8000, or the `ports:` mapping in `compose.yaml` must change with it.
+The production image sets `DATABASE_PATH=/data/app.db`, `HOST=0.0.0.0` and `STATIC_DIR=/app/static`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. `PORT` also moves the port the application listens on inside the container, and `compose.yaml` publishes it on host port 8000.
 
 ### Shutdown budget
 
@@ -112,7 +112,7 @@ Besides the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, and 
 
 Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. The host needs Docker Compose 2.24.0 or later, because the optional `.env` entry in `compose.yaml` fails with an error on an older Compose.
 
-Port 8000 is published on every host interface, so other machines reach `http://<docker-host>:8000`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:8000:8000"`.
+Port 8000 is published on every host interface, so other machines reach `http://<docker-host>:8000`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:8000:${PORT:-8000}"`.
 
 ### Startup and health
 
@@ -171,7 +171,7 @@ If you keep the database in a host directory instead of the named volume (see Da
 
 ### Behind a reverse proxy
 
-Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the `"127.0.0.1:8000:8000"` mapping from Running it, a proxy on the same host uses `http://127.0.0.1:8000`.
+Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the `"127.0.0.1:8000:${PORT:-8000}"` mapping from Running it, a proxy on the same host uses `http://127.0.0.1:8000`.
 
 ## Publishing
 

@@ -223,7 +223,10 @@ def test_a_backup_restores_into_a_fresh_volume(compose, tmp_path):
     assert owner_exists(name)
 
 
-def test_the_shipped_deployment_is_one_service_from_a_published_image(compose):
+def test_the_shipped_deployment_is_one_service_from_a_published_image(
+    compose, monkeypatch
+):
+    monkeypatch.delenv("PORT", raising=False)
     shipped = ("-f", str(APP / "compose.yaml"), "config")
     assert compose(*shipped, "--services").splitlines() == ["app"]
     app = json.loads(compose(*shipped, "--format", "json"))["services"]["app"]
