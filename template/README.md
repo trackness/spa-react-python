@@ -34,7 +34,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
   - the contract tests against the container;
   - the pytest `packaged` suite: non-root user, migrations, writes on the named volume, health, restart, stop within the budget, backup and restore, one service, notices.
 
-  It needs Docker and a free port 8000, and removes its containers and volume afterwards. `CHECK_IMAGE=<image> task image:check` checks an existing image instead of building one.
+  It needs Docker, publishes the application on a free port, and removes its containers and volume afterwards. `CHECK_IMAGE=<image> task image:check` checks an existing image instead of building one.
 - `task format` applies Ruff and Prettier.
 
 ## API client
