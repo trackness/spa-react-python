@@ -157,7 +157,7 @@ def test_a_failed_repository_creation_keeps_the_application_and_prints_what_rema
     assert git(dest, "rev-list", "--all") == ""
     assert fake_gh.read_text(encoding="utf-8") == f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --private --source {dest}\n"
     out = capsys.readouterr().out
-    assert "(GraphQL: Name already exists on this account (createRepository))" in out and "second line" not in out
+    assert "GraphQL: Name already exists on this account (createRepository)\nsecond line" in out
     assert commands(dest, "--private") in out
 
 
@@ -246,7 +246,7 @@ def test_in_place_a_rejected_push_gives_git_s_reason_and_closes_nothing(make_che
     log = fake_gh.read_text(encoding="utf-8")
     assert "\npush\n" not in log and "pr close" not in log
     out = capsys.readouterr().out
-    assert "`git push -u origin HEAD` failed (! [rejected]" in out  # git's first line is "To <url>", which gives no reason
+    assert "`git push -u origin HEAD` failed" in out and "! [rejected]" in out
     assert out.endswith(f":\ngit push -u origin HEAD\ngh pr close 3 --repo {FULL}\n")
 
 

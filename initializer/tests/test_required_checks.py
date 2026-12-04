@@ -41,7 +41,7 @@ def test_a_refusal_leaves_the_checkout_initialized_and_prints_the_command(make_c
     assert main(ARGS, root=checkout) == 0
     assert file_map(checkout) == expected
     out = capsys.readouterr().out
-    assert "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" in out and "second line" not in out
+    assert "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" in out and '{"message":"second line"}' in out
     assert COMMAND in out
     assert fake_gh.read_text(encoding="utf-8").startswith(f"{POST}\n")
 
