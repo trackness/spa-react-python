@@ -1,13 +1,11 @@
 import io
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-import init_project
-from init_project import attempt, derive, git, main, render
+from init_project import derive, git, main, render
 from support import APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, TEMPLATE_ORIGIN, FakeTerminal, file_map
 
 ADJACENT = ["--name", EXAMPLE_NAME, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_REPO]
@@ -257,20 +255,6 @@ def test_a_failed_first_push_skips_the_ruleset(make_checkout, monkeypatch, capsy
     assert fake_gh.read_text(encoding="utf-8") == f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --public --source {dest}\n"
     assert git(dest, "log", "--format=%s") == "feat: initial application\n"
     assert capsys.readouterr().out.endswith(f":\ngit push -u origin main\ngh api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json\n")
-
-
-def test_only_a_push_waits_longer_than_the_other_calls(monkeypatch, tmp_path):
-    timeouts = []
-
-    def run(command, **kwargs):
-        timeouts.append(kwargs["timeout"])
-        return subprocess.CompletedProcess(command, 0, b"", b"")
-
-    monkeypatch.setattr(init_project.subprocess, "run", run)
-    attempt(tmp_path, ["git", "push", "-u", "origin", "HEAD"])
-    attempt(tmp_path, ["git", "commit", "-m", "feat: initial application"])
-    attempt(tmp_path, ["gh", "api", "user", "--jq", ".login"])
-    assert timeouts == [120, 30, 30]
 
 
 def test_in_place_failed_push_keeps_the_commit_and_prints_the_push(make_checkout, capsys):

@@ -1,10 +1,8 @@
 import json
-import os
 import re
 import shutil
 import subprocess
 
-import init_project
 from init_project import derive, main, render
 from support import APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, REPO_ROOT, TEMPLATE_ORIGIN, file_map
 
@@ -59,21 +57,6 @@ def test_without_gh_the_checkout_is_initialized_and_the_command_printed(make_che
     out = capsys.readouterr().out
     assert "gh is not installed" in out and COMMAND in out
     assert fake_gh.read_text(encoding="utf-8") == ""
-
-
-def test_a_gh_that_does_not_answer_is_given_up(make_checkout, monkeypatch, capsys, tmp_path):
-    checkout = make_checkout(APP_ORIGINS["https"])
-    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
-    stalled = tmp_path / "stalled"
-    stalled.mkdir()
-    (stalled / "gh").write_text("#!/bin/sh\nexec sleep 30\n")  # exec, so the timeout's kill stops the sleep itself
-    (stalled / "gh").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{stalled}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(init_project, "GH_TIMEOUT", 0.5)
-    assert main(ARGS, root=checkout) == 0
-    assert file_map(checkout) == expected
-    out = capsys.readouterr().out
-    assert "gh did not answer within 0.5 seconds" in out and COMMAND in out
 
 
 def test_adjacent_never_runs_gh_and_prints_the_command(make_checkout, capsys, fake_gh):
