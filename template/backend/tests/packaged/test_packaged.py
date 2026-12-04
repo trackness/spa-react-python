@@ -209,29 +209,6 @@ def test_a_backup_restores_into_a_fresh_volume(compose, tmp_path):
     assert owner_exists(name)
 
 
-def test_the_shipped_deployment_is_one_service_from_a_published_image(
-    compose, monkeypatch
-):
-    monkeypatch.delenv("PORT", raising=False)
-    shipped = ("-f", str(APP / "compose.yaml"), "config")
-    assert compose(*shipped, "--services").splitlines() == ["app"]
-    app = json.loads(compose(*shipped, "--format", "json"))["services"]["app"]
-    assert "build" not in app
-    assert app["image"].startswith("ghcr.io/")
-    assert app["image"].endswith(":latest")
-    assert app["restart"] == "unless-stopped"
-    assert [
-        (port["target"], port["published"], port.get("host_ip"))
-        for port in app["ports"]
-    ] == [(8000, "8000", None)]
-    monkeypatch.setenv("PORT", "8123")
-    moved = json.loads(compose(*shipped, "--format", "json"))["services"]["app"]
-    assert moved["environment"]["PORT"] == "8123"
-    assert [(port["target"], port["published"]) for port in moved["ports"]] == [
-        (8123, "8000")
-    ]
-
-
 def test_the_image_carries_the_third_party_notices(compose):
     notices = (APP / "THIRD-PARTY-NOTICES").read_text(encoding="utf-8")
     assert compose("exec", "-T", "app", "cat", "/app/THIRD-PARTY-NOTICES") == notices

@@ -32,7 +32,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - `task image:check` builds the production image (`task image:build`) and runs the packaged checks against it through `compose.yaml`:
   - the Playwright `packaged` project: UI and API together, a nested-route direct link and reload, `no-cache` entry HTML, an unknown API path, a missing asset;
   - the contract tests against the container;
-  - the pytest `packaged` suite: non-root user, migrations, writes on the named volume, health, restart, stop within the budget, backup and restore, one service, notices.
+  - the pytest `packaged` suite: non-root user, migrations, writes on the named volume, health, restart, stop within the budget, backup and restore, notices.
 
   It needs Docker, publishes the application on a free port, and removes its containers and volume afterwards. `CHECK_IMAGE=<image> task image:check` checks an existing image instead of building one.
 - `task format` applies Ruff and Prettier.
