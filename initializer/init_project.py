@@ -130,18 +130,6 @@ def ask(prompt: str, flag: str) -> str:
     raise InitError(f"{flag}: no value given and no terminal to ask on. Pass {flag} <value>.")
 
 
-def read_origin(root: Path) -> str:
-    try:
-        return git(root, "remote", "get-url", "origin").strip()
-    except InitError as error:
-        raise InitError(
-            f"origin: cannot read the origin remote of {root}: {error}. "
-            "Run init from a git checkout whose origin is one of https://github.com/<owner>/<repo>, "
-            "git@github.com:<owner>/<repo> or ssh://git@github.com/<owner>/<repo>, "
-            "for example after `git remote add origin <url>`."
-        ) from error
-
-
 def write_file(path: Path, data: bytes, mode: int) -> None:
     """The only function that writes an application file."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -244,10 +232,10 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
     parser.add_argument("--repo", help="the GitHub repository to create (from a clone of the template)")
     parser.add_argument("--visibility", choices=VISIBILITY, help="the new repository's visibility (from a clone of the template)")
     args = parser.parse_args(argv)
-    owner, repo = parse_origin(read_origin(root))
+    owner, repo = parse_origin(git(root, "remote", "get-url", "origin").strip())
     if (owner.lower(), repo.lower()) == TEMPLATE_IDENTITY:
         root = from_template(root, args.repo, args.visibility)
-        owner, repo = parse_origin(read_origin(root))
+        owner, repo = parse_origin(git(root, "remote", "get-url", "origin").strip())
     elif args.repo is not None or args.visibility is not None:
         raise InitError("--repo and --visibility apply only when init runs in a clone of the template; this clone's repository comes from origin. Drop them.")
     check_in_place(root)
