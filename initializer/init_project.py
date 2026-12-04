@@ -6,7 +6,7 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -104,7 +104,7 @@ def file_mode(st_mode: int) -> int:
 
 def render(root: Path, ids: Identifiers) -> dict[str, tuple[bytes, int]]:
     """Map each application-relative POSIX path to its substituted bytes and mode, from root's template/ working tree."""
-    listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate", "--", "template/").split("\0")
+    listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "template/").split("\0")
     files: dict[str, tuple[bytes, int]] = {}
     for source in filter(None, listed):
         if not (root / source).is_file():
@@ -130,34 +130,7 @@ def ask(prompt: str, flag: str) -> str:
     raise InitError(f"{flag}: no value given and no terminal to ask on. Pass {flag} <value>.")
 
 
-def write_file(path: Path, data: bytes, mode: int) -> None:
-    """The only function that writes an application file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    path.chmod(mode)
-
-
-def check_in_place(root: Path) -> None:
-    dirty = git(root, "status", "--porcelain", "--untracked-files=normal").rstrip("\n")
-    if dirty:
-        raise InitError(f"{root}: the working tree is not clean:\n{dirty}\nCommit, stash or remove these changes, then run init again.")
-
-
-def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
-    """Replace the tracked template checkout with files."""
-    git(root, "rm", "-r", "-q", "--", ".")  # every tracked path, so no write follows a tracked symlink; ignored files stay
-    for relative, (data, mode) in files.items():
-        write_file(root / relative, data, mode)
-
-
 VISIBILITY = ("public", "private")
-COMMIT_MESSAGE = "feat: initial application"
-REQUIRED = "`main` now requires the project's checks to pass before a merge, and repository admins can bypass that."
-
-
-def checks_command(owner: str, repo: str) -> list[str]:
-    """The gh command, run in the application, that posts its ruleset requiring the project's checks on the default branch."""
-    return ["gh", "api", f"repos/{owner}/{repo}/rulesets", "--input", ".github/required-checks.json"]
 
 
 def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
@@ -190,8 +163,9 @@ def publish_in_place(root: Path, owner: str, repo: str, written: Iterable[str]) 
     """Require the checks, close the template's Dependabot pull requests, then commit and push exactly what init changed; a failure stops only the steps that depend on it."""
     full = f"{owner}/{repo}"
     listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number", "--jq", ".[].number"]
-    if run_steps(root, [checks_command(owner, repo)]) is not None:
-        print(REQUIRED)
+    # posts the ruleset requiring the project's checks on the default branch
+    if run_steps(root, [["gh", "api", f"repos/{full}/rulesets", "--input", ".github/required-checks.json"]]) is not None:
+        print("`main` now requires the project's checks to pass before a merge, and repository admins can bypass that.")
     # before the push, which puts the application's dependabot.yml on the branch, so every open Dependabot pull request is the template's
     listed = run_steps(root, [listing], f"gh pr close <number> --repo {full}  # each number it printed")
     closed = [number for number in (listed[0].split() if listed else []) if run_steps(root, [["gh", "pr", "close", number, "--repo", full]]) is not None]
@@ -199,7 +173,7 @@ def publish_in_place(root: Path, owner: str, repo: str, written: Iterable[str]) 
         print(f"Closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in closed)}.")
     # by path, so the commit holds exactly what init changed (git rm already staged the deletions); --force keeps a written file that the user's own excludes ignore
     stage = ["git", "--literal-pathspecs", "add", "--force", "--", *written]
-    if run_steps(root, [stage, ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "-u", "origin", "HEAD"]]) is not None:
+    if run_steps(root, [stage, ["git", "commit", "-m", "feat: initial application"], ["git", "push", "-u", "origin", "HEAD"]]) is not None:
         print("Committed the initialization and pushed it to origin.")
 
 
@@ -237,11 +211,18 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
         owner, repo = parse_origin(git(root, "remote", "get-url", "origin").strip())
     elif args.repo is not None or args.visibility is not None:
         raise InitError("--repo and --visibility apply only when init runs in a clone of the template; this clone's repository comes from origin. Drop them.")
-    check_in_place(root)
+    dirty = git(root, "status", "--porcelain", "--untracked-files=normal").rstrip("\n")
+    if dirty:
+        raise InitError(f"{root}: the working tree is not clean:\n{dirty}\nCommit, stash or remove these changes, then run init again.")
     advice = "An in-place initialization takes the owner and repository from origin, so rename or transfer the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
     ids = derive(owner, repo, "origin's owner", "origin's repository", advice)
     files = render(root, ids)
-    write_in_place(root, files)
+    git(root, "rm", "-r", "-q", "--", ".")  # every tracked path, so no write follows a tracked symlink; ignored files stay
+    for relative, (data, mode) in files.items():  # the only place an application file is written
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        path.chmod(mode)
     print(f"Initialized {root} in place as {ids.image}.")  # before gh, which may wait on the network
     publish_in_place(root, owner, repo, files)
 
