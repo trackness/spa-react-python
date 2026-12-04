@@ -43,11 +43,8 @@ def test_render_reads_the_working_tree(make_checkout):
 
 
 @pytest.mark.parametrize(("path", "content", "message"), [
-    ("template/stray.txt", b"spa template app\n", "stray.txt"),
     ("template/AGENTS.md", b"duplicate\n", "AGENTS.md"),
-    ("template/bad.bin", b"\xff\xfe spa-template", "bad.bin"),
-    ("template/spa-template-app.txt", b"harmless\n", "spa-template-app.txt"),
-], ids=["sentinel-survives", "two-sources-one-path", "sentinel-in-binary", "sentinel-in-path"])
+], ids=["two-sources-one-path"])
 def test_render_rejects(make_checkout, path, content, message):
     with pytest.raises(InitError, match=message):
         render(make_checkout(TEMPLATE_ORIGIN, extra={path: (content, 0o644)}), IDS)

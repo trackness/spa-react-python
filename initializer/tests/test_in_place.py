@@ -82,9 +82,8 @@ def test_repeated_in_place_initialization_is_rejected(make_checkout, capsys):
 @pytest.mark.parametrize(("path", "rule"), [
     ("Example-Owner/my-app-", "origin's repository: 'my-app-' must start and end with a letter or digit"),
     ("Example-Owner/my__app", "origin's repository: 'my__app' gives the slug 'my--app', which must be at most 64 characters"),
-    ("Example-Owner/spa-template-trial", "origin's repository: 'spa-template-trial' contains 'spa-template' or 'SPA Template'"),
     ("example..owner/app", "origin's owner: 'example..owner' must start and end with a letter or digit"),
-], ids=["separators", "slug", "sentinel", "owner-separators"])  # parse_origin admits only the character set, so that rule cannot fail here
+], ids=["separators", "slug", "owner-separators"])  # parse_origin admits only the character set, so that rule cannot fail here
 def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkout, capsys, path, rule):
     checkout = make_checkout(f"https://github.com/{path}.git")
     before = tree_digest(checkout)

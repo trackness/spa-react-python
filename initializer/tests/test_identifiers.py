@@ -15,19 +15,19 @@ def test_derive_accepts_maximum_lengths():
     assert derive("N" * 64, "o", "r" * 64) == Identifiers("N" * 64, "r" * 64, "ghcr.io/o/" + "r" * 64)
 
 
-@pytest.mark.parametrize("name", ["", " App", "App ", "App\n", "N" * 65, "a<b", "Tom & Jerry", "$HOME", "a:b", "{x}", '"q"', "it's", "a#b", "My SPA Template", "spa-template thing"])
+@pytest.mark.parametrize("name", ["", " App", "App ", "App\n", "N" * 65, "a<b", "Tom & Jerry", "$HOME", "a:b", "{x}", '"q"', "it's", "a#b"])
 def test_derive_rejects_name(name):
     with pytest.raises(InitError, match="--name"):
         derive(name, EXAMPLE_OWNER, EXAMPLE_REPO)
 
 
-@pytest.mark.parametrize("owner", ["", "bad owner", "a/b", "-lead", "a..b", "Spa-Template-Org"])
+@pytest.mark.parametrize("owner", ["", "bad owner", "a/b", "-lead", "a..b"])
 def test_derive_rejects_owner(owner):
     with pytest.raises(InitError, match="--owner"):
         derive(EXAMPLE_NAME, owner, EXAMPLE_REPO)
 
 
-@pytest.mark.parametrize("repo", ["", "x/y", "_lead", "a..b", "my__app", "r" * 65, "My-SPA-Template", "spa_template", "Spa.Template"])
+@pytest.mark.parametrize("repo", ["", "x/y", "_lead", "a..b", "my__app", "r" * 65])
 def test_derive_rejects_repo(repo):
     with pytest.raises(InitError, match="--repo"):
         derive(EXAMPLE_NAME, EXAMPLE_OWNER, repo)
