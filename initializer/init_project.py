@@ -225,9 +225,6 @@ def publish_in_place(root: Path, owner: str, repo: str, written: Iterable[str]) 
     if closed:
         print(f"Closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in closed)}.")
     written = sorted(written)
-    # check_in_place allowed only ignored local files, but one ignored only by template/.gitignore, which the write removed, is no longer ignored; say it stays out
-    if stray := sorted(set(attempt(root, ["git", "ls-files", "-z", "--others", "--exclude-standard"])[1].split("\0")) - {"", *written}):
-        print(f"The commit leaves out {', '.join(stray)}, which init did not write.")
     # by path, so the commit holds exactly what init changed; --force keeps a written file that the user's own excludes ignore
     stage = [["git", "add", "-u"], ["git", "--literal-pathspecs", "add", "--force", "--", *written]]
     if run_steps(root, [*stage, ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "-u", "origin", "HEAD"]]) is not None:
