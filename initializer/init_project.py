@@ -194,15 +194,9 @@ def check_in_place(root: Path) -> None:
 
 def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
     """Replace the tracked template checkout with files."""
-    tracked = set(git(root, "ls-files", "-z").split("\0")) - {""}
-    for relative in tracked:  # rendered paths too, so no write follows a tracked symlink
-        (root / relative).unlink()
+    git(root, "rm", "-r", "-q", "--", ".")  # every tracked path, so no write follows a tracked symlink; ignored files stay
     for relative, (data, mode) in files.items():
         write_file(root / relative, data, mode)
-    parents = {parent for relative in tracked - files.keys() for parent in (root / relative).parents if parent != root and root in parent.parents}
-    for parent in sorted(parents, key=lambda p: len(p.parts), reverse=True):
-        if parent.is_dir() and not any(parent.iterdir()):
-            parent.rmdir()
 
 
 GH_TIMEOUT = 30  # seconds: a stalled network must not keep a finished initialization waiting
