@@ -28,9 +28,8 @@ def hide_untracked(c): git(c, "config", "status.showUntrackedFiles", "no"); add_
     (modify_tracked, ARGS, "Taskfile.yml"),
     (add_untracked, ARGS, "notes.txt"),
     (hide_untracked, ARGS, "notes.txt"),
-    (None, [*ARGS, "--repo", "other-repo"], "--repo"),
     (lambda c: git(c, "remote", "remove", "origin"), ARGS, "origin"),
-], ids=["modified-tracked", "untracked", "untracked-hidden-by-config", "repo-differs", "missing-origin"])
+], ids=["modified-tracked", "untracked", "untracked-hidden-by-config", "missing-origin"])
 def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, fake_gh, setup, args, message):
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     checkout = make_checkout(APP_ORIGINS["https"])
@@ -41,6 +40,16 @@ def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, 
     assert message in capsys.readouterr().err
     assert tree_digest(checkout) == before
     assert "feat: initial application" not in git(checkout, "log", "--format=%s") and fake_gh.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize("args", [["--repo", EXAMPLE_REPO], ["--visibility", "public"]])
+def test_in_place_refuses_the_flags_that_apply_only_from_the_template(make_checkout, capsys, fake_gh, args):
+    checkout = make_checkout(APP_ORIGINS["https"])
+    before = tree_digest(checkout)
+    assert main(args, root=checkout) == 1
+    err = capsys.readouterr().err
+    assert args[0] in err and "template" in err
+    assert tree_digest(checkout) == before and fake_gh.read_text(encoding="utf-8") == ""
 
 
 @pytest.mark.parametrize(("path", "rule"), [
