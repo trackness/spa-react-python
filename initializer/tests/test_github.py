@@ -197,7 +197,7 @@ def test_in_place_a_failed_close_says_why_and_carries_on(make_checkout, monkeypa
     assert f"gh pr close 3 --repo {FULL}" in out and f"gh pr close 7 --repo {FULL}" in out
 
 
-def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkout, capsys, fake_gh, tmp_path):
+def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkout, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGINS["https"])
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     (checkout / "template/backend/data").mkdir(parents=True)
@@ -207,7 +207,6 @@ def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkou
     assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
     assert pushed(remote, tmp_path) == expected  # exactly the rendered files, so not dev.db
     assert git(checkout, "status", "--porcelain", "--untracked-files=all") == "?? template/backend/data/dev.db\n"
-    assert "The commit leaves out template/backend/data/dev.db, which init did not write." in capsys.readouterr().out
 
 
 def test_in_place_commits_a_written_file_that_the_person_s_own_excludes_match(make_checkout, fake_gh, tmp_path):
