@@ -163,7 +163,7 @@ def publish_in_place(root: Path, owner: str, repo: str, written: Iterable[str]) 
     listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number", "--jq", ".[].number"]
     # posts the ruleset requiring the project's checks on the default branch
     if run_steps(root, [["gh", "api", f"repos/{full}/rulesets", "--input", ".github/required-checks.json"]]) is not None:
-        print("`main` now requires the project's checks to pass before a merge, and repository admins can bypass that.")
+        print("The default branch now requires the project's checks to pass before a merge, and repository admins can bypass that.")
     # before the push, which puts the application's dependabot.yml on the branch, so every open Dependabot pull request is the template's
     listed = run_steps(root, [listing], f"gh pr close <number> --repo {full}  # each number it printed")
     closed = [number for number in (listed[0].split() if listed else []) if run_steps(root, [["gh", "pr", "close", number, "--repo", full]]) is not None]
