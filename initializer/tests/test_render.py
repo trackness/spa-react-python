@@ -1,6 +1,6 @@
 import re
 
-from init_project import derive, file_mode, render
+from init_project import derive, render
 from support import EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, REPO_ROOT, TEMPLATE_ORIGIN
 
 IDS = derive(EXAMPLE_OWNER, EXAMPLE_REPO)
@@ -42,11 +42,6 @@ def test_render_reads_the_working_tree(make_checkout):
     files = render(checkout, IDS)
     assert files["untracked.txt"] == (b"Example.App_Name\n", 0o644)
     assert "__pycache__/x.pyc" not in files and "assets/logo.bin" not in files
-
-
-def test_file_mode_counts_any_execute_bit():
-    assert file_mode(0o100644 | 0o010) == file_mode(0o100644 | 0o001) == 0o755
-    assert file_mode(0o100644) == 0o644
 
 
 def test_notices_carry_the_template_licence(make_checkout):

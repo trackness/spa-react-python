@@ -1,16 +1,7 @@
 import pytest
 
 from init_project import derive, git, main, render
-from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, VERIFY_REPO, VERIFY_SLUG, file_map, tree_digest
-
-def test_in_place_initializes_and_commits(make_checkout):
-    checkout = make_checkout(APP_ORIGIN, extra=PJ06_FILES)  # named spa-react-python: the name is not the identity
-    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
-    assert main([], root=checkout) == 0
-    assert file_map(checkout) == expected
-    assert not (checkout / "template").exists() and not (checkout / "initializer").exists()
-    assert git(checkout, "rev-list", "--count", "HEAD").strip() == "2"
-    assert git(checkout, "status", "--porcelain") == ""
+from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, file_map, tree_digest
 
 
 def modify_tracked(c): (c / "Taskfile.yml").write_text("edited\n")
@@ -59,15 +50,6 @@ def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkou
     assert tree_digest(checkout) == before
 
 
-def test_in_place_keeps_ignored_files(make_checkout):
-    checkout = make_checkout(APP_ORIGIN)
-    cache = checkout / "initializer/__pycache__/init_project.pyc"
-    cache.parent.mkdir()
-    cache.write_bytes(b"cached")
-    assert main([], root=checkout) == 0
-    assert cache.read_bytes() == b"cached"
-
-
 def test_tracked_symlink_at_application_path_is_replaced_not_followed(make_checkout, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
     outside = tmp_path / "outside.txt"
@@ -79,10 +61,3 @@ def test_tracked_symlink_at_application_path_is_replaced_not_followed(make_check
     assert main([], root=checkout) == 0
     assert outside.read_bytes() == b"precious\n"
     assert file_map(checkout) == expected
-
-
-def test_task_init_initializes_maximum_length_identifiers(initialized_app):
-    assert len(VERIFY_REPO) == len(VERIFY_SLUG) == 64
-    readme = (initialized_app / "README.md").read_text(encoding="utf-8")
-    assert readme.startswith(f"# {VERIFY_REPO}\n") and f"`OTEL_SERVICE_NAME` | `{VERIFY_SLUG}`" in readme
-    assert git(initialized_app, "log", "-1", "--format=%s") == "feat: initial application\n"

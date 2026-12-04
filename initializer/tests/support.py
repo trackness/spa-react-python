@@ -20,7 +20,6 @@ APP_ORIGIN = "https://github.com/Example-Owner/Example.App_Name.git"
 
 VERIFY_OWNER = "Verify-Owner"
 VERIFY_REPO = "Verify.Max_Length-Repository-" + "x" * 35
-VERIFY_SLUG = "verify-max-length-repository-" + "x" * 35
 
 PJ06_FILES = {
     "template/.github/workflows/pj06-fixture.yml": (b"name: SPA Template App\nenv:\n  IMAGE: ghcr.io/spa-template-owner/spa-template-app\n  SLUG: spa-template-app\n", 0o644),
