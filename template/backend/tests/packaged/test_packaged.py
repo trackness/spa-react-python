@@ -182,6 +182,21 @@ def test_telemetry_settings_apply_on_recreate_and_flush_within_the_budget(
     )
 
 
+def test_a_port_set_in_the_env_file_is_published(compose):
+    env_file = APP / ".env"
+    saved = env_file.read_bytes() if env_file.exists() else None
+    try:
+        env_file.write_text("PORT=8123\n", encoding="utf-8")
+        compose(*UP)
+        assert api("GET", "/healthz").json() == {"status": "ok"}
+    finally:
+        if saved is None:
+            env_file.unlink(missing_ok=True)
+        else:
+            env_file.write_bytes(saved)
+    compose(*UP)
+
+
 def test_a_backup_restores_into_a_fresh_volume(compose, tmp_path):
     name = f"Restored {uuid.uuid4()}"
     assert (
