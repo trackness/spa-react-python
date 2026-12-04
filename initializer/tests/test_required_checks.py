@@ -4,13 +4,13 @@ import shutil
 import subprocess
 
 from init_project import derive, main, render
-from support import APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, REPO_ROOT, TEMPLATE_ORIGIN, file_map
+from support import APP_ORIGINS, EXAMPLE_OWNER, EXAMPLE_REPO, REPO_ROOT, file_map
 
 CHECKS = ["checks", "image"]
 POST = f"api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json"
 COMMAND = f"`gh {POST}`"
 REPOSITORY_ADMIN = [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
-ARGS = ["--name", EXAMPLE_NAME]
+ARGS = []
 
 
 def contexts(ruleset: dict) -> list[str]:
@@ -33,7 +33,7 @@ def test_in_place_task_init_posts_the_ruleset_to_origin(make_checkout, fake_gh):
 
 def test_a_refusal_leaves_the_checkout_initialized_and_prints_the_command(make_checkout, monkeypatch, capsys, fake_gh):
     checkout = make_checkout(APP_ORIGINS["https"])
-    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = render(checkout, derive(EXAMPLE_REPO, EXAMPLE_OWNER, EXAMPLE_REPO))
     monkeypatch.setenv("FAKE_GH_STATUS", "1")
     monkeypatch.setenv("FAKE_GH_STDERR", 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n{"message":"second line"}\n')
     assert main(ARGS, root=checkout) == 0
@@ -46,7 +46,7 @@ def test_a_refusal_leaves_the_checkout_initialized_and_prints_the_command(make_c
 
 def test_without_gh_the_checkout_is_initialized_and_the_command_printed(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGINS["https"])
-    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = render(checkout, derive(EXAMPLE_REPO, EXAMPLE_OWNER, EXAMPLE_REPO))
     only_git = tmp_path / "only-git"
     only_git.mkdir()
     (only_git / "git").symlink_to(shutil.which("git"))
@@ -57,13 +57,6 @@ def test_without_gh_the_checkout_is_initialized_and_the_command_printed(make_che
     out = capsys.readouterr().out
     assert "gh is not installed" in out and COMMAND in out
     assert fake_gh.read_text(encoding="utf-8") == ""
-
-
-def test_adjacent_never_runs_gh_and_prints_the_command(make_checkout, capsys, fake_gh):
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    assert main([*ARGS, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_REPO], root=checkout) == 0
-    assert fake_gh.read_text(encoding="utf-8") == ""
-    assert f"\ngh api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json\n" in capsys.readouterr().out
 
 
 def test_the_ruleset_requires_exactly_the_checks_ci_reports():

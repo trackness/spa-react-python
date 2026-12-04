@@ -1,4 +1,5 @@
 import io
+import os
 import shlex
 import sys
 from pathlib import Path
@@ -6,18 +7,13 @@ from pathlib import Path
 import pytest
 
 from init_project import derive, git, main, render
-from support import APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, TEMPLATE_ORIGIN, FakeTerminal, file_map
+from support import APP_ORIGINS, EXAMPLE_OWNER, EXAMPLE_REPO, TEMPLATE_ORIGIN, FakeTerminal, file_map, tree_digest
 
-ADJACENT = ["--name", EXAMPLE_NAME, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_REPO]
+CREATE = f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --template trackness/spa-react-python"
 IN_PLACE = (EXAMPLE_OWNER, EXAMPLE_REPO)  # the owner and repository parse_origin reads from APP_ORIGINS
 FULL = "/".join(IN_PLACE)
 RULESET = f"api repos/{FULL}/rulesets --input .github/required-checks.json"
 LISTING = f"pr list --repo {FULL} --author app/dependabot --state open --json number --jq .[].number"
-
-
-@pytest.fixture
-def no_terminal(monkeypatch):
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
 
 
 def bare(path: Path) -> Path:
@@ -39,17 +35,6 @@ def pushed(remote: Path, tmp_path: Path, branch: str = "main") -> dict[str, tupl
     return file_map(tmp_path / "pushed")
 
 
-def commands(dest: Path, visibility: str) -> str:
-    """The adjacent mode's GitHub work, as init prints it."""
-    return "\n".join([
-        f"gh repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} {visibility} --source {shlex.quote(str(dest))}",
-        "git add -A -f",
-        "git commit -m 'feat: initial application'",
-        "git push -u origin main",
-        f"gh api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json",
-    ])
-
-
 def clone_of_github(checkout: Path, tmp_path: Path, log: Path) -> Path:
     """Make checkout a clone of its GitHub repository whose pushes go to a local bare repository, which logs each push to log."""
     remote = bare(tmp_path / "remote.git")
@@ -57,97 +42,6 @@ def clone_of_github(checkout: Path, tmp_path: Path, log: Path) -> Path:
     git(checkout, "config", "remote.origin.pushurl", str(remote))  # the fetch URL stays the GitHub URL init parses
     log_pushes(remote, log)
     return remote
-
-
-def test_a_missing_owner_is_the_gh_login(make_checkout, monkeypatch, no_terminal, fake_gh):
-    monkeypatch.setenv("FAKE_GH_LOGIN", EXAMPLE_OWNER)
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
-    assert main(["--name", EXAMPLE_NAME, "--repo", EXAMPLE_REPO], root=checkout) == 0
-    assert file_map(checkout.parent / EXAMPLE_SLUG) == expected
-    assert fake_gh.read_text(encoding="utf-8") == "api user --jq .login\n"
-
-
-def test_a_given_owner_never_asks_gh(make_checkout, monkeypatch, fake_gh):
-    monkeypatch.setenv("FAKE_GH_LOGIN", "someone-else")
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    assert main([*ADJACENT, "--github", "no"], root=checkout) == 0
-    assert fake_gh.read_text(encoding="utf-8") == ""
-
-
-@pytest.mark.parametrize("name", ["My App", "My  App"])
-def test_a_missing_repo_is_the_name_with_dashes(make_checkout, no_terminal, name):
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    expected = render(checkout, derive(name, EXAMPLE_OWNER, "my-app"))
-    assert main(["--name", name, "--owner", EXAMPLE_OWNER], root=checkout) == 0
-    assert file_map(checkout.parent / "my-app") == expected
-
-
-def test_a_name_that_makes_no_repository_name_falls_back_to_asking(make_checkout, monkeypatch, capsys):
-    monkeypatch.setattr(sys, "stdin", FakeTerminal(f"{EXAMPLE_REPO}\nno\n"))
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    assert main(["--name", EXAMPLE_NAME, "--owner", EXAMPLE_OWNER], root=checkout) == 0  # GitHub allows no "é" in "example-café-app"
-    captured = capsys.readouterr()
-    assert "could not be turned into a repository name" in captured.err and "repo: " in captured.out
-    assert (checkout.parent / EXAMPLE_SLUG).is_dir()
-
-
-def test_github_public_creates_the_repository_pushes_the_first_commit_then_requires_the_checks(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
-    remote = bare(tmp_path / "remote.git")
-    log_pushes(remote, fake_gh)
-    monkeypatch.setenv("FAKE_GH_REMOTE", str(remote))
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
-    assert main([*ADJACENT, "--github", "public"], root=checkout) == 0
-    dest = checkout.parent / EXAMPLE_SLUG
-    assert fake_gh.read_text(encoding="utf-8").startswith(f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --public --source {dest}\npush\napi repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json\n")
-    assert git(remote, "log", "--format=%s", "main") == "feat: initial application\n"
-    assert pushed(remote, tmp_path) == expected
-    out = capsys.readouterr().out
-    assert f"https://github.com/{EXAMPLE_OWNER}/{EXAMPLE_REPO}" in out and "`main` now requires the project's checks to pass before a merge" in out
-
-
-def test_github_public_commits_a_written_file_that_the_person_s_own_excludes_match(make_checkout, monkeypatch, fake_gh, tmp_path):
-    remote = bare(tmp_path / "remote.git")
-    monkeypatch.setenv("FAKE_GH_REMOTE", str(remote))
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
-    (tmp_path / "excludes").write_text(".python-version\n")
-    git(tmp_path, "config", "--global", "core.excludesFile", str(tmp_path / "excludes"))  # the isolated global config stands in for the person's
-    assert main([*ADJACENT, "--github", "public"], root=checkout) == 0
-    assert "backend/.python-version" in expected and pushed(remote, tmp_path) == expected
-
-
-def test_without_github_or_a_terminal_nothing_is_done_on_github_and_the_commands_are_printed(make_checkout, no_terminal, capsys, fake_gh):
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    assert main(ADJACENT, root=checkout) == 0
-    dest = checkout.parent / EXAMPLE_SLUG
-    assert fake_gh.read_text(encoding="utf-8") == ""
-    assert git(dest, "rev-list", "--all") == ""
-    assert commands(dest, "--private") in capsys.readouterr().out
-
-
-def test_the_github_question_is_asked_again_until_answered(make_checkout, monkeypatch, capsys, fake_gh):
-    monkeypatch.setattr(sys, "stdin", FakeTerminal("yes\nno\n"))
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    assert main(ADJACENT, root=checkout) == 0
-    assert capsys.readouterr().out.count(f"Create github.com/{EXAMPLE_OWNER}/{EXAMPLE_REPO}? [public/private/no]: ") == 2
-    assert fake_gh.read_text(encoding="utf-8") == ""
-
-
-def test_a_failed_repository_creation_keeps_the_application_and_prints_what_remains(make_checkout, monkeypatch, capsys, fake_gh):
-    monkeypatch.setenv("FAKE_GH_STATUS", "1")
-    monkeypatch.setenv("FAKE_GH_STDERR", "GraphQL: Name already exists on this account (createRepository)\nsecond line\n")
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
-    assert main([*ADJACENT, "--github", "private"], root=checkout) == 0
-    dest = checkout.parent / EXAMPLE_SLUG
-    assert file_map(dest) == expected
-    assert git(dest, "rev-list", "--all") == ""
-    assert fake_gh.read_text(encoding="utf-8") == f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --private --source {dest}\n"
-    out = capsys.readouterr().out
-    assert "GraphQL: Name already exists on this account (createRepository)\nsecond line" in out
-    assert commands(dest, "--private") in out
 
 
 def test_in_place_without_a_name_uses_the_repository_name(make_checkout, monkeypatch, capsys):
@@ -162,9 +56,9 @@ def test_in_place_without_a_name_uses_the_repository_name(make_checkout, monkeyp
 def test_in_place_closes_the_template_dependabot_pull_requests_then_commits_and_pushes(make_checkout, monkeypatch, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGINS["https"])
     remote = clone_of_github(checkout, tmp_path, fake_gh)
-    expected = render(checkout, derive(EXAMPLE_NAME, *IN_PLACE))
+    expected = render(checkout, derive(EXAMPLE_REPO, *IN_PLACE))
     monkeypatch.setenv("FAKE_GH_PRS", "3 7")
-    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    assert main([], root=checkout) == 0
     log = fake_gh.read_text(encoding="utf-8")
     assert log.startswith(f"{RULESET}\n")
     assert log.endswith(f"\n{LISTING}\npr close 3 --repo {FULL}\npr close 7 --repo {FULL}\npush\n")
@@ -177,7 +71,7 @@ def test_in_place_on_a_branch_that_is_not_the_default_still_closes_the_template_
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     git(checkout, "switch", "-q", "-c", "initialize")
     monkeypatch.setenv("FAKE_GH_PRS", "3")
-    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    assert main([], root=checkout) == 0
     assert fake_gh.read_text(encoding="utf-8").endswith(f"\n{LISTING}\npr close 3 --repo {FULL}\npush\n")
     assert git(remote, "log", "-1", "--format=%s", "initialize") == "feat: initial application\n"
     assert git(checkout, "rev-parse", "--abbrev-ref", "initialize@{upstream}") == "origin/initialize\n"  # a new work branch tracks what was pushed
@@ -189,7 +83,7 @@ def test_in_place_a_failed_close_says_why_and_carries_on(make_checkout, monkeypa
     monkeypatch.setenv("FAKE_GH_PRS", "3 7")
     monkeypatch.setenv("FAKE_GH_FAIL_ON", "pr close")
     monkeypatch.setenv("FAKE_GH_STDERR", "GraphQL: Resource not accessible by integration (closePullRequest)\n")
-    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    assert main([], root=checkout) == 0
     assert fake_gh.read_text(encoding="utf-8").endswith(f"\npr close 3 --repo {FULL}\npr close 7 --repo {FULL}\npush\n")
     assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
     out = capsys.readouterr().out
@@ -202,8 +96,8 @@ def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkou
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     (checkout / "template/backend/data").mkdir(parents=True)
     (checkout / "template/backend/data/dev.db").write_text("local\n")  # template/.gitignore ignores it; the application's .gitignore will not
-    expected = render(checkout, derive(EXAMPLE_NAME, *IN_PLACE))
-    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    expected = render(checkout, derive(EXAMPLE_REPO, *IN_PLACE))
+    assert main([], root=checkout) == 0
     assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
     assert pushed(remote, tmp_path) == expected  # exactly the rendered files, so not dev.db
     assert git(checkout, "status", "--porcelain", "--untracked-files=all") == "?? template/backend/data/dev.db\n"
@@ -213,9 +107,9 @@ def test_in_place_commits_a_written_file_that_the_person_s_own_excludes_match(ma
     checkout = make_checkout(APP_ORIGINS["https"])
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     (checkout / ".git/info/exclude").write_text(".python-version\n")
-    expected = render(checkout, derive(EXAMPLE_NAME, *IN_PLACE))
+    expected = render(checkout, derive(EXAMPLE_REPO, *IN_PLACE))
     assert "backend/.python-version" in expected
-    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    assert main([], root=checkout) == 0
     assert pushed(remote, tmp_path) == expected
 
 
@@ -225,7 +119,7 @@ def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monk
     monkeypatch.setenv("FAKE_GH_STATUS", "1")  # every gh call fails, so the pull requests are not listed either
     monkeypatch.setenv("FAKE_GH_STDERR", "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n")
     monkeypatch.setenv("FAKE_GH_PRS", "3")
-    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    assert main([], root=checkout) == 0
     assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
     assert fake_gh.read_text(encoding="utf-8").endswith(f"\n{LISTING}\npush\n")
     out = capsys.readouterr().out
@@ -239,30 +133,94 @@ def test_in_place_a_rejected_push_gives_git_s_reason_after_the_pull_requests_are
     tree = git(remote, "rev-parse", "main^{tree}").strip()
     git(remote, "update-ref", "refs/heads/main", git(remote, "commit-tree", tree, "-p", "main", "-m", "docs: a change made on GitHub").strip())
     monkeypatch.setenv("FAKE_GH_PRS", "3")
-    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    assert main([], root=checkout) == 0
     assert fake_gh.read_text(encoding="utf-8").endswith(f"\npr close 3 --repo {FULL}\n")  # and no push
     out = capsys.readouterr().out
     assert "`git push -u origin HEAD` failed" in out and "! [rejected]" in out
     assert "\ngit push -u origin HEAD\n" in out and "gh pr close" not in out
 
 
-def test_a_failed_first_push_skips_the_ruleset(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
-    monkeypatch.setenv("FAKE_GH_REMOTE", str(tmp_path / "missing.git"))
-    checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
-    assert main([*ADJACENT, "--github", "public"], root=checkout) == 0
-    dest = checkout.parent / EXAMPLE_SLUG
-    assert fake_gh.read_text(encoding="utf-8") == f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --public --source {dest}\n"
-    assert git(dest, "log", "--format=%s") == "feat: initial application\n"
-    assert capsys.readouterr().out.endswith(f":\ngit push -u origin main\ngh api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json\n")
-
-
 def test_in_place_failed_push_keeps_the_commit_and_prints_the_push(make_checkout, capsys):
     checkout = make_checkout(APP_ORIGINS["https"])  # no push URL: the test guard refuses https://github.com at once
-    expected = render(checkout, derive(EXAMPLE_NAME, *IN_PLACE))
-    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    expected = render(checkout, derive(EXAMPLE_REPO, *IN_PLACE))
+    assert main([], root=checkout) == 0
     assert file_map(checkout) == expected
     assert git(checkout, "log", "-1", "--format=%s") == "feat: initial application\n"
     assert git(checkout, "status", "--porcelain") == ""
     out = capsys.readouterr().out
     assert "`git push -u origin HEAD` failed (fatal: transport 'https' not allowed)" in out
     assert out.endswith(":\ngit push -u origin HEAD\n")
+
+
+def from_template(make_checkout, monkeypatch) -> Path:
+    """A clone of the template, whose copy GitHub's template button makes is that clone, with gh signed in as EXAMPLE_OWNER."""
+    checkout = make_checkout(TEMPLATE_ORIGIN)
+    monkeypatch.setenv("FAKE_GH_LOGIN", EXAMPLE_OWNER)
+    monkeypatch.setenv("FAKE_GH_TEMPLATE_CLONE_SOURCE", str(checkout))
+    return checkout
+
+
+@pytest.mark.parametrize(("args", "stdin", "visibility"), [
+    (["--repo", EXAMPLE_REPO, "--visibility", "public"], io.StringIO(""), "public"),
+    ([], FakeTerminal(f"{EXAMPLE_REPO}\nyes\nprivate\n"), "private"),
+], ids=["flags", "prompts"])
+def test_from_the_template_creates_the_repository_then_initializes_and_pushes_its_clone(make_checkout, monkeypatch, capsys, fake_gh, tmp_path, args, stdin, visibility):
+    monkeypatch.setattr(sys, "stdin", stdin)
+    checkout = from_template(make_checkout, monkeypatch)
+    remote = bare(tmp_path / "remote.git")
+    monkeypatch.setenv("FAKE_GH_REMOTE", str(remote))
+    expected = render(checkout, derive(EXAMPLE_REPO, EXAMPLE_OWNER, EXAMPLE_REPO))
+    before = tree_digest(checkout)
+    assert main(args, root=checkout) == 0
+    assert tree_digest(checkout) == before
+    assert f"\n{CREATE} --{visibility} --clone\n{RULESET}\n" in fake_gh.read_text(encoding="utf-8")
+    assert file_map(checkout.parent / EXAMPLE_REPO) == expected
+    assert pushed(remote, tmp_path) == expected
+    assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
+    if args == []:
+        out = capsys.readouterr().out
+        assert "repo: " in out and out.count("Visibility [public/private]: ") == 2
+
+
+@pytest.mark.parametrize(("args", "stdin", "flag"), [
+    ([], io.StringIO(""), "--repo"),
+    ([], FakeTerminal(""), "--repo"),
+    (["--repo", EXAMPLE_REPO], io.StringIO(""), "--visibility"),
+], ids=["no-terminal", "end-of-input", "no-visibility"])
+def test_from_the_template_a_missing_answer_names_its_flag(make_checkout, monkeypatch, capsys, fake_gh, args, stdin, flag):
+    monkeypatch.setattr(sys, "stdin", stdin)
+    checkout = from_template(make_checkout, monkeypatch)
+    before = tree_digest(checkout.parent)
+    assert main(args, root=checkout) == 1
+    assert flag in capsys.readouterr().err
+    assert tree_digest(checkout.parent) == before and "repo create" not in fake_gh.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("setup", "repo", "message"), [
+    (lambda c, m: m.delenv("FAKE_GH_LOGIN"), EXAMPLE_REPO, "gh is not signed in"),
+    (lambda c, m: (c.parent / EXAMPLE_REPO).mkdir(), EXAMPLE_REPO, EXAMPLE_REPO),
+    (None, "a..b", "--repo"),
+    (None, "my__app", "--repo"),
+], ids=["gh-not-signed-in", "destination-exists", "invalid-repo", "invalid-slug"])
+def test_from_the_template_rejections_create_nothing(make_checkout, monkeypatch, capsys, fake_gh, setup, repo, message):
+    checkout = from_template(make_checkout, monkeypatch)
+    if setup:
+        setup(checkout, monkeypatch)
+    before = tree_digest(checkout.parent)
+    assert main(["--repo", repo, "--visibility", "private"], root=checkout) == 1
+    assert message in capsys.readouterr().err
+    assert tree_digest(checkout.parent) == before and "repo create" not in fake_gh.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("setup", "remaining"), [
+    (lambda m: m.setenv("FAKE_GH_FAIL_ON", "repo create"), f"gh {CREATE} --private --clone"),
+    (lambda m: m.setenv("FAKE_GH_TEMPLATE_CLONE_SOURCE", "/nonexistent"), f"git clone https://github.com/{EXAMPLE_OWNER}/{EXAMPLE_REPO}.git"),
+], ids=["create-failed", "clone-failed"])
+def test_from_the_template_a_failed_create_says_why_and_prints_what_remains(make_checkout, monkeypatch, capsys, setup, remaining):
+    checkout = from_template(make_checkout, monkeypatch)
+    monkeypatch.setenv("FAKE_GH_STDERR", "GraphQL: Name already exists on this account (createRepository)\n")
+    setup(monkeypatch)
+    assert main(["--repo", EXAMPLE_REPO, "--visibility", "private"], root=checkout) == 1
+    err = capsys.readouterr().err
+    assert ("Name already exists" if "FAKE_GH_FAIL_ON" in os.environ else "/nonexistent") in err
+    assert f"\n{remaining}\ncd {EXAMPLE_REPO}\ntask init" in err

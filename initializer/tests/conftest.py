@@ -29,18 +29,23 @@ def isolated_git(monkeypatch, tmp_path_factory):
 
 # logs its arguments on one line, then the --input file's contents; FAKE_GH_STDERR and FAKE_GH_STATUS set how it answers,
 # and FAKE_GH_FAIL_ON (such as "pr close") fails only that subcommand, with FAKE_GH_STDERR;
-# `api user` prints FAKE_GH_LOGIN, `pr list` prints the numbers in FAKE_GH_PRS, and `repo create --source <dir>`
-# adds a remote origin to <dir> pointing at FAKE_GH_REMOTE, a local bare repository
+# `api user` prints FAKE_GH_LOGIN, `pr list` prints the numbers in FAKE_GH_PRS, and `repo create <o>/<r> ...` prints the
+# repository's URL, clones FAKE_GH_TEMPLATE_CLONE_SOURCE into ./<r> with origin https://github.com/<o>/<r>.git and,
+# if FAKE_GH_REMOTE (a local bare repository) is set, that as its push URL
 FAKE_GH = r"""#!/bin/sh
 printf '%s\n' "$*" >> {log}
 case "$1 $2" in "$FAKE_GH_FAIL_ON") printf '%s' "$FAKE_GH_STDERR" >&2; exit 1 ;; esac
 case "$1 $2" in
   "api user") printf '%s\n' "$FAKE_GH_LOGIN" ;;
   "pr list") printf '%s\n' $FAKE_GH_PRS ;;
+  "repo create")
+    printf 'https://github.com/%s\n' "$3"
+    git clone -q "$FAKE_GH_TEMPLATE_CLONE_SOURCE" "${{3#*/}}" || exit 1
+    git -C "${{3#*/}}" remote set-url origin "https://github.com/$3.git"
+    [ -z "$FAKE_GH_REMOTE" ] || git -C "${{3#*/}}" config remote.origin.pushurl "$FAKE_GH_REMOTE" ;;
 esac
 while [ "$#" -gt 0 ]; do
   if [ "$1" = --input ]; then cat "$2" >> {log}; fi
-  if [ "$1" = --source ] && [ -n "$FAKE_GH_REMOTE" ]; then git -C "$2" remote add origin "$FAKE_GH_REMOTE"; fi
   shift
 done
 printf '%s' "$FAKE_GH_STDERR" >&2

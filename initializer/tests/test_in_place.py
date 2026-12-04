@@ -3,34 +3,20 @@ import sys
 
 import pytest
 
-from init_project import SENTINEL_TEXT, derive, git, main, render
-from support import (APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, PJ06_FILES,
-                     TEMPLATE_ORIGINS, VERIFY_REPO, VERIFY_SLUG, file_map, tree_digest)
+from init_project import derive, git, main, render
+from support import APP_ORIGINS, EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, VERIFY_REPO, VERIFY_SLUG, file_map, tree_digest
 
-ARGS = ["--name", EXAMPLE_NAME]
+ARGS = []
 
 
 def test_in_place_initializes_and_commits(make_checkout):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)  # named spa-react-python: the name is not the identity
-    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = render(checkout, derive(EXAMPLE_REPO, EXAMPLE_OWNER, EXAMPLE_REPO))
     assert main(ARGS, root=checkout) == 0
     assert file_map(checkout) == expected
     assert not (checkout / "template").exists() and not (checkout / "initializer").exists()
     assert git(checkout, "rev-list", "--count", "HEAD").strip() == "2"
     assert git(checkout, "status", "--porcelain") == ""
-
-
-@pytest.mark.parametrize("form", ["https", "scp", "ssh"])
-def test_both_paths_write_identical_application_files(make_checkout, form):
-    template = make_checkout(TEMPLATE_ORIGINS[form], dirname="template-clone", extra=PJ06_FILES)
-    application = make_checkout(APP_ORIGINS[form], extra=PJ06_FILES)
-    assert main([*ARGS, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_REPO], root=template) == 0
-    assert main(ARGS, root=application) == 0
-    adjacent = file_map(template.parent / EXAMPLE_SLUG)
-    assert adjacent == file_map(application)
-    assert {"AGENTS.md", "Taskfile.yml", ".github/workflows/pj06-fixture.yml"} <= adjacent.keys()
-    assert not any(p.startswith(("template/", "initializer/")) or p.endswith(".tmpl") or p == "LICENSE" for p in adjacent)
-    assert not any(SENTINEL_TEXT.search(data) for data, _ in adjacent.values())
 
 
 def modify_tracked(c): (c / "Taskfile.yml").write_text("edited\n")
@@ -42,11 +28,9 @@ def hide_untracked(c): git(c, "config", "status.showUntrackedFiles", "no"); add_
     (modify_tracked, ARGS, "Taskfile.yml"),
     (add_untracked, ARGS, "notes.txt"),
     (hide_untracked, ARGS, "notes.txt"),
-    (None, [*ARGS, "--owner", "someone-else"], "--owner"),
     (None, [*ARGS, "--repo", "other-repo"], "--repo"),
-    (None, [*ARGS, "--github", "public"], "--github: applies only when init creates the repository"),
-    (None, ["--name", "a<b"], "--name"),
-], ids=["modified-tracked", "untracked", "untracked-hidden-by-config", "owner-differs", "repo-differs", "github-given", "invalid-name"])
+    (lambda c: git(c, "remote", "remove", "origin"), ARGS, "origin"),
+], ids=["modified-tracked", "untracked", "untracked-hidden-by-config", "repo-differs", "missing-origin"])
 def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, fake_gh, setup, args, message):
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     checkout = make_checkout(APP_ORIGINS["https"])
@@ -90,7 +74,7 @@ def test_tracked_symlink_at_application_path_is_replaced_not_followed(make_check
     (checkout / "README.md").unlink()
     (checkout / "README.md").symlink_to(outside)
     git(checkout, "commit", "-qam", "chore: link the README outside the checkout")
-    expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = render(checkout, derive(EXAMPLE_REPO, EXAMPLE_OWNER, EXAMPLE_REPO))
     assert main(ARGS, root=checkout) == 0
     assert outside.read_bytes() == b"precious\n"
     assert file_map(checkout) == expected
