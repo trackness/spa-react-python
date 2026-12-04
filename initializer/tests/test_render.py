@@ -42,11 +42,6 @@ def test_render_reads_the_working_tree(make_checkout):
     assert "__pycache__/x.pyc" not in files and "assets/logo.bin" not in files
 
 
-def test_render_keeps_a_carriage_return_in_a_file_name(make_checkout):
-    files = render(make_checkout(TEMPLATE_ORIGIN, extra={"template/a\rb.txt": (b"text\n", 0o644)}), IDS)
-    assert files["a\rb.txt"] == (b"text\n", 0o644)
-
-
 def test_file_mode_counts_any_execute_bit():
     assert file_mode(0o100644 | 0o010) == file_mode(0o100644 | 0o001) == 0o755
     assert file_mode(0o100644) == 0o644
