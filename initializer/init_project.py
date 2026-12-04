@@ -4,10 +4,9 @@ import argparse
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -180,22 +179,11 @@ def write_file(path: Path, data: bytes, mode: int) -> None:
 
 
 def write_adjacent(dest: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
-    """Create dest as a fresh repository holding files; remove dest again if anything fails."""
+    """Create dest as a fresh repository holding files."""
     dest.mkdir()
-    try:
-        git(dest, "init", "--initial-branch=main")
-        for relative, (data, mode) in files.items():
-            write_file(dest / relative, data, mode)
-    except BaseException:
-        try:
-            shutil.rmtree(dest)
-        except BaseException as error:  # the cleanup error must not replace the original one
-            print(f"Could not remove {dest}: {str(error) or type(error).__name__}. Remove it by hand.", file=sys.stderr)
-        raise
-
-
-# printed for the user when the automatic rollback fails; the automatic rollback runs only the restore
-ROLLBACK_COMMANDS = (("restore", "--source=HEAD", "--staged", "--worktree", "--", "."), ("clean", "-fd"))
+    git(dest, "init", "--initial-branch=main")
+    for relative, (data, mode) in files.items():
+        write_file(dest / relative, data, mode)
 
 
 def check_in_place(root: Path) -> None:
@@ -205,66 +193,16 @@ def check_in_place(root: Path) -> None:
 
 
 def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
-    """Replace the tracked template checkout with files; on any failure restore it from HEAD."""
+    """Replace the tracked template checkout with files."""
     tracked = set(git(root, "ls-files", "-z").split("\0")) - {""}
-    for relative in tracked:
-        if (root / relative).is_dir(follow_symlinks=False):
-            raise InitError(f"{relative}: is a submodule, and in-place initialization does not support submodules. Remove it with `git rm {relative}`, commit, then run init again.")
-    for relative in files:
-        if blocker := next((parent for parent in reversed((root / relative).parents) if root in parent.parents and os.path.lexists(parent) and not parent.is_dir(follow_symlinks=False)), None):
-            raise InitError(f"{relative}: {blocker.relative_to(root)} on this path is a file or a symbolic link where the application needs a directory, and init neither writes through nor replaces it. Move or delete it, then run init again.")
-        if (root / relative).is_dir(follow_symlinks=False):
-            raise InitError(f"{relative}: a directory sits where the application needs this file. Move or delete it, and commit if it holds tracked files, then run init again.")
-        if relative not in tracked and os.path.lexists(root / relative):
-            raise InitError(f"{relative}: an untracked or ignored local file is where the application needs this file. Move or delete it, then run init again.")
-    new = files.keys() - tracked
-    # the directories this run will create, so a rollback removes exactly those and nothing a user already had
-    created = {parent for relative in new for parent in (root / relative).parents if root in parent.parents and not os.path.lexists(parent)}
-    try:
-        for relative in tracked:  # rendered paths too, so no write follows a tracked symlink
-            (root / relative).unlink()
-        for relative, (data, mode) in files.items():
-            write_file(root / relative, data, mode)
-        parents = {parent for relative in tracked - files.keys() for parent in (root / relative).parents if parent != root and root in parent.parents}
-        for parent in sorted(parents, key=lambda p: len(p.parts), reverse=True):
-            if parent.is_dir() and not any(parent.iterdir()):
-                parent.rmdir()
-    except BaseException:
-        failures: list[str] = []
-        leftover = ""
-        try:
-            try:
-                for relative in new:  # validation found nothing here, so the run wrote it
-                    _attempt(failures, (root / relative).unlink, missing_ok=True)
-                for directory in sorted(created, key=lambda p: len(p.parts), reverse=True):
-                    if os.path.lexists(directory):  # rmdir only: a directory holding anything else stays
-                        _attempt(failures, directory.rmdir)
-            finally:  # the restore alone, since git clean -fd would also delete a user's empty untracked directory
-                _attempt(failures, git, root, *ROLLBACK_COMMANDS[0])
-            leftover = git(root, "status", "--porcelain", "--untracked-files=normal").rstrip("\n")
-        except BaseException as error:  # anything between the steps, even a second Ctrl-C, is reported, not raised
-            failures.append(str(error) or type(error).__name__)
-        if leftover:
-            failures.append(f"the checkout still differs from HEAD:\n{leftover}")
-        if failures:
-            deleted = "the untracked entries listed above (marked ??) and any empty untracked directory" if leftover else "every untracked file and directory"
-            print(
-                "The rollback failed:", *failures,
-                f"`git clean -fd` deletes {deleted}, so move any you want to keep first. Restore the checkout with:",
-                *(f"git {' '.join(command)}" for command in ROLLBACK_COMMANDS), sep="\n", file=sys.stderr,
-            )
-        else:
-            print("The write failed; the checkout was restored to HEAD.", file=sys.stderr)
-        raise
-
-
-def _attempt[T](failures: list[str], step: Callable[..., T], *args: object, **kwargs: object) -> T | None:
-    """Run one rollback step, recording its error instead of raising it, so the later steps still run."""
-    try:
-        return step(*args, **kwargs)
-    except BaseException as error:  # even a second Ctrl-C must not skip the restore or hide the recovery commands
-        failures.append(str(error) or type(error).__name__)
-        return None
+    for relative in tracked:  # rendered paths too, so no write follows a tracked symlink
+        (root / relative).unlink()
+    for relative, (data, mode) in files.items():
+        write_file(root / relative, data, mode)
+    parents = {parent for relative in tracked - files.keys() for parent in (root / relative).parents if parent != root and root in parent.parents}
+    for parent in sorted(parents, key=lambda p: len(p.parts), reverse=True):
+        if parent.is_dir() and not any(parent.iterdir()):
+            parent.rmdir()
 
 
 GH_TIMEOUT = 30  # seconds: a stalled network must not keep a finished initialization waiting
