@@ -132,7 +132,7 @@ def runtime_config() -> dict:
     )
 
 
-def test_telemetry_settings_apply_on_recreate_and_flush_within_the_budget(
+def test_env_file_settings_apply_on_recreate_and_flush_within_the_budget(
     compose, inspect
 ):
     env_file = APP / ".env"
@@ -152,7 +152,8 @@ def test_telemetry_settings_apply_on_recreate_and_flush_within_the_budget(
         env_file.write_text(
             "FRONTEND_OTEL_TRACES_ENDPOINT=https://otel.example.test/v1/traces\n"
             "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318\n"
-            "OTEL_EXPORTER_OTLP_TIMEOUT=30\n",
+            "OTEL_EXPORTER_OTLP_TIMEOUT=30\n"
+            "PORT=8123\n",
             encoding="utf-8",
         )
         compose(*UP)
@@ -180,21 +181,6 @@ def test_telemetry_settings_apply_on_recreate_and_flush_within_the_budget(
         runtime_config()["telemetry"]["tracesEndpoint"]
         != "https://otel.example.test/v1/traces"
     )
-
-
-def test_a_port_set_in_the_env_file_is_published(compose):
-    env_file = APP / ".env"
-    saved = env_file.read_bytes() if env_file.exists() else None
-    try:
-        env_file.write_text("PORT=8123\n", encoding="utf-8")
-        compose(*UP)
-        assert api("GET", "/healthz").json() == {"status": "ok"}
-    finally:
-        if saved is None:
-            env_file.unlink(missing_ok=True)
-        else:
-            env_file.write_bytes(saved)
-        compose(*UP)
 
 
 def test_a_backup_restores_into_a_fresh_volume(compose, tmp_path):
