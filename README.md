@@ -42,7 +42,7 @@ task init
 
 Before writing anything, init checks that the working tree is clean and that the owner and repository follow the rules under [Identifiers](#identifiers).
 
-It then removes every tracked file, writes the application in their place and, through `gh`, requires the application's checks, `checks` and `image`, to pass before a merge into the default branch, which repository admins can bypass. It closes the template's open Dependabot pull requests, commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
+It then removes every tracked file, writes the application in their place and, through `gh`, requires the application's checks, `checks` and `image`, to pass before a merge into the default branch, which repository admins can bypass. GitHub Free allows that only for a public repository; for a private one, init says so and carries on. It closes the template's open Dependabot pull requests, commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
 
 Nothing is rolled back: a run that fails while writing stops with an error and leaves what it wrote. Running init again is then refused, from the template clone because `../<repo>` exists and in the application's clone because its working tree is not clean; `git reset --hard && git clean -fd` there undoes the partial write.
 
