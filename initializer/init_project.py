@@ -8,7 +8,6 @@ import subprocess
 import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 IMAGE_SENTINEL = "ghcr.io/spa-template-owner/spa-template-app"
@@ -220,36 +219,24 @@ def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[st
 
 
 def publish_in_place(root: Path, owner: str, repo: str, written: Iterable[str]) -> None:
-    """Require the checks, record Dependabot's open pull requests, commit and push exactly what init changed, then close those pull requests; a failure stops only the steps that depend on it."""
+    """Require the checks, close the template's Dependabot pull requests, then commit and push exactly what init changed; a failure stops only the steps that depend on it."""
     full = f"{owner}/{repo}"
-    # once the push puts the application's dependabot.yml on the default branch, Dependabot opens its own pull requests, so a list run later must stop before it
-    before = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number", "--jq", ".[].number", "--search", f"created:<{before}"]
-    close = f"gh pr close <number> --repo {full}"
-    branch = attempt(root, ["git", "branch", "--show-current"])[1].strip()
-    on_default = attempt(root, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])[1].strip() == f"origin/{branch}"
-    numbers: list[str] = []
+    listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number", "--jq", ".[].number"]
     if run_steps(root, [checks_command(owner, repo)]) is not None:
         print(REQUIRED)
-    if (listed := run_steps(root, [listing], f"{close}  # each number it printed, once this commit is on the default branch; only those opened before this push are the template's")) is not None:
-        numbers = listed[0].split()
+    # before the push, which puts the application's dependabot.yml on the branch, so every open Dependabot pull request is the template's
+    listed = run_steps(root, [listing], f"gh pr close <number> --repo {full}  # each number it printed")
+    closed = [number for number in (listed[0].split() if listed else []) if run_steps(root, [["gh", "pr", "close", number, "--repo", full]]) is not None]
+    if closed:
+        print(f"Closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in closed)}.")
     written = sorted(written)
     # check_in_place allowed only ignored local files, but one ignored only by template/.gitignore, which the write removed, is no longer ignored; say it stays out
     if stray := sorted(set(attempt(root, ["git", "ls-files", "-z", "--others", "--exclude-standard"])[1].split("\0")) - {"", *written}):
         print(f"The commit leaves out {', '.join(stray)}, which init did not write.")
-    closes = [["gh", "pr", "close", number, "--repo", full] for number in numbers]
     # by path, so the commit holds exactly what init changed; --force keeps a written file that the user's own excludes ignore
     stage = [["git", "add", "-u"], ["git", "--literal-pathspecs", "add", "--force", "--", *written]]
-    after_merge = "" if on_default else f"  # once {branch} is merged into the default branch"
-    if run_steps(root, [*stage, ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "-u", "origin", "HEAD"]], *(shlex.join(command) + after_merge for command in closes)) is None:
-        return
-    closed = [number for number, command in zip(numbers, closes) if on_default and run_steps(root, [command]) is not None]
-    print(f"Committed the initialization and pushed it to origin's {branch}" + (f", and closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in closed)}" if closed else "") + ".")
-    if not on_default:
-        if closes:
-            print(f"`{branch}` is not origin's default branch, so no pull request was closed; what remains is merging it into the default branch, then running:", *map(shlex.join, closes), sep="\n")
-        else:
-            print(f"`{branch}` is not origin's default branch, so what remains is merging it into the default branch.")
+    if run_steps(root, [*stage, ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "-u", "origin", "HEAD"]]) is not None:
+        print("Committed the initialization and pushed it to origin.")
 
 
 def _run(argv: Sequence[str] | None, root: Path) -> None:
