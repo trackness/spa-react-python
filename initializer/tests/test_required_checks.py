@@ -33,7 +33,7 @@ def test_in_place_task_init_posts_the_ruleset_to_origin(make_checkout, fake_gh):
 
 def test_a_refusal_leaves_the_checkout_initialized_and_prints_the_command(make_checkout, monkeypatch, capsys, fake_gh):
     checkout = make_checkout(APP_ORIGINS["https"])
-    expected = render(checkout, derive(EXAMPLE_REPO, EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     monkeypatch.setenv("FAKE_GH_STATUS", "1")
     monkeypatch.setenv("FAKE_GH_STDERR", 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n{"message":"second line"}\n')
     assert main(ARGS, root=checkout) == 0
@@ -46,7 +46,7 @@ def test_a_refusal_leaves_the_checkout_initialized_and_prints_the_command(make_c
 
 def test_without_gh_the_checkout_is_initialized_and_the_command_printed(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGINS["https"])
-    expected = render(checkout, derive(EXAMPLE_REPO, EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     only_git = tmp_path / "only-git"
     only_git.mkdir()
     (only_git / "git").symlink_to(shutil.which("git"))

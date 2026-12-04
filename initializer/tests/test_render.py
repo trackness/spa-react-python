@@ -1,21 +1,21 @@
 import pytest
 
 from init_project import SENTINEL_TEXT, InitError, derive, file_mode, git, render
-from support import EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, REPO_ROOT, TEMPLATE_ORIGIN
+from support import EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, REPO_ROOT, TEMPLATE_ORIGIN
 
-IDS = derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO)
+IDS = derive(EXAMPLE_OWNER, EXAMPLE_REPO)
 
 
 def test_render_reroots_template_and_renames_agents(make_checkout):
     files = render(make_checkout(TEMPLATE_ORIGIN), IDS)
     assert {"README.md", "AGENTS.md", "Taskfile.yml", "THIRD-PARTY-NOTICES", ".gitignore"} <= files.keys()
     assert not any(p.startswith(("template/", "initializer/")) or p.endswith(".tmpl") for p in files)
-    assert files["README.md"][0].startswith("# Example Café App\n".encode())
+    assert files["README.md"][0].startswith(b"# Example.App_Name\n")
 
 
 def test_render_substitutes_image_before_name_and_slug(make_checkout):
     files = render(make_checkout(TEMPLATE_ORIGIN, extra=PJ06_FILES), IDS)
-    expected = "name: Example Café App\nenv:\n  IMAGE: ghcr.io/example-owner/example.app_name\n  SLUG: example-app-name\n"
+    expected = "name: Example.App_Name\nenv:\n  IMAGE: ghcr.io/example-owner/example.app_name\n  SLUG: example-app-name\n"
     assert files[".github/workflows/pj06-fixture.yml"] == (expected.encode(), 0o644)
 
 
@@ -38,7 +38,7 @@ def test_render_reads_the_working_tree(make_checkout):
     (checkout / "template/__pycache__/x.pyc").write_bytes(b"\0")
     (checkout / "template/assets/logo.bin").unlink()
     files = render(checkout, IDS)
-    assert files["untracked.txt"] == ("Example Café App\n".encode(), 0o644)
+    assert files["untracked.txt"] == (b"Example.App_Name\n", 0o644)
     assert "__pycache__/x.pyc" not in files and "assets/logo.bin" not in files
 
 

@@ -51,10 +51,11 @@ def _derive_slug(flag: str, repo: str, advice: str | None = None) -> str:
     return slug
 
 
-def derive(name: str, owner: str, repo: str) -> Identifiers:
-    _check_segment("--owner", owner)
-    _check_segment("--repo", repo)
-    return Identifiers(name, _derive_slug("--repo", repo), f"ghcr.io/{owner.lower()}/{repo.lower()}")
+def derive(owner: str, repo: str, owner_label: str = "owner", repo_label: str = "--repo", advice: str | None = None) -> Identifiers:
+    """The application's identifiers; its name is the repository's name exactly as given."""
+    _check_segment(owner_label, owner, advice)
+    _check_segment(repo_label, repo, advice)
+    return Identifiers(repo, _derive_slug(repo_label, repo, advice), f"ghcr.io/{owner.lower()}/{repo.lower()}")
 
 
 def redact(url: str) -> str:
@@ -225,7 +226,7 @@ def from_template(root: Path, repo: str | None, visibility: str | None) -> Path:
     owner = login.strip()
     if not owner:
         raise InitError(f"gh is not signed in ({reason or 'it named no account'}). Run `gh auth login`, then run init again.")
-    derive(repo, owner, repo)
+    derive(owner, repo)
     dest = root.parent / repo
     if os.path.lexists(dest):
         raise InitError(f"{dest}: already exists. Remove it or choose a different --repo.")
@@ -251,10 +252,7 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
         raise InitError(f"--repo: {args.repo!r} differs from origin's {repo!r}, and an in-place initialization takes it from origin. Drop --repo, or change origin with `git remote set-url origin <url>`.")
     check_in_place(root)
     advice = "An in-place initialization takes the owner and repository from origin, so rename or transfer the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
-    _check_segment("origin's owner", owner, advice)
-    _check_segment("origin's repository", repo, advice)
-    _derive_slug("origin's repository", repo, advice)
-    ids = derive(repo, owner, repo)
+    ids = derive(owner, repo, "origin's owner", "origin's repository", advice)
     files = render(root, ids)
     write_in_place(root, files)
     print(f"Initialized {root} in place as {ids.image}.")  # before gh, which may wait on the network

@@ -11,7 +11,7 @@ ARGS = []
 
 def test_in_place_initializes_and_commits(make_checkout):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)  # named spa-react-python: the name is not the identity
-    expected = render(checkout, derive(EXAMPLE_REPO, EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     assert main(ARGS, root=checkout) == 0
     assert file_map(checkout) == expected
     assert not (checkout / "template").exists() and not (checkout / "initializer").exists()
@@ -74,7 +74,7 @@ def test_tracked_symlink_at_application_path_is_replaced_not_followed(make_check
     (checkout / "README.md").unlink()
     (checkout / "README.md").symlink_to(outside)
     git(checkout, "commit", "-qam", "chore: link the README outside the checkout")
-    expected = render(checkout, derive(EXAMPLE_REPO, EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     assert main(ARGS, root=checkout) == 0
     assert outside.read_bytes() == b"precious\n"
     assert file_map(checkout) == expected

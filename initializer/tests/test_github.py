@@ -47,7 +47,7 @@ def clone_of_github(checkout: Path, tmp_path: Path, log: Path) -> Path:
 def test_in_place_without_a_name_uses_the_repository_name(make_checkout, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", FakeTerminal(""))  # a terminal, so a question would be asked if init had one
     checkout = make_checkout(APP_ORIGINS["https"])
-    expected = render(checkout, derive(EXAMPLE_REPO, *IN_PLACE))  # the repository name exactly as in origin
+    expected = render(checkout, derive(*IN_PLACE))  # the repository name exactly as in origin
     assert main([], root=checkout) == 0
     assert file_map(checkout) == expected
     assert "name: " not in capsys.readouterr().out
@@ -56,7 +56,7 @@ def test_in_place_without_a_name_uses_the_repository_name(make_checkout, monkeyp
 def test_in_place_closes_the_template_dependabot_pull_requests_then_commits_and_pushes(make_checkout, monkeypatch, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGINS["https"])
     remote = clone_of_github(checkout, tmp_path, fake_gh)
-    expected = render(checkout, derive(EXAMPLE_REPO, *IN_PLACE))
+    expected = render(checkout, derive(*IN_PLACE))
     monkeypatch.setenv("FAKE_GH_PRS", "3 7")
     assert main([], root=checkout) == 0
     log = fake_gh.read_text(encoding="utf-8")
@@ -96,7 +96,7 @@ def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkou
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     (checkout / "template/backend/data").mkdir(parents=True)
     (checkout / "template/backend/data/dev.db").write_text("local\n")  # template/.gitignore ignores it; the application's .gitignore will not
-    expected = render(checkout, derive(EXAMPLE_REPO, *IN_PLACE))
+    expected = render(checkout, derive(*IN_PLACE))
     assert main([], root=checkout) == 0
     assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
     assert pushed(remote, tmp_path) == expected  # exactly the rendered files, so not dev.db
@@ -107,7 +107,7 @@ def test_in_place_commits_a_written_file_that_the_person_s_own_excludes_match(ma
     checkout = make_checkout(APP_ORIGINS["https"])
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     (checkout / ".git/info/exclude").write_text(".python-version\n")
-    expected = render(checkout, derive(EXAMPLE_REPO, *IN_PLACE))
+    expected = render(checkout, derive(*IN_PLACE))
     assert "backend/.python-version" in expected
     assert main([], root=checkout) == 0
     assert pushed(remote, tmp_path) == expected
@@ -142,7 +142,7 @@ def test_in_place_a_rejected_push_gives_git_s_reason_after_the_pull_requests_are
 
 def test_in_place_failed_push_keeps_the_commit_and_prints_the_push(make_checkout, capsys):
     checkout = make_checkout(APP_ORIGINS["https"])  # no push URL: the test guard refuses https://github.com at once
-    expected = render(checkout, derive(EXAMPLE_REPO, *IN_PLACE))
+    expected = render(checkout, derive(*IN_PLACE))
     assert main([], root=checkout) == 0
     assert file_map(checkout) == expected
     assert git(checkout, "log", "-1", "--format=%s") == "feat: initial application\n"
@@ -169,7 +169,7 @@ def test_from_the_template_creates_the_repository_then_initializes_and_pushes_it
     checkout = from_template(make_checkout, monkeypatch)
     remote = bare(tmp_path / "remote.git")
     monkeypatch.setenv("FAKE_GH_REMOTE", str(remote))
-    expected = render(checkout, derive(EXAMPLE_REPO, EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     before = tree_digest(checkout)
     assert main(args, root=checkout) == 0
     assert tree_digest(checkout) == before

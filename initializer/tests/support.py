@@ -10,7 +10,6 @@ from init_project import file_mode, git
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-EXAMPLE_NAME = "Example Café App"
 EXAMPLE_OWNER = "Example-Owner"
 EXAMPLE_REPO = "Example.App_Name"
 EXAMPLE_SLUG = "example-app-name"
