@@ -27,11 +27,13 @@ def isolated_git(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
 
 
-# logs its arguments on one line, then the --input file's contents; FAKE_GH_STDERR and FAKE_GH_STATUS set how it answers;
+# logs its arguments on one line, then the --input file's contents; FAKE_GH_STDERR and FAKE_GH_STATUS set how it answers,
+# and FAKE_GH_FAIL_ON (such as "pr close") fails only that subcommand, with FAKE_GH_STDERR;
 # `api user` prints FAKE_GH_LOGIN, `pr list` prints the numbers in FAKE_GH_PRS, and `repo create --source <dir>`
 # adds a remote origin to <dir> pointing at FAKE_GH_REMOTE, a local bare repository
 FAKE_GH = r"""#!/bin/sh
 printf '%s\n' "$*" >> {log}
+case "$1 $2" in "$FAKE_GH_FAIL_ON") printf '%s' "$FAKE_GH_STDERR" >&2; exit 1 ;; esac
 case "$1 $2" in
   "api user") printf '%s\n' "$FAKE_GH_LOGIN" ;;
   "pr list") printf '%s\n' $FAKE_GH_PRS ;;

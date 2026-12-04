@@ -1,5 +1,4 @@
 import io
-import re
 import shlex
 import subprocess
 import sys
@@ -15,13 +14,7 @@ ADJACENT = ["--name", EXAMPLE_NAME, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_
 IN_PLACE = ("example-owner", "example.app_name")  # the owner and repository parse_origin reads from APP_ORIGINS
 FULL = "/".join(IN_PLACE)
 RULESET = f"api repos/{FULL}/rulesets --input .github/required-checks.json"
-LISTING = f"pr list --repo {FULL} --author app/dependabot --state open --json number --jq .[].number --search created:<T"
-TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
-
-
-def gh_log(log: Path) -> str:
-    """The fake gh's log, with the time in the pull request search written as T."""
-    return re.sub(rf"created:<{TIMESTAMP.pattern}", "created:<T", log.read_text(encoding="utf-8"))
+LISTING = f"pr list --repo {FULL} --author app/dependabot --state open --json number --jq .[].number"
 
 
 @pytest.fixture
@@ -36,9 +29,9 @@ def bare(path: Path) -> Path:
 
 
 def log_pushes(remote: Path, log: Path) -> None:
-    """From now on, each push to remote appends `push` to log and writes its UTC time to remote/pushed-at."""
+    """From now on, each push to remote appends `push` to log."""
     hook = remote / "hooks/post-receive"
-    hook.write_text(f"#!/bin/sh\necho push >> {shlex.quote(str(log))}\ndate -u +%Y-%m-%dT%H:%M:%SZ > {shlex.quote(str(remote / 'pushed-at'))}\n")
+    hook.write_text(f"#!/bin/sh\necho push >> {shlex.quote(str(log))}\n")
     hook.chmod(0o755)
 
 
@@ -64,8 +57,6 @@ def clone_of_github(checkout: Path, tmp_path: Path, log: Path) -> Path:
     remote = bare(tmp_path / "remote.git")
     git(checkout, "push", "-q", str(remote), "main")  # the template's commit, as GitHub's template button makes it
     git(checkout, "config", "remote.origin.pushurl", str(remote))  # the fetch URL stays the GitHub URL init parses
-    git(checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
-    git(checkout, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")  # as git clone records origin's default branch
     log_pushes(remote, log)
     return remote
 
@@ -170,33 +161,42 @@ def test_in_place_without_a_name_uses_the_repository_name(make_checkout, monkeyp
     assert "name: " not in capsys.readouterr().out
 
 
-def test_in_place_commits_pushes_and_then_closes_the_template_dependabot_pull_requests(make_checkout, monkeypatch, fake_gh, tmp_path):
+def test_in_place_closes_the_template_dependabot_pull_requests_then_commits_and_pushes(make_checkout, monkeypatch, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGINS["https"])
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     expected = render(checkout, derive(EXAMPLE_NAME, *IN_PLACE))
     monkeypatch.setenv("FAKE_GH_PRS", "3 7")
     assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
-    log = gh_log(fake_gh)
+    log = fake_gh.read_text(encoding="utf-8")
     assert log.startswith(f"{RULESET}\n")
-    assert log.endswith(f"\n{LISTING}\npush\npr close 3 --repo {FULL}\npr close 7 --repo {FULL}\n")  # listed before the push, closed after it
+    assert log.endswith(f"\n{LISTING}\npr close 3 --repo {FULL}\npr close 7 --repo {FULL}\npush\n")
     assert git(remote, "log", "--format=%s", "main") == "feat: initial application\nchore: copy template checkout\n"
     assert pushed(remote, tmp_path) == expected
 
 
-@pytest.mark.parametrize(("numbers", "ending"), [
-    ("3", f"`initialize` is not origin's default branch, so no pull request was closed; what remains is merging it into the default branch, then running:\ngh pr close 3 --repo {FULL}\n"),
-    ("", "`initialize` is not origin's default branch, so what remains is merging it into the default branch.\n"),
-], ids=["pull-requests-recorded", "none-recorded"])
-def test_in_place_on_a_branch_that_is_not_the_default_closes_nothing(make_checkout, monkeypatch, capsys, fake_gh, tmp_path, numbers, ending):
+def test_in_place_on_a_branch_that_is_not_the_default_still_closes_the_template_dependabot_pull_requests(make_checkout, monkeypatch, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGINS["https"])
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     git(checkout, "switch", "-q", "-c", "initialize")
-    monkeypatch.setenv("FAKE_GH_PRS", numbers)
+    monkeypatch.setenv("FAKE_GH_PRS", "3")
     assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
-    assert gh_log(fake_gh).endswith(f"\n{LISTING}\npush\n")
+    assert fake_gh.read_text(encoding="utf-8").endswith(f"\n{LISTING}\npr close 3 --repo {FULL}\npush\n")
     assert git(remote, "log", "-1", "--format=%s", "initialize") == "feat: initial application\n"
     assert git(checkout, "rev-parse", "--abbrev-ref", "initialize@{upstream}") == "origin/initialize\n"  # a new work branch tracks what was pushed
-    assert capsys.readouterr().out.endswith(ending)
+
+
+def test_in_place_a_failed_close_says_why_and_carries_on(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
+    checkout = make_checkout(APP_ORIGINS["https"])
+    remote = clone_of_github(checkout, tmp_path, fake_gh)
+    monkeypatch.setenv("FAKE_GH_PRS", "3 7")
+    monkeypatch.setenv("FAKE_GH_FAIL_ON", "pr close")
+    monkeypatch.setenv("FAKE_GH_STDERR", "GraphQL: Resource not accessible by integration (closePullRequest)\n")
+    assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
+    assert fake_gh.read_text(encoding="utf-8").endswith(f"\npr close 3 --repo {FULL}\npr close 7 --repo {FULL}\npush\n")
+    assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
+    out = capsys.readouterr().out
+    assert "Resource not accessible by integration" in out
+    assert f"gh pr close 3 --repo {FULL}" in out and f"gh pr close 7 --repo {FULL}" in out
 
 
 def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkout, capsys, fake_gh, tmp_path):
@@ -230,24 +230,23 @@ def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monk
     monkeypatch.setenv("FAKE_GH_PRS", "3")
     assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
     assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
-    assert gh_log(fake_gh).endswith(f"\n{LISTING}\npush\n")
+    assert fake_gh.read_text(encoding="utf-8").endswith(f"\n{LISTING}\npush\n")
     out = capsys.readouterr().out
-    assert f"`gh {RULESET}` failed (gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403))" in out
-    assert "Committed the initialization and pushed it to origin's main." in out
+    assert f"`gh {RULESET}` failed" in out and f"`gh pr list --repo {FULL}" in out and out.count("(HTTP 403)") == 2  # the ruleset's and the list's
+    assert "pushed" in out
 
 
-def test_in_place_a_rejected_push_gives_git_s_reason_and_closes_nothing(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
+def test_in_place_a_rejected_push_gives_git_s_reason_after_the_pull_requests_are_closed(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGINS["https"])
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     tree = git(remote, "rev-parse", "main^{tree}").strip()
     git(remote, "update-ref", "refs/heads/main", git(remote, "commit-tree", tree, "-p", "main", "-m", "docs: a change made on GitHub").strip())
     monkeypatch.setenv("FAKE_GH_PRS", "3")
     assert main(["--name", EXAMPLE_NAME], root=checkout) == 0
-    log = fake_gh.read_text(encoding="utf-8")
-    assert "\npush\n" not in log and "pr close" not in log
+    assert fake_gh.read_text(encoding="utf-8").endswith(f"\npr close 3 --repo {FULL}\n")  # and no push
     out = capsys.readouterr().out
     assert "`git push -u origin HEAD` failed" in out and "! [rejected]" in out
-    assert out.endswith(f":\ngit push -u origin HEAD\ngh pr close 3 --repo {FULL}\n")
+    assert "\ngit push -u origin HEAD\n" in out and "gh pr close" not in out
 
 
 def test_a_failed_first_push_skips_the_ruleset(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
