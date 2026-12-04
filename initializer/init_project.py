@@ -183,6 +183,8 @@ def from_template(root: Path, repo: str | None, visibility: str | None) -> Path:
         visibility = ask("Visibility [public/private]: ", "--visibility")
     reason, login = attempt(root, ["gh", "api", "user", "--jq", ".login"])
     owner = login.strip()
+    if reason == "gh is not installed":
+        raise InitError("gh is not installed. Install it from https://cli.github.com, run `gh auth login`, then run init again.")
     if not owner:
         raise InitError(f"gh is not signed in ({reason or 'it named no account'}). Run `gh auth login`, then run init again.")
     derive(owner, repo)
