@@ -9,7 +9,7 @@ from init_project import derive, git, main, render
 from support import APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXAMPLE_SLUG, TEMPLATE_ORIGIN, FakeTerminal, file_map
 
 ADJACENT = ["--name", EXAMPLE_NAME, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_REPO]
-IN_PLACE = ("example-owner", "example.app_name")  # the owner and repository parse_origin reads from APP_ORIGINS
+IN_PLACE = (EXAMPLE_OWNER, EXAMPLE_REPO)  # the owner and repository parse_origin reads from APP_ORIGINS
 FULL = "/".join(IN_PLACE)
 RULESET = f"api repos/{FULL}/rulesets --input .github/required-checks.json"
 LISTING = f"pr list --repo {FULL} --author app/dependabot --state open --json number --jq .[].number"
@@ -153,7 +153,7 @@ def test_a_failed_repository_creation_keeps_the_application_and_prints_what_rema
 def test_in_place_without_a_name_uses_the_repository_name(make_checkout, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", FakeTerminal(""))  # a terminal, so a question would be asked if init had one
     checkout = make_checkout(APP_ORIGINS["https"])
-    expected = render(checkout, derive("example.app_name", *IN_PLACE))
+    expected = render(checkout, derive(EXAMPLE_REPO, *IN_PLACE))  # the repository name exactly as in origin
     assert main([], root=checkout) == 0
     assert file_map(checkout) == expected
     assert "name: " not in capsys.readouterr().out

@@ -7,7 +7,7 @@ from init_project import derive, main, render
 from support import APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, REPO_ROOT, TEMPLATE_ORIGIN, file_map
 
 CHECKS = ["checks", "image"]
-POST = "api repos/example-owner/example.app_name/rulesets --input .github/required-checks.json"
+POST = f"api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json"
 COMMAND = f"`gh {POST}`"
 REPOSITORY_ADMIN = [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
 ARGS = ["--name", EXAMPLE_NAME]

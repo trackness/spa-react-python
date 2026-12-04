@@ -5,7 +5,7 @@ import pytest
 from init_project import InitError, parse_origin, redact
 
 TEMPLATE = ("trackness", "spa-react-python")
-APP = ("example-owner", "example.app_name")
+APP = ("Example-Owner", "Example.App_Name")
 
 
 @pytest.mark.parametrize(("url", "identity"), [
