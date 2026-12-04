@@ -177,8 +177,6 @@ def write_in_place(root: Path, files: Mapping[str, tuple[bytes, int]]) -> None:
         write_file(root / relative, data, mode)
 
 
-GH_TIMEOUT = 30  # seconds: a stalled network must not keep a finished initialization waiting
-PUSH_TIMEOUT = 120  # seconds: the first push carries the whole application
 GITHUB = ("public", "private", "no")
 COMMIT_MESSAGE = "feat: initial application"
 REQUIRED = "`main` now requires the project's checks to pass before a merge, and repository admins can bypass that."
@@ -190,16 +188,13 @@ def checks_command(owner: str, repo: str) -> list[str]:
 
 
 def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
-    """Run one gh or git step in cwd, bounded and with stdin closed; return why it failed (None if it did not) and what it printed."""
-    timeout = PUSH_TIMEOUT if tuple(command[:2]) == ("git", "push") else GH_TIMEOUT
+    """Run one gh or git step in cwd with stdin closed; return why it failed (None if it did not) and what it printed."""
     try:
-        result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+        result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
     except FileNotFoundError:
         return f"{command[0]} is not installed", ""
     except OSError as error:
         return str(error), ""
-    except subprocess.TimeoutExpired:
-        return f"{command[0]} did not answer within {timeout} seconds", ""
     if result.returncode == 0:
         return None, result.stdout.decode(errors="replace")
     said = (result.stderr if result.stderr.strip() else result.stdout).decode(errors="replace").strip()
