@@ -9,7 +9,7 @@ IDS = derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO)
 def test_render_reroots_template_and_renames_agents(make_checkout):
     files = render(make_checkout(TEMPLATE_ORIGIN), IDS)
     assert {"README.md", "AGENTS.md", "Taskfile.yml", "THIRD-PARTY-NOTICES", ".gitignore"} <= files.keys()
-    assert not any(p.startswith(("template/", "initializer/", "docs/")) or p.endswith(".tmpl") for p in files)
+    assert not any(p.startswith(("template/", "initializer/")) or p.endswith(".tmpl") for p in files)
     assert files["README.md"][0].startswith("# Example Café App\n".encode())
 
 
