@@ -224,6 +224,12 @@ def test_the_shipped_deployment_is_one_service_from_a_published_image(
         (port["target"], port["published"], port.get("host_ip"))
         for port in app["ports"]
     ] == [(8000, "8000", None)]
+    monkeypatch.setenv("PORT", "8123")
+    moved = json.loads(compose(*shipped, "--format", "json"))["services"]["app"]
+    assert moved["environment"]["PORT"] == "8123"
+    assert [(port["target"], port["published"]) for port in moved["ports"]] == [
+        (8123, "8000")
+    ]
 
 
 def test_the_image_carries_the_third_party_notices(compose):
