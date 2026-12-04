@@ -16,7 +16,7 @@ A template for a React single-page application and a FastAPI backend, served fro
 - [git](https://git-scm.com/)
 - [Task](https://taskfile.dev/)
 - [uv](https://docs.astral.sh/uv/)
-- Optionally, the GitHub CLI, [gh](https://cli.github.com/): with it signed in, `task init` also turns on required checks when it initializes a clone of a repository that already exists on GitHub (Path 2).
+- The GitHub CLI, [gh](https://cli.github.com/), signed in: it is what lets `task init` do the GitHub work, creating the repository, requiring its checks and closing the template's leftover Dependabot pull requests. Without it, `task init` prints the commands instead.
 
 Python needs no separate install: uv downloads CPython 3.15 when it is missing.
 
@@ -33,17 +33,15 @@ cd spa-react-python
 ```
 
 ```sh
-task init -- --name "My App" --owner my-org --repo my-app
+task init -- --name "My App"
 ```
 
-The application then appears in `../my-app`, as a new repository on `main` with no commits and no remote. Continue with:
+Answer its one question, `Create github.com/<owner>/my-app? [public/private/no]`, where `<owner>` is the account `gh` is signed in as. With `public` or `private`, that is all: init creates the application in `../my-app`, creates the repository on GitHub with that visibility, commits the application as `feat: initial application`, pushes it to `main` and requires the four checks before a merge. `--github public`, `--github private` or `--github no` answers the question in advance, and without a terminal the answer is `no`.
+
+With `no`, init changes nothing on GitHub: `../my-app` is a new repository on `main` with no commits and no remote, and init prints what remains. In `../my-app`, that is:
 
 ```sh
-cd ../my-app
-```
-
-```sh
-git remote add origin <url>
+gh repo create <owner>/my-app --private --source .
 ```
 
 ```sh
@@ -54,40 +52,46 @@ git add -A
 git commit -m "feat: initial application"
 ```
 
-Once the repository exists on GitHub and this commit is pushed, require the application's four checks before a merge, as `task init` printed:
+```sh
+git push -u origin main
+```
 
 ```sh
-gh api repos/my-org/my-app/rulesets --input .github/required-checks.json
+gh api repos/<owner>/my-app/rulesets --input .github/required-checks.json
 ```
+
+`--public` instead of `--private` makes the repository public. When a step fails, init stops there, says why and prints the commands that remain, and the application stays in `../my-app`.
 
 ## Path 2: from a repository created on GitHub
 
-On GitHub, choose **Use this template**. The new repository starts from a single commit of the template's default branch. Until the `task init` commit is pushed, the repository still holds the template's own `.github/`: its `template-ci` jobs are skipped there, but Dependabot may open pull requests from the template's configuration, and those should be closed, because the `task init` commit replaces `.github/` with the application's. Clone it, then run the initializer in the clone:
+On GitHub, choose **Use this template**. The new repository starts from a single commit of the template's default branch, which still holds the template's own `.github/`: its `template-ci` jobs are skipped there, but Dependabot may open pull requests from the template's configuration. Clone it, then run the initializer in the clone:
 
 ```sh
-task init -- --name "My App"
+task init
 ```
 
-Review `git status`, then commit. In this mode:
+That is all; init asks nothing. Once the files are written, it asks GitHub, through `gh`, to require the application's four checks on the default branch, notes Dependabot's open pull requests, commits the result as `feat: initial application` and pushes it with `git push origin HEAD`. Repository admins can bypass the required checks, which is what lets that push through. If the pushed branch is `origin`'s default branch, init then closes the pull requests it noted, because they came from the template's configuration, which the commit replaces with the application's. From another branch it closes nothing, and merging that branch into the default branch is what remains.
 
+When `origin` is a `~/.ssh/config` alias of github.com rather than github.com itself, init never runs `gh`, which acts as its own signed-in account rather than the one behind the alias's key: it prints the `gh` commands instead, and still commits and pushes. When a step fails, for example because GitHub refuses the required checks, init stops there, says why and prints the commands that remain; the written files stay.
+
+In this mode:
+
+- The name defaults to the repository's name; `--name "My App"` sets another.
 - Owner and repository come from the clone's `origin` and follow the rules under [Identifiers](#identifiers), so `--owner` and `--repo` are not needed.
 - An `--owner` or `--repo` that differs from `origin` is rejected.
 - The working tree must be clean.
-- Ignored files are never touched.
+- Ignored files are never touched or committed. If the application's `.gitignore` no longer ignores one that the template's did, init commits nothing, names it and prints the commands that remain.
 - The run stops before anything is written if the checkout has a submodule, if anything other than a directory (a file, tracked or ignored, or a symbolic link) sits where an application file's directory belongs, if a directory sits where an application file belongs, or if an untracked or ignored file or symbolic link sits where an application file belongs (a tracked one there is replaced).
-- A failed run is rolled back.
-- `.git` is never changed, except that rolling back a failed run may refresh the index's cached stat data, with its entries unchanged.
-
-Once the files are written, init also asks GitHub, through `gh`, to require the application's four checks on the default branch. Repository admins can bypass them, which is what lets you push the init commit. When init cannot ask, or GitHub refuses, it still succeeds, says why, and prints the one command that does it later. It asks only when `origin` names github.com directly, not a `~/.ssh/config` alias of it, and prints that command otherwise.
+- A run that fails while writing the files is rolled back, and `.git` is left as it was, except that the rollback may refresh the index's cached stat data, with its entries unchanged. A failure after the files are written never rolls them back.
 
 ## Identifiers
 
-- `--name`: the display name. It is 1–64 characters: letters, digits, spaces, `.`, `-` or `_`, starting with a letter, digit or `_` and not ending with a space.
-- `--owner` and `--repo`: the GitHub owner and repository. They are required only from a template clone, and together they must form a valid container image path.
+- `--name`: the display name. It is 1–64 characters: letters, digits, spaces, `.`, `-` or `_`, starting with a letter, digit or `_` and not ending with a space. In a clone of the project's own repository it defaults to the repository's name.
+- `--owner` and `--repo`: the GitHub owner and repository, which together must form a valid container image path. In a clone of the project's own repository both come from `origin`. From a template clone, `--owner` defaults to the account `gh` is signed in as, and `--repo` to the name in lowercase with each run of spaces turned into one `-`, so `My App` gives `my-app`. init asks for the owner only when `gh` gives no account, and for the repository only when the name cannot be turned into a valid one, which it says.
 - The slug is the repository name lowercased, with `.` and `_` turned into `-`. It must be at most 64 characters of letters and digits joined by single `-`, so `my__app` is rejected. It names the directory, the Python and npm projects, and the default telemetry service name.
 - The image is `ghcr.io/<owner>/<repo>`, lowercased.
 
-Running `task init` without arguments in a terminal prompts for anything missing. Nothing is written until every check passes.
+From a template clone, `task init` in a terminal asks for anything it cannot work out, then whether to create the repository on GitHub; in a clone of the project's own repository it asks nothing. Nothing is written until every check passes.
 
 ## Maintainer note
 

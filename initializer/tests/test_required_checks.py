@@ -25,10 +25,12 @@ def test_in_place_task_init_posts_the_ruleset_to_origin(make_checkout, fake_gh):
     out = subprocess.run(["task", "init", "--", *ARGS], cwd=checkout, check=True, capture_output=True, text=True).stdout
     arguments, _, body = fake_gh.read_text(encoding="utf-8").partition("\n")
     assert arguments == POST
-    ruleset = json.loads(body)
+    ruleset, end = json.JSONDecoder().raw_decode(body)
+    assert body[end:].startswith("\npr list ")  # the next call records Dependabot's open pull requests
     assert contexts(ruleset) == CHECKS
     assert ruleset["bypass_actors"] == REPOSITORY_ADMIN
     assert "`main` now requires the four checks before a merge" in out
+    assert "`git push origin HEAD` failed (fatal: transport 'https' not allowed)" in out  # the test guard holds in task init's subprocess too
 
 
 def test_a_refusal_leaves_the_checkout_initialized_and_prints_the_command(make_checkout, monkeypatch, capsys, fake_gh):
@@ -86,7 +88,7 @@ def test_adjacent_never_runs_gh_and_prints_the_command(make_checkout, capsys, fa
     checkout = make_checkout(TEMPLATE_ORIGIN, dirname="template-clone")
     assert main([*ARGS, "--owner", EXAMPLE_OWNER, "--repo", EXAMPLE_REPO], root=checkout) == 0
     assert fake_gh.read_text(encoding="utf-8") == ""
-    assert f"`gh api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json`" in capsys.readouterr().out
+    assert f"\ngh api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json\n" in capsys.readouterr().out
 
 
 def test_the_ruleset_requires_exactly_the_checks_ci_reports():

@@ -3,10 +3,11 @@
 import argparse
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -289,6 +290,9 @@ def _attempt[T](failures: list[str], step: Callable[..., T], *args: object, **kw
 
 
 GH_TIMEOUT = 30  # seconds: a stalled network must not keep a finished initialization waiting
+GITHUB = ("public", "private", "no")
+COMMIT_MESSAGE = "feat: initial application"
+REQUIRED = "`main` now requires the four checks before a merge, and repository admins can bypass that."
 
 
 def checks_command(owner: str, repo: str) -> list[str]:
@@ -296,20 +300,63 @@ def checks_command(owner: str, repo: str) -> list[str]:
     return ["gh", "api", f"repos/{owner}/{repo}/rulesets", "--input", ".github/required-checks.json"]
 
 
-def require_checks(root: Path, owner: str, repo: str) -> str | None:
-    """Ask GitHub, through gh, to require the application's checks; return why it was not asked or refused, or None."""
+def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
+    """Run one gh or git step in cwd, bounded and with stdin closed; return why it failed (None if it did not) and what it printed."""
     try:
-        result = subprocess.run(checks_command(owner, repo), cwd=root, stdin=subprocess.DEVNULL, capture_output=True, timeout=GH_TIMEOUT)
+        result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=GH_TIMEOUT)
     except FileNotFoundError:
-        return "gh is not installed"
+        return f"{command[0]} is not installed", ""
     except OSError as error:
-        return str(error)
+        return str(error), ""
     except subprocess.TimeoutExpired:
-        return f"gh did not answer within {GH_TIMEOUT} seconds"
+        return f"{command[0]} did not answer within {GH_TIMEOUT} seconds", ""
     if result.returncode == 0:
-        return None
+        return None, result.stdout.decode(errors="replace")
     said = (result.stderr.strip() or result.stdout.strip()).decode(errors="replace")
-    return said.splitlines()[0] if said else f"gh exited with status {result.returncode}"
+    return said.splitlines()[0] if said else f"{command[0]} exited with status {result.returncode}", ""
+
+
+def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[str] | None:
+    """Run steps in cwd in order and return what each printed; at the first failure say which and why, print it, the steps after it and later, and return None."""
+    outputs = []
+    for index, command in enumerate(steps):
+        reason, output = attempt(cwd, command)
+        if reason is not None:
+            print(f"`{shlex.join(command)}` failed ({reason}); to finish, run these in {cwd}, in order:", *map(shlex.join, steps[index:]), *later, sep="\n")
+            return None
+        outputs.append(output)
+    return outputs
+
+
+def publish_in_place(root: Path, origin: str, owner: str, repo: str, written: Iterable[str]) -> None:
+    """Require the checks, record Dependabot's open pull requests, commit and push exactly the written files, then close those pull requests."""
+    full = f"{owner}/{repo}"
+    listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number", "--jq", ".[].number"]
+    close = f"gh pr close <number> --repo {full}"
+    push = [["git", "add", "-A"], ["git", "commit", "-m", COMMIT_MESSAGE], ["git", "push", "origin", "HEAD"]]
+    branch = attempt(root, ["git", "branch", "--show-current"])[1].strip()
+    on_default = attempt(root, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"])[1].strip() == f"origin/{branch}"
+    numbers: list[str] = []
+    if not names_github_directly(origin):  # gh acts as its own signed-in account, which need not be the one behind the alias's key
+        print(f"origin's host is an SSH alias, so GitHub was not asked to require the four checks; to require them, run `{shlex.join(checks_command(owner, repo))}` with gh signed in as the account that owns the repository.")
+        if on_default:
+            print(f"With that account, close the template's Dependabot pull requests too: `{shlex.join(listing)}` lists them, and `{close}` closes each.")
+    elif (outputs := run_steps(root, [checks_command(owner, repo), listing], *map(shlex.join, push), *([f"{close}  # each number the list printed"] if on_default else []))) is None:
+        return
+    else:
+        print(REQUIRED)
+        numbers = outputs[1].split() if on_default else []
+    steps = [*push, *(["gh", "pr", "close", number, "--repo", full] for number in numbers)]
+    # check_in_place allowed only ignored local files, but one ignored only by template/.gitignore, which the write removed, is no longer ignored
+    if stray := sorted(set(attempt(root, ["git", "ls-files", "-z", "--others", "--exclude-standard"])[1].split("\0")) - {"", *written}):
+        print(f"init did not write {', '.join(stray)}, and the application's .gitignore does not ignore it, so nothing was committed; move it out of the checkout, then run these in {root}, in order:", *map(shlex.join, steps), sep="\n")
+        return
+    if run_steps(root, steps) is None:
+        return
+    closed = f", and closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in numbers)}" if numbers else ""
+    print(f"Committed the initialization and pushed it to origin's {branch}{closed}.")
+    if not on_default:
+        print(f"`{branch}` is not origin's default branch, so no pull request was closed; what remains is merging it into the default branch.")
 
 
 def _run(argv: Sequence[str] | None, root: Path) -> None:
@@ -317,6 +364,7 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
     parser.add_argument("--name", help="application name")
     parser.add_argument("--owner", help="GitHub owner (adjacent mode)")
     parser.add_argument("--repo", help="GitHub repository (adjacent mode)")
+    parser.add_argument("--github", choices=GITHUB, help="create the repository on GitHub, public or private, or not (adjacent mode)")
     args = parser.parse_args(argv)
     origin = read_origin(root)
     owner, repo = parse_origin(origin)
@@ -329,27 +377,49 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
         _check_segment("origin's owner", owner, advice)
         _check_segment("origin's repository", repo, advice)
         _derive_slug("origin's repository", repo, advice)
-        ids = derive(ask(args.name, "name"), owner, repo)
-        write_in_place(root, render(root, ids))
+        ids = derive(repo if args.name is None else args.name, owner, repo)
+        files = render(root, ids)
+        write_in_place(root, files)
         print(f"Initialized {root} in place as {ids.image}.")  # before gh, which may wait on the network
-        command = " ".join(checks_command(owner, repo))
-        if not names_github_directly(origin):  # gh acts as its own signed-in account, which need not be the one behind the alias's key
-            print(f"origin's host is an SSH alias, so GitHub was not asked to require the four checks; to require them, run `{command}` with gh signed in as the account that owns the repository.")
-        elif (reason := require_checks(root, owner, repo)) is None:
-            print("`main` now requires the four checks before a merge, and repository admins can bypass that.")
-        else:
-            print(f"GitHub was not asked to require the four checks, or refused ({reason}); to require them, run `{command}`.")
-        print("Next: review the changes with `git status`, then commit them.")
+        publish_in_place(root, origin, owner, repo, files)
         return
-    name, owner, repo = ask(args.name, "name"), ask(args.owner, "owner"), ask(args.repo, "repo")
+    name = ask(args.name, "name")
+    _check_name(name)  # before it can become the repository name
+    owner = args.owner if args.owner is not None else (attempt(root, ["gh", "api", "user", "--jq", ".login"])[1].strip() or ask(None, "owner"))
+    repo = args.repo
+    if repo is None:
+        repo = re.sub(" +", "-", name.lower())
+        try:
+            _check_segment("--repo", repo)
+            _derive_slug("--repo", repo)
+        except InitError as error:
+            print(f"The name could not be turned into a repository name. {error}", file=sys.stderr)
+            repo = ask(None, "repo")
     ids = derive(name, owner, repo)
     dest = root.parent / ids.slug
     if dest.exists() and dest.samefile(root):  # samefile, not ==: on a case-insensitive filesystem My-App is my-app
         raise InitError(f"{root}: this template clone's own directory is named after the application's slug {ids.slug!r}, so the application cannot be created next to it. Clone the template into a directory with another name, or choose a different --repo.")
     if os.path.lexists(dest):
         raise InitError(f"{dest}: already exists. Remove it or choose a different --repo.")
+    visibility = args.github
+    while visibility not in GITHUB:
+        try:
+            visibility = input(f"Create github.com/{owner}/{repo}? [public/private/no]: ") if sys.stdin.isatty() else "no"
+        except EOFError:
+            visibility = "no"
     write_adjacent(dest, render(root, ids))
-    print(f"Created {dest}\nNext: cd {dest}, add a remote with `git remote add origin <url>`, then commit.\nOnce the repository exists on GitHub, run `{' '.join(checks_command(owner, repo))}` in {dest} to require its four checks before a merge.")
+    print(f"Created {dest}.")
+    steps = [
+        ["gh", "repo", "create", f"{owner}/{repo}", "--private" if visibility == "no" else f"--{visibility}", "--source", str(dest)],
+        ["git", "add", "-A"],
+        ["git", "commit", "-m", COMMIT_MESSAGE],
+        ["git", "push", "-u", "origin", "main"],
+        checks_command(owner, repo),
+    ]
+    if visibility == "no":
+        print(f"To put it on GitHub, run these in {dest}, in order (--public instead of --private makes the repository public):", *map(shlex.join, steps), sep="\n")
+    elif run_steps(dest, steps) is not None:
+        print(f"Created https://github.com/{owner}/{repo}.", "The first commit is pushed to its main branch.", REQUIRED, sep="\n")
 
 
 def main(argv: Sequence[str] | None = None, *, root: Path | None = None) -> int:

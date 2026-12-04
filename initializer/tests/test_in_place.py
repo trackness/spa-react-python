@@ -11,16 +11,14 @@ from support import (APP_ORIGINS, EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO, EXA
 ARGS = ["--name", EXAMPLE_NAME]
 
 
-def test_in_place_initializes_without_changing_git(make_checkout):
+def test_in_place_initializes_and_commits(make_checkout):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)  # named spa-react-python: the name is not the identity
     expected = render(checkout, derive(EXAMPLE_NAME, EXAMPLE_OWNER, EXAMPLE_REPO))
-    git_before = tree_digest(checkout / ".git")
     assert main(ARGS, root=checkout) == 0
-    assert tree_digest(checkout / ".git") == git_before
     assert file_map(checkout) == expected
     assert not (checkout / "template").exists() and not (checkout / "initializer").exists()
-    assert git(checkout, "rev-list", "--count", "HEAD").strip() == "1"
-    assert git(checkout, "status", "--porcelain") != ""
+    assert git(checkout, "rev-list", "--count", "HEAD").strip() == "2"
+    assert git(checkout, "status", "--porcelain") == ""
 
 
 @pytest.mark.parametrize("form", ["https", "scp", "ssh"])
@@ -57,10 +55,9 @@ def directory_at_application_path(c):  # template/docs renders to docs, which is
     (None, [*ARGS, "--owner", "someone-else"], "--owner"),
     (None, [*ARGS, "--repo", "other-repo"], "--repo"),
     (None, ["--name", "a<b"], "--name"),
-    (None, [], "--name"),
 ], ids=["modified-tracked", "untracked", "untracked-hidden-by-config", "ignored-at-application-path",
-        "directory-at-application-path", "owner-differs", "repo-differs", "invalid-name", "missing-name"])
-def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, setup, args, message):
+        "directory-at-application-path", "owner-differs", "repo-differs", "invalid-name"])
+def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, fake_gh, setup, args, message):
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
     checkout = make_checkout(APP_ORIGINS["https"])
     if setup:
@@ -69,16 +66,12 @@ def test_in_place_rejections_change_nothing(make_checkout, monkeypatch, capsys, 
     assert main(args, root=checkout) == 1
     assert message in capsys.readouterr().err
     assert tree_digest(checkout) == before
+    assert "feat: initial application" not in git(checkout, "log", "--format=%s") and fake_gh.read_text(encoding="utf-8") == ""
 
 
 def test_repeated_in_place_initialization_is_rejected(make_checkout, capsys):
     checkout = make_checkout(APP_ORIGINS["https"])
     assert main(ARGS, root=checkout) == 0
-    dirty = tree_digest(checkout)
-    assert main(ARGS, root=checkout) == 1
-    assert tree_digest(checkout) == dirty
-    git(checkout, "add", "-A")
-    git(checkout, "commit", "-m", "feat: initialize application")
     committed = tree_digest(checkout)
     assert main(ARGS, root=checkout) == 1
     assert "already initialized" in capsys.readouterr().err
@@ -148,13 +141,14 @@ def assert_restored(checkout, before, stage):
     assert git(checkout, "status", "--porcelain") == ""
 
 
-def test_in_place_write_error_rolls_back(make_checkout, fail_write, capsys):
+def test_in_place_write_error_rolls_back(make_checkout, fail_write, capsys, fake_gh):
     checkout = make_checkout(APP_ORIGINS["https"], extra=PJ06_FILES)
     before, stage = tree_digest(checkout), git(checkout, "ls-files", "--stage")
     fail_write(OSError("disk full"))
     assert main(ARGS, root=checkout) == 1
     assert "disk full" in capsys.readouterr().err
     assert_restored(checkout, before, stage)
+    assert "feat: initial application" not in git(checkout, "log", "--format=%s") and fake_gh.read_text(encoding="utf-8") == ""
 
 
 def test_in_place_interrupt_rolls_back(make_checkout, fail_write):

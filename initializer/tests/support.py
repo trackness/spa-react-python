@@ -1,4 +1,5 @@
 import hashlib
+import io
 import os
 import shutil
 import stat
@@ -37,6 +38,11 @@ PJ06_FILES = {
     "template/scripts/hello.sh": (b"#!/bin/sh\necho spa-template-app\n", 0o755),
     "template/assets/logo.bin": (b"\x89PNG\r\n\x1a\n\x00\xff\xfe\xfd", 0o644),
 }
+
+
+class FakeTerminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
 
 
 def copy_checkout(dest: Path, origin: str, extra: Mapping[str, tuple[bytes, int]] | None = None) -> Path:

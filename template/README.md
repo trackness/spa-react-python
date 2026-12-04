@@ -340,7 +340,7 @@ Every action version is pinned in a composite action under `.github/actions/` (`
 
 ### Required checks
 
-`.github/required-checks.json` is a ruleset that requires `checks (ubuntu-26.04)`, `checks (macos-26)`, `image (amd64)` and `image (arm64)` on the default branch. The template's `task init` applied it if it was run in a clone of this repository, with `origin` naming github.com directly and `gh` signed in; otherwise apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`.
+`.github/required-checks.json` is a ruleset that requires `checks (ubuntu-26.04)`, `checks (macos-26)`, `image (amd64)` and `image (arm64)` on the default branch. The template's `task init` applied it through a signed-in `gh` when it created this repository on GitHub, or when it initialized a clone of this repository whose `origin` names github.com directly; otherwise apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`.
 
 With it, a repository admin's own push to `main` goes straight through, which is what lets the owner push the application's first commit, but an admin who merges a pull request before its checks pass has to choose to bypass the rule. Everyone else, and every bot, waits for the four checks. Dependabot's updates are unaffected, because the `auto-merge` job merges only after the same four checks. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
 
