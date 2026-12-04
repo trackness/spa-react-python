@@ -203,10 +203,8 @@ def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
         return f"{command[0]} did not answer within {timeout} seconds", ""
     if result.returncode == 0:
         return None, result.stdout.decode(errors="replace")
-    said = [line for line in (result.stderr if result.stderr.strip() else result.stdout).decode(errors="replace").splitlines() if line.strip()]
-    # git's own reason, not the "To <url>" line a rejected push starts with
-    reason = next((line for line in said if line.startswith(("fatal:", "error:", " ! "))), said[0] if said else f"{command[0]} exited with status {result.returncode}")
-    return reason.strip(), ""
+    said = (result.stderr if result.stderr.strip() else result.stdout).decode(errors="replace").strip()
+    return said or f"{command[0]} exited with status {result.returncode}", ""
 
 
 def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[str] | None:
