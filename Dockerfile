@@ -1,5 +1,5 @@
 # Dependabot's docker ecosystem updates FROM lines only, so uv's binaries come from a named stage.
-FROM ghcr.io/astral-sh/uv:0.13.12 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
 
 FROM node:26-trixie-slim AS frontend
 WORKDIR /frontend
