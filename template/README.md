@@ -112,7 +112,7 @@ Besides the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, and 
 
 Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. The host needs Docker Compose 2.24.0 or later, because the optional `.env` entry in `compose.yaml` fails with an error on an older Compose.
 
-Port 8000 is published on every host interface, so other machines reach `http://<docker-host>:8000`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"`.
+The host port, `HOST_PORT` (8000 unless set), is published on every host interface, so other machines reach `http://<docker-host>:<HOST_PORT>`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"`.
 
 ### Startup and health
 
@@ -165,13 +165,13 @@ If you keep the database in a host directory instead of the named volume (see Da
 | 1 | `docker compose down --volumes` | Stops the container and deletes the data volume. |
 | 2 | `docker compose run --rm --no-deps -T app python -m app.restore < app-backup.db` | Creates a fresh, correctly owned volume, loads the snapshot into it and publishes no ports. |
 | 3 | `docker compose up -d` | Starts the service. If step 2 failed, do not run this step: starting the service would create a new empty database, and restore would then refuse. Fix the cause and run step 2 again. |
-| 4 | Wait until `docker compose ps` shows `healthy`, then open `http://<docker-host>:8000/api/owners`, or the application's own pages | Confirms the recovered data. |
+| 4 | Wait until `docker compose ps` shows `healthy`, then open `http://<docker-host>:<HOST_PORT>/api/owners`, or the application's own pages | Confirms the recovered data. |
 
 `restore` refuses to overwrite an existing database and rejects input that is empty or not an intact SQLite database. In each case it exits with status 1 and leaves nothing behind.
 
 ### Behind a reverse proxy
 
-Point your reverse proxy at `http://<docker-host>:8000`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"` mapping from Running it, a proxy on the same host uses `http://127.0.0.1:8000`.
+Point your reverse proxy at `http://<docker-host>:<HOST_PORT>`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"` mapping from Running it, a proxy on the same host uses `http://127.0.0.1:<HOST_PORT>`.
 
 ## Publishing
 
@@ -205,19 +205,19 @@ Nothing is exported until it is configured, and no collector ships with the appl
 | `OTEL_EXPORTER_OTLP_TIMEOUT` or `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | `5` | The export timeout in seconds, as the Python SDK reads it, not milliseconds. |
 | `OTEL_SERVICE_NAME` | `spa-template-app` | The service name on every signal, browser telemetry included, taken from this variable only: a `service.name` in `OTEL_RESOURCE_ATTRIBUTES` is not used, though the other attributes there still apply to the backend's signals. |
 
-The protocol is OTLP over HTTP with protobuf. To verify receipt, send a request (`curl http://<host>:8000/healthz`), find its access line in `docker compose logs app`, copy its `trace_id`, and search for that trace in the backend.
+The protocol is OTLP over HTTP with protobuf. To verify receipt, send a request (`curl http://<host>:<HOST_PORT>/healthz`), find its access line in `docker compose logs app`, copy its `trace_id`, and search for that trace in the backend.
 
 ### Metrics
 
 OTLP: set `OTEL_METRICS_EXPORTER=otlp` (the default) and the endpoint, headers and timeout variables, in their `_METRICS_` forms for this signal only (`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_TIMEOUT`). Metrics are exported every 60 seconds; `OTEL_METRIC_EXPORT_INTERVAL`, in milliseconds, changes that.
 
-Prometheus: set `OTEL_METRICS_EXPORTER=prometheus`, or `otlp,prometheus` for both, and scrape `http://<host>:8000/metrics`, Prometheus's default path. The application redirects it to `/metrics/`, and Prometheus follows the redirect because its `follow_redirects` defaults to `true`. The scraper needs network access to the published port 8000. To keep `/metrics/` private, do not route it through the public reverse proxy, or publish the port on `127.0.0.1` only (see Running it). Apply a change with `docker compose up -d`.
+Prometheus: set `OTEL_METRICS_EXPORTER=prometheus`, or `otlp,prometheus` for both, and scrape `http://<host>:<HOST_PORT>/metrics`, Prometheus's default path. The application redirects it to `/metrics/`, and Prometheus follows the redirect because its `follow_redirects` defaults to `true`. The scraper needs network access to the published `HOST_PORT`. To keep `/metrics/` private, do not route it through the public reverse proxy, or publish the port on `127.0.0.1` only (see Running it). Apply a change with `docker compose up -d`.
 
 The OpenTelemetry Prometheus exporter does not support multiprocessing, so the launcher runs exactly one Uvicorn process. Do not add workers.
 
 With both delivery methods on and pointed at the same backend, every series arrives twice: send them to different backends, or turn one off.
 
-To verify receipt, `curl http://<host>:8000/metrics/` lists `http_server_duration_milliseconds_count`, and the OTLP backend shows `http.server.duration`.
+To verify receipt, `curl http://<host>:<HOST_PORT>/metrics/` lists `http_server_duration_milliseconds_count`, and the OTLP backend shows `http.server.duration`.
 
 ### Logs
 
