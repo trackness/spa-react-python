@@ -56,7 +56,7 @@ Before writing anything, init refuses to run, and changes nothing, if the workin
 
 - deletes `initializer/` and `LICENSE` and removes every marked block;
 - replaces the image `ghcr.io/trackness/spa-react-python`, the name `SPA React Python` and the slug `spa-react-python` with the application's own, leaving `trackness/spa-react-python` alone;
-- through `gh`, posts `.github/required-checks.json` as a ruleset that requires the application's checks, `checks` and `image`, before a merge into the default branch, which repository admins can bypass;
+- through `gh`, posts `.github/required-checks.json` as a ruleset that requires the application's checks, `checks` and `image`, before a merge into the default branch, which repository admins can bypass; GitHub Free allows this only for a public repository; for a private one, init says so and carries on.
 - closes the open Dependabot pull requests that touch `initializer/`, and no others, because their directory is gone;
 - commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
 
