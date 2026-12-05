@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "SPA Template App",
+    "title": "SPA React Python",
     "version": "0.1.0"
   },
   "paths": {

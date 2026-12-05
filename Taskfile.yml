@@ -1,26 +1,145 @@
-version: '3'
+version: "3"
+
+includes:
+  backend:
+    taskfile: backend/Taskfile.yml
+    dir: backend
+  frontend:
+    taskfile: frontend/Taskfile.yml
+    dir: frontend
+
+vars:
+  IMAGE: ghcr.io/trackness/spa-react-python
 
 tasks:
+  setup:
+    desc: Install backend and frontend dependencies and migrate the local database, without starting servers
+    cmds:
+      - task: backend:setup
+      - task: frontend:setup
+      # setup:if-needed's marker, written only once every step above has succeeded.
+      - mkdir -p .task
+      - touch .task/setup.stamp
+
+  dev:
+    desc: Run Uvicorn and Vite with reload, running setup first if its inputs changed (Ctrl-C stops both)
+    deps: [setup:if-needed]
+    cmds:
+      - task: dev:servers
+
+  setup:if-needed:
+    internal: true
+    method: timestamp
+    sources:
+      - backend/pyproject.toml
+      - backend/uv.lock
+      - backend/migrations/**/*.py
+      - frontend/package.json
+      - frontend/pnpm-lock.yaml
+      - frontend/pnpm-workspace.yaml
+    generates:
+      - .task/setup.stamp
+    cmds:
+      - task: setup
+
+  dev:servers:
+    internal: true
+    deps: [backend:dev, frontend:dev]
+
+  check:dev:
+    desc: Start task dev at a pseudo-terminal on free ports, load the first page in Chromium, press Ctrl-C and check every process stopped, also with one server failing
+    dir: backend
+    cmds:
+      - uv run pytest -m workflow --no-cov
+
+  check:
+    desc: Run every project check that needs no Docker
+    cmds:
+      - task: backend:check
+      - task: frontend:check
+      - task: check:api
+      - task: check:dev
+
+  format:
+    desc: Apply the project's formatters
+    cmds:
+      - task: backend:format
+      - task: frontend:format
+
+  api:generate:
+    desc: Export the OpenAPI schema from the backend without a server, then regenerate the frontend API client from it
+    cmds:
+      - task: backend:api:schema
+        vars: { SCHEMA: ../frontend/openapi.json }
+      - task: frontend:api:client
+
+  check:api:
+    desc: Fail if the committed OpenAPI schema or generated client differs from a fresh export, including added or removed files
+    vars:
+      # Task reuses a dynamic variable's result for identical command text within a run, so this must not be backend:migrations:check's bare mktemp -d.
+      FRESH:
+        sh: mktemp -d "${TMPDIR:-/tmp}/check-api.XXXXXX"
+    cmds:
+      - defer: rm -rf '{{.FRESH}}'
+      - task: backend:api:schema
+        vars: { SCHEMA: "{{.FRESH}}/openapi.json" }
+      - task: frontend:api:client
+        vars: { CLIENT_DIR: "{{.FRESH}}/client" }
+      - git diff --no-index --exit-code frontend/openapi.json '{{.FRESH}}/openapi.json'
+      - git diff --no-index --exit-code frontend/src/client '{{.FRESH}}/client'
+
+  image:build:
+    desc: Build the production image from the Dockerfile, tagged with the project's image name and ':check'
+    cmds:
+      - docker build -t '{{.IMAGE}}:check' .
+
+  image:check:
+    desc: Run the packaged checks against CHECK_IMAGE, or against a fresh image:build when it is unset (needs Docker)
+    vars:
+      # A free host port for HOST_PORT, so whatever holds the deployment's port 8000 cannot block the check.
+      CHECK_PORT:
+        sh: uv run --no-project --python 3.15 python -c 'import socket; s = socket.socket(); s.bind(("", 0)); print(s.getsockname()[1])'
+      # A command prefix, unlike env:, wins over exported variables, so neither the suites nor the cleanup can reach another Compose project.
+      CHECK_ENV: >-
+        CHECK_IMAGE='{{.CHECK_IMAGE | default (print .IMAGE ":check")}}'
+        COMPOSE_PROJECT_NAME=spa-react-python-check
+        COMPOSE_FILE='{{.ROOT_DIR}}/compose.yaml:{{.ROOT_DIR}}/backend/tests/packaged/compose.check.yaml'
+        HOST_PORT={{.CHECK_PORT}}
+        BASE_URL=http://localhost:{{.CHECK_PORT}}
+        API_BASE_URL=http://localhost:{{.CHECK_PORT}}
+    cmds:
+      - task: image:build
+        if: '[ -z "{{.CHECK_IMAGE}}" ]'
+      - defer: '{{.CHECK_ENV}} docker compose down --volumes'
+      # Deferred after the cleanup so it runs before it: a failed run shows the container's log before the container is removed.
+      - defer: '{{if .EXIT_CODE}}{{.CHECK_ENV}} docker compose logs --no-log-prefix app{{end}}'
+      - '{{.CHECK_ENV}} docker compose up --detach --wait --wait-timeout 120'
+      - '{{.CHECK_ENV}} pnpm --dir frontend run e2e --project packaged'
+      - '{{.CHECK_ENV}} pnpm --dir frontend exec vitest run --project browser contract'
+      - '{{.CHECK_ENV}} uv run --directory backend pytest -m packaged --no-cov'
+  # >>> template
+
   init:
-    desc: 'Create an application from template/ (task init -- [--repo REPO] [--visibility public|private])'
+    desc: 'Turn this checkout into a new application (task init -- [--repo REPO] [--visibility public|private])'
     interactive: true
     cmds:
       - uv run --no-project --python 3.15 initializer/init_project.py {{.CLI_ARGS}}
 
-  test:
+  template:test:
     desc: Run the initializer behaviour tests
     dir: initializer
     cmds:
       - uv run pytest -m "not verify and not image"
 
-  verify:
+  template:verify:
     desc: Initialize an application in a temporary directory and run its own setup and check tasks
     dir: initializer
     cmds:
       - uv run pytest -m verify -s
 
-  verify:image:
+  template:verify:image:
     desc: Initialize an application in a temporary directory and run its own setup and image:check tasks (needs Docker)
     dir: initializer
     cmds:
       - uv run pytest -m image -s
+  # <<< template

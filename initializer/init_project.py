@@ -1,4 +1,4 @@
-"""Turn template/ into a new React + FastAPI application (standard library only)."""
+"""Turn a checkout of this template into a new React + FastAPI application, in place (standard library only)."""
 
 import argparse
 import os
@@ -6,13 +6,18 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-IMAGE_SENTINEL = "ghcr.io/spa-template-owner/spa-template-app"
-NAME_SENTINEL = "SPA Template App"
-SLUG_SENTINEL = "spa-template-app"
+IMAGE_SENTINEL = "ghcr.io/trackness/spa-react-python"
+NAME_SENTINEL = "SPA React Python"
+SLUG_SENTINEL = "spa-react-python"
+
+# What init deletes; every other tracked file is the application's.
+TEMPLATE_ONLY = ("initializer/", "LICENSE")
+# A line holding only a comment prefix and a template marker; prose that mentions the syntax never matches.
+MARKER = re.compile(r"\s*(?:#|<!--) (>>>|<<<) template(?: -->)?\s*")
 
 # GitHub path-segment shape for owner and repo.
 SEGMENT = r"[A-Za-z0-9._-]+"
@@ -95,28 +100,56 @@ def git(cwd: Path, *args: str) -> str:
     return output
 
 
-def file_mode(st_mode: int) -> int:
-    """The one mode rule for application files: executable if any execute bit is set."""
-    return 0o755 if st_mode & 0o111 else 0o644
+def strip_blocks(text: str, path: str) -> str:
+    """Remove every template block, its marker lines included; an unpaired or nested marker is an error naming path and its line."""
+    kept: list[str] = []
+    opened: int | None = None
+    lines = re.split(r"(?<=\n)", text)
+    for number, line in enumerate(lines, 1):
+        marker = MARKER.fullmatch(line)
+        if marker and marker[1] == ">>>":
+            if opened is not None:
+                raise InitError(f"{path}:{number}: '>>> template' inside the block opened on line {opened}; blocks do not nest. Close that block first, then run init again.")
+            opened = number
+        elif marker:
+            if opened is None:
+                raise InitError(f"{path}:{number}: '<<< template' closes no block. Remove it or open its block with '>>> template', then run init again.")
+            opened = None
+        elif opened is None:
+            kept.append(line)
+    if opened is not None:
+        raise InitError(f"{path}:{opened}: '>>> template' is never closed. Close it with '<<< template', then run init again.")
+    return "".join(kept)
 
 
-def render(root: Path, ids: Identifiers) -> dict[str, tuple[bytes, int]]:
-    """Map each application-relative POSIX path to its substituted bytes and mode, from root's template/ working tree."""
-    listed = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "template/").split("\0")
-    files: dict[str, tuple[bytes, int]] = {}
-    for source in filter(None, listed):
-        if not (root / source).is_file():
+def rename(text: str, ids: Identifiers) -> str:
+    """Give text the application's identity: the image, the name and the slug, the image matched first and the slug not inside the template's own trackness/spa-react-python."""
+    # one pass, so a new identity that contains a sentinel is never replaced again
+    new = {IMAGE_SENTINEL: ids.image, NAME_SENTINEL: ids.name, SLUG_SENTINEL: ids.slug}
+    pattern = rf"{re.escape(IMAGE_SENTINEL)}|{re.escape(NAME_SENTINEL)}|(?<!trackness/){re.escape(SLUG_SENTINEL)}"
+    return re.sub(pattern, lambda match: new[match[0]], text)
+
+
+def template_only(path: str) -> bool:
+    return any(path.startswith(entry) if entry.endswith("/") else path == entry for entry in TEMPLATE_ONLY)
+
+
+def transform(root: Path, ids: Identifiers) -> dict[str, bytes]:
+    """The new bytes of every tracked regular text file outside TEMPLATE_ONLY that init changes; reads only, so an error leaves root as it was."""
+    changes: dict[str, bytes] = {}
+    for path in filter(None, git(root, "ls-files", "-z").split("\0")):
+        file = root / path
+        if template_only(path) or file.is_symlink() or not file.is_file():
             continue
-        target = source.removeprefix("template/")
-        if target == "AGENTS.md.tmpl":
-            target = "AGENTS.md"
-        data = (root / source).read_bytes()
+        data = file.read_bytes()
         try:
-            data = data.decode().replace(IMAGE_SENTINEL, ids.image).replace(NAME_SENTINEL, ids.name).replace(SLUG_SENTINEL, ids.slug).encode()
+            text = data.decode()
         except UnicodeDecodeError:
-            pass
-        files[target] = (data, file_mode((root / source).stat().st_mode))
-    return files
+            continue
+        new = rename(strip_blocks(text, path), ids).encode()
+        if new != data:
+            changes[path] = new
+    return changes
 
 
 def ask(prompt: str, flag: str) -> str:
@@ -157,21 +190,21 @@ def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[st
     return outputs
 
 
-def publish_in_place(root: Path, owner: str, repo: str, written: Iterable[str]) -> None:
-    """Require the checks, close the template's Dependabot pull requests, then commit and push exactly what init changed; a failure stops only the steps that depend on it."""
+def publish_in_place(root: Path, owner: str, repo: str) -> None:
+    """Require the checks, close the Dependabot pull requests for initializer/, then commit and push what init changed; a failure stops only the steps that depend on it."""
     full = f"{owner}/{repo}"
-    listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number", "--jq", ".[].number"]
+    initializer_prs = '.[] | select(any(.files[].path; startswith("initializer/"))) | .number'
+    listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number,files", "--jq", initializer_prs]
     # posts the ruleset requiring the project's checks on the default branch
     if run_steps(root, [["gh", "api", f"repos/{full}/rulesets", "--input", ".github/required-checks.json"]]) is not None:
         print("The default branch now requires the project's checks to pass before a merge, and repository admins can bypass that.")
-    # before the push, which puts the application's dependabot.yml on the branch, so every open Dependabot pull request is the template's
+    # their directory is gone after init; every other Dependabot pull request is a real update for the application, and Dependabot rebases it
     listed = run_steps(root, [listing], f"gh pr close <number> --repo {full}  # each number it printed")
     closed = [number for number in (listed[0].split() if listed else []) if run_steps(root, [["gh", "pr", "close", number, "--repo", full]]) is not None]
     if closed:
-        print(f"Closed the template's Dependabot pull requests {', '.join(f'#{number}' for number in closed)}.")
-    # by path, so the commit holds exactly what init changed (git rm already staged the deletions); --force keeps a written file that the user's own excludes ignore
-    stage = ["git", "--literal-pathspecs", "add", "--force", "--", *written]
-    if run_steps(root, [stage, ["git", "commit", "-m", "feat: initial application"], ["git", "push", "-u", "origin", "HEAD"]]) is not None:
+        print(f"Closed the Dependabot pull requests for initializer/ {', '.join(f'#{number}' for number in closed)}.")
+    # the tree was clean before init, so everything it stages is what init changed
+    if run_steps(root, [["git", "add", "-A"], ["git", "commit", "-m", "feat: initial application"], ["git", "push", "-u", "origin", "HEAD"]]) is not None:
         print("Committed the initialization and pushed it to origin.")
 
 
@@ -201,7 +234,7 @@ def from_template(root: Path, repo: str | None, visibility: str | None) -> Path:
 
 
 def _run(argv: Sequence[str] | None, root: Path) -> None:
-    parser = argparse.ArgumentParser(prog="task init --", description="Create an application from template/.")
+    parser = argparse.ArgumentParser(prog="task init --", description="Turn this checkout into a new application.")
     parser.add_argument("--repo", help="the GitHub repository to create (from a clone of the template)")
     parser.add_argument("--visibility", choices=VISIBILITY, help="the new repository's visibility (from a clone of the template)")
     args = parser.parse_args(argv)
@@ -216,15 +249,12 @@ def _run(argv: Sequence[str] | None, root: Path) -> None:
         raise InitError(f"{root}: the working tree is not clean:\n{dirty}\nCommit, stash or remove these changes, then run init again.")
     advice = "An in-place initialization takes the owner and repository from origin, so rename or transfer the repository on GitHub, or point origin at another repository with `git remote set-url origin <url>`, then run init again."
     ids = derive(owner, repo, "origin's owner", "origin's repository", advice)
-    files = render(root, ids)
-    git(root, "rm", "-r", "-q", "--", ".")  # every tracked path, so no write follows a tracked symlink; ignored files stay
-    for relative, (data, mode) in files.items():  # the only place an application file is written
-        path = root / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        path.chmod(mode)
+    changes = transform(root, ids)  # every refusal happens before this returns, so a refused init changes nothing
+    git(root, "rm", "-r", "-q", "--", *TEMPLATE_ONLY)
+    for relative, data in changes.items():  # the only place an application file is written; write_bytes keeps its mode
+        (root / relative).write_bytes(data)
     print(f"Initialized {root} in place as {ids.image}.")  # before gh, which may wait on the network
-    publish_in_place(root, owner, repo, files)
+    publish_in_place(root, owner, repo)
 
 
 def main(argv: Sequence[str] | None = None, *, root: Path | None = None) -> int:

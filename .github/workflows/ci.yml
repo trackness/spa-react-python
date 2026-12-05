@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # the auto-merge job starts this for a merge it made, because that merge starts no workflow
+
+permissions:
+  contents: read
+
+env:
+  UV_LOCKED: 1 # no uv command in CI may relock (BT-02)
+
+jobs:
+  checks:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: $/.github/actions/setup
+      - run: task setup
+      - run: pnpm --dir frontend exec playwright install-deps chromium
+      - run: task check
+
+  image:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: $/.github/actions/setup
+      - run: task setup
+      - run: pnpm --dir frontend exec playwright install-deps chromium
+      # image:check must ignore whatever Compose, URL and port settings the caller's shell exports, and must not need port 8000,
+      # the deployment's port, which another process may hold: each value below fails the run if image:check honours it, and
+      # the listener holds port 8000 throughout. PORT it does honour, and the application must still be reached.
+      - env:
+          COMPOSE_PROJECT_NAME: Not-The-Check-Project
+          COMPOSE_FILE: /nonexistent/compose.yaml
+          BASE_URL: http://127.0.0.1:9
+          API_BASE_URL: http://127.0.0.1:9
+          HOST_PORT: "10"
+          PORT: "8124"
+        run: |
+          python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 8000)); s.listen(); time.sleep(3600)' &
+          task image:check
+  # >>> template
+
+  template:
+    if: github.event.repository.is_template
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: $/.github/actions/setup
+      - run: task frontend:setup
+      - run: pnpm --dir frontend exec playwright install-deps chromium
+      - run: task template:test
+      - run: task template:verify
+
+  template-image:
+    if: github.event.repository.is_template
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: $/.github/actions/setup
+      - run: task frontend:setup
+      - run: pnpm --dir frontend exec playwright install-deps chromium
+      - run: task template:verify:image
+  # <<< template
+
+  # Dependabot's patch and minor updates merge themselves once every check in this run has passed; no repository setting is needed.
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    needs:
+      - checks
+      - image
+      # >>> template
+      - template
+      - template-image
+      # <<< template
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: $/.github/actions/auto-merge

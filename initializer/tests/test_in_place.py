@@ -1,7 +1,7 @@
 import pytest
 
-from init_project import derive, git, main, render
-from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, file_map, tree_digest
+from init_project import git, main
+from support import APP_ORIGIN, EXAMPLE_REPO, tree_digest
 
 
 def modify_tracked(c): (c / "Taskfile.yml").write_text("edited\n")
@@ -49,15 +49,3 @@ def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkou
     assert rule in err
     assert tree_digest(checkout) == before
 
-
-def test_tracked_symlink_at_application_path_is_replaced_not_followed(make_checkout, tmp_path):
-    checkout = make_checkout(APP_ORIGIN)
-    outside = tmp_path / "outside.txt"
-    outside.write_bytes(b"precious\n")
-    (checkout / "README.md").unlink()
-    (checkout / "README.md").symlink_to(outside)
-    git(checkout, "commit", "-qam", "chore: link the README outside the checkout")
-    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
-    assert main([], root=checkout) == 0
-    assert outside.read_bytes() == b"precious\n"
-    assert file_map(checkout) == expected

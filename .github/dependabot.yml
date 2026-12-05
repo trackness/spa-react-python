@@ -1,7 +1,11 @@
 version: 2
 updates:
   - package-ecosystem: uv
-    directories: ["/initializer", "/template/backend"]
+    directories:
+      - /backend
+      # >>> template
+      - /initializer
+      # <<< template
     schedule:
       interval: weekly
     groups:
@@ -9,7 +13,7 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
   - package-ecosystem: npm # pnpm's ecosystem value
-    directory: /template/frontend
+    directory: /frontend
     schedule:
       interval: weekly
     groups:
@@ -17,7 +21,7 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
   - package-ecosystem: docker # the Dockerfile's FROM lines, including the named uv stage
-    directory: /template
+    directory: /
     schedule:
       interval: weekly
     groups:
@@ -31,8 +35,7 @@ updates:
       - dependency-name: node
         update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
-    # both repositories' composite actions: no workflow file holds an action pin
-    directories: ["/.github/actions/*", "/template/.github/actions/*"]
+    directories: ["/", "/.github/actions/*"] # the workflow files and every composite action
     schedule:
       interval: weekly
     groups:

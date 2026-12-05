@@ -10,6 +10,9 @@ env:
 
 jobs:
   build:
+    # >>> template
+    if: github.event.repository.is_template
+    # <<< template
     runs-on: ubuntu-26.04
     permissions:
       contents: read

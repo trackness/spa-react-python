@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/spa-template-owner/spa-template-app:latest
+    image: ghcr.io/trackness/spa-react-python:latest
     restart: unless-stopped
     ports:
       - "${HOST_PORT:-8000}:${PORT:-8000}"

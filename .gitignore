@@ -1,1 +1,12 @@
 __pycache__/
+.env
+.coverage
+.coverage.*
+backend/data/
+node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/.tanstack/
+frontend/.vitest/
+frontend/test-results/
+.task/
