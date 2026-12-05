@@ -9,7 +9,7 @@ includes:
     dir: frontend
 
 vars:
-  IMAGE: ghcr.io/spa-template-owner/spa-template-app
+  IMAGE: ghcr.io/trackness/spa-react-python
 
 tasks:
   setup:
@@ -102,7 +102,7 @@ tasks:
       # A command prefix, unlike env:, wins over exported variables, so neither the suites nor the cleanup can reach another Compose project.
       CHECK_ENV: >-
         CHECK_IMAGE='{{.CHECK_IMAGE | default (print .IMAGE ":check")}}'
-        COMPOSE_PROJECT_NAME=spa-template-app-check
+        COMPOSE_PROJECT_NAME=spa-react-python-check
         COMPOSE_FILE='{{.ROOT_DIR}}/compose.yaml:{{.ROOT_DIR}}/backend/tests/packaged/compose.check.yaml'
         HOST_PORT={{.CHECK_PORT}}
         BASE_URL=http://localhost:{{.CHECK_PORT}}

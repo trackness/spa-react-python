@@ -862,7 +862,7 @@ wheels = [
 ]
 
 [[package]]
-name = "spa-template-app"
+name = "spa-react-python"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

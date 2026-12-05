@@ -1,4 +1,4 @@
-# SPA Template App
+# SPA React Python
 
 This application was created from the [spa-react-python](https://github.com/trackness/spa-react-python) template.
 
@@ -104,7 +104,7 @@ An outbound call that fails, and that the application lets propagate, returns 50
 
 ## Deployment
 
-The application ships as one image, `ghcr.io/spa-template-owner/spa-template-app:latest`, run by one Compose service, `app`, on one Docker host. Reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
+The application ships as one image, `ghcr.io/trackness/spa-react-python:latest`, run by one Compose service, `app`, on one Docker host. Reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
 
 Besides the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, and `/healthz`, FastAPI itself answers `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation, on the published port too; every other path goes to the SPA.
 
@@ -175,14 +175,14 @@ Point your reverse proxy at `http://<docker-host>:<HOST_PORT>`. You supply the h
 
 ## Publishing
 
-Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it, and the `auto-merge` job starts it for a merge it made. You can also start it by hand, for example after the `auto-merge` job merged an update but could not start the release: in the repository's Actions tab, choose the `release` workflow and **Run workflow** on `main`. It builds the image for `linux/amd64`, runs `task image:check` against the pushed image, and only then publishes it as `ghcr.io/spa-template-owner/spa-template-app:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
+Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it, and the `auto-merge` job starts it for a merge it made. You can also start it by hand, for example after the `auto-merge` job merged an update but could not start the release: in the repository's Actions tab, choose the `release` workflow and **Run workflow** on `main`. It builds the image for `linux/amd64`, runs `task image:check` against the pushed image, and only then publishes it as `ghcr.io/trackness/spa-react-python:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
 
 The project is checked and published for one platform, Linux on amd64. An image you build on your own machine, with `task image:build` or `task image:check`, is built for that machine instead, and the published image runs on an Apple-silicon Mac under emulation.
 
 The image carries BuildKit provenance (`mode=min`) and an SPDX SBOM of its runtime image, which these commands print:
 
-- `docker buildx imagetools inspect ghcr.io/spa-template-owner/spa-template-app:latest --format '{{json .Provenance}}'`
-- `docker buildx imagetools inspect ghcr.io/spa-template-owner/spa-template-app:latest --format '{{json .SBOM}}'`
+- `docker buildx imagetools inspect ghcr.io/trackness/spa-react-python:latest --format '{{json .Provenance}}'`
+- `docker buildx imagetools inspect ghcr.io/trackness/spa-react-python:latest --format '{{json .SBOM}}'`
 
 When several merges land close together, each is built and tested, and `latest` moves to the newest commit. A merge overtaken by a newer one is built and tested but not tagged.
 
@@ -203,7 +203,7 @@ Nothing is exported until it is configured, and no collector ships with the appl
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | unset | The full URL for traces, used as is. |
 | `OTEL_EXPORTER_OTLP_HEADERS` or `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | unset | Authentication: `name=value` pairs separated by commas, with URL-encoded values, for example `authorization=Bearer%20<token>`. |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` or `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | `5` | The export timeout in seconds, as the Python SDK reads it, not milliseconds. |
-| `OTEL_SERVICE_NAME` | `spa-template-app` | The service name on every signal, browser telemetry included, taken from this variable only: a `service.name` in `OTEL_RESOURCE_ATTRIBUTES` is not used, though the other attributes there still apply to the backend's signals. |
+| `OTEL_SERVICE_NAME` | `spa-react-python` | The service name on every signal, browser telemetry included, taken from this variable only: a `service.name` in `OTEL_RESOURCE_ATTRIBUTES` is not used, though the other attributes there still apply to the backend's signals. |
 
 The protocol is OTLP over HTTP with protobuf. To verify receipt, send a request (`curl http://<host>:<HOST_PORT>/healthz`), find its access line in `docker compose logs app`, copy its `trace_id`, and search for that trace in the backend.
 

@@ -1,1 +1,1 @@
-export const projectName = 'SPA Template App'
+export const projectName = 'SPA React Python'
