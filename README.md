@@ -10,7 +10,7 @@ A template for a React single-page application and a FastAPI backend, served fro
 - **Production image and Compose deployment:** one non-root container image that serves the SPA and the API from one origin, migrates its SQLite database on a named volume before serving, recovers on its own, stops within its budget and can be backed up and restored. `compose.yaml` runs it from a download, and `task image:check` checks the image itself.
 - **Observability:** traces, metrics and logs exported to your own OpenTelemetry backend (or Prometheus metrics) only when the standard `OTEL_*` variables say so. Every log line carries its trace, and authentication parameters never reach logs or telemetry. The browser sends its own logs and traces to a destination configured at run time.
 - **Scheduled jobs:** an APScheduler `AsyncIOScheduler` inside the single Uvicorn process, started and stopped by the lifespan. Every job is registered through one helper that requires an explicit timezone, overlap, missed-run and coalescing policy, and job failures land in the structured logs.
-- **CI, release and dependency automation:** GitHub Actions checks every change, and the image, on Linux on amd64. Each merge to `main` publishes the tested image as `ghcr.io/<owner>/<repo>:latest` with provenance and an SPDX SBOM, and Dependabot's patch and minor updates merge themselves only after every check passes.
+- **CI, release and dependency automation:** GitHub Actions checks every change, and the image, on Linux on amd64. Each merge to `main` publishes the tested image as `ghcr.io/<owner>/<repo>:latest` with provenance and an SPDX SBOM, and Dependabot's updates merge themselves only after every check passes.
 
 ## How the template is laid out
 
@@ -19,16 +19,12 @@ The repository is the application. The template is layered on top of it in two w
 - `initializer/` (the initializer and its tests) and `LICENSE` are deleted.
 - Marked blocks in other files are removed, markers included. A marker is a whole line holding only a comment prefix (`#` in YAML and Taskfiles, `<!--` and `-->` in Markdown), then `>>> template` to open a block or `<<< template` to close it. Blocks do not nest, and nothing else shares a marker's line. This section of the README is one such block.
 
-Init refuses to run if a marker is unpaired or nested.
-
 ## Prerequisites
 
 - [git](https://git-scm.com/)
 - [Task](https://taskfile.dev/)
 - [uv](https://docs.astral.sh/uv/)
 - The GitHub CLI, [gh](https://cli.github.com/), signed in.
-
-Python needs no separate install: uv downloads CPython 3.15 when it is missing.
 
 ## Path 1: from a clone of the template
 
@@ -48,15 +44,15 @@ On GitHub, choose **Use this template**, clone the new repository, then run the 
 task init
 ```
 
-Until init runs, a repository made this way publishes no image: `release.yml` builds only in the template repository itself, and its template jobs in `ci.yml` run only where the Template repository setting is on.
+Until init runs, a repository made this way publishes no image: `release.yml` builds only in the template repository itself (for the template jobs in `ci.yml`, see [Template repository setup](#template-repository-setup)).
 
 ## What init does
 
 Before writing anything, init refuses to run, and changes nothing, if the working tree is not clean, if `origin` is not a GitHub repository it can read, if a template marker is unpaired or nested, or if the owner and repository break the rules under [Identifiers](#identifiers). It then:
 
-- deletes `initializer/` and `LICENSE` and removes every marked block;
+- removes the template layer (see [How the template is laid out](#how-the-template-is-laid-out));
 - replaces the image `ghcr.io/trackness/spa-react-python`, the name `SPA React Python` and the slug `spa-react-python` with the application's own, leaving `trackness/spa-react-python` alone;
-- through `gh`, posts `.github/required-checks.json` as a ruleset that requires the application's checks, `checks` and `image`, before a merge into the default branch, which repository admins can bypass; GitHub Free allows this only for a public repository; for a private one, init says so and carries on.
+- through `gh`, posts the ruleset in `.github/required-checks.json` (see [Required checks](#required-checks)); GitHub Free allows this only for a public repository; for a private one, init says so and carries on;
 - closes the open Dependabot pull requests that touch `initializer/`, and no others, because their directory is gone;
 - commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
 
@@ -82,15 +78,15 @@ The root `Taskfile.yml` holds these in a marked block:
 
 The repository's **Template repository** setting must be on, which needs admin permission. The template jobs below run only when it is.
 
-`.github/workflows/ci.yml` runs on pull requests, on pushes to `main` and on `workflow_dispatch`. Its jobs are `checks` and `image`, which the application keeps, and two that exist only in the template repository: `template` (the initializer's tests, then init on a scratch copy and that copy's setup and check tasks) and `template-image` (that copy's `image:check`), each on Ubuntu 26.04 on amd64. The `auto-merge` job waits for all four.
+`.github/workflows/ci.yml` runs as described under [Repository setup](#repository-setup), plus two jobs that exist only in the template repository: `template` runs `task template:test` and `task template:verify`, and `template-image` runs `task template:verify:image` (see [Template tasks](#template-tasks)). Here the `auto-merge` job waits for all four.
 
-Required checks: add a ruleset on `main` that requires exactly `checks`, `image`, `template` and `template-image`. Dependabot's pull requests here run the same checks. Once all four pass, `auto-merge` squash-merges a pull request whose every update is a patch or minor update, then starts `release.yml` and `ci.yml` on `main`, because a merge made with the workflow's token starts no workflow. Any other update stays open for a maintainer. `release.yml` publishes the image on each push to `main`.
+Required checks: add a ruleset on `main` that requires exactly `checks`, `image`, `template` and `template-image`. Dependabot's pull requests here run the same checks and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves).
 
-Dependencies: `.github/dependabot.yml` updates `backend/`, `frontend/`, the `Dockerfile`, the action pins in the workflow files and in the composite actions under `.github/actions/`, and, in the template block, `initializer/`. So new projects start from current dependencies and actions.
+Dependencies: Dependabot covers the application as described under [Updating toolchain versions](#updating-toolchain-versions), plus `initializer/` from the template block. So new projects start from current dependencies and actions.
 
 ## Template licence
 
-MIT, in `LICENSE`, which init deletes. Each application carries the notice in `THIRD-PARTY-NOTICES` and chooses its own licence.
+MIT, in `LICENSE`. For the application's licence and notices, see [Licence](#licence).
 
 <!-- <<< template -->
 # SPA React Python
@@ -103,7 +99,7 @@ Built on the [trackness/spa-react-python](https://github.com/trackness/spa-react
 - [Task](https://taskfile.dev/docs/installation/), the entry point for every command in this application.
 - [uv](https://docs.astral.sh/uv/), which downloads CPython 3.15 when it is missing.
 - [pnpm](https://pnpm.io/installation) at exactly the version in `frontend/package.json` under `devEngines.packageManager`, installed with pnpm's standalone installer and `PNPM_VERSION` set to that version.
-- Docker with Docker Compose 2.24.0 or later, for `task image:build` and `task image:check`.
+- Docker with Docker Compose 2.24.0 or later (see [Running it](#running-it)), for `task image:build` and `task image:check`.
 
 Node.js needs no separate install: pnpm installs the version `devEngines.runtime` declares into the project.
 
@@ -114,8 +110,8 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - pnpm asks before a dependency may run build scripts or provide agent skills. This project's answers are in `frontend/pnpm-workspace.yaml`, which declines the agent skills that `@tanstack/react-router` and `@tanstack/router-plugin` offer. When pnpm reports packages awaiting approval after a dependency is added or updated, answer with `pnpm approve` in `frontend/` and commit the file.
 - `task dev` runs setup first whenever a manifest, lockfile or migration has changed since it last succeeded, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
 - First-page check: open that URL. The page shows the application's name at once, then "API connected". "Connecting to API…" means the request is in flight, and "Couldn’t reach the API" means the browser could not reach FastAPI through Vite's proxy. The status describes browser-to-API connectivity only.
-- Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api` and `/healthz` to the backend's `PORT`, so the browser always uses origin-relative URLs. Vite reads `PORT` from the environment only, while the backend also loads `backend/.env` into its own environment without overriding a variable already set. To run the backend on another port under `task dev`, set `PORT` in the environment (`PORT=8001 task dev`), not in `backend/.env`.
-- Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the shutdown budget (see Configuration). A second Ctrl-C forces an immediate exit and skips that cleanup.
+- Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api` and `/healthz` to the backend's `PORT`, so the browser always uses origin-relative URLs. Vite reads `PORT` from the environment only, not from `backend/.env` (see [Configuration](#configuration)). To run the backend on another port under `task dev`, set `PORT` in the environment (`PORT=8001 task dev`), not in `backend/.env`.
+- Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the [shutdown budget](#shutdown-budget). A second Ctrl-C forces an immediate exit and skips that cleanup.
 
 ## Checks
 
@@ -129,7 +125,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
   - the contract tests against the container;
   - the pytest `packaged` suite: non-root user, migrations, writes on the named volume, health, restart, stop within the budget, backup and restore, notices.
 
-  It needs Docker, publishes the application on a free port, and removes its containers and volume afterwards. `CHECK_IMAGE=<image> task image:check` checks an existing image instead of building one.
+  It publishes the application on a free port, and removes its containers and volume afterwards. `CHECK_IMAGE=<image> task image:check` checks an existing image instead of building one.
 - `task format` applies Ruff and Prettier.
 
 ## API client
@@ -138,7 +134,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 
 ## Configuration
 
-The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`, and a variable set in the environment wins over the file. An invalid value, an empty one included, stops startup with an error naming the setting.
+The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`, which the backend loads into its own environment at startup without overriding a variable already set, so a variable set in the environment wins over the file. An invalid value, an empty one included, stops startup with an error naming the setting.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -146,14 +142,16 @@ The backend reads its settings from environment variables when it starts. In dev
 | `HOST` | `127.0.0.1` | The address the server listens on. |
 | `PORT` | `8000` | The port the server listens on. |
 | `LOG_LEVEL` | `INFO` | The log level, applied to every logger. |
-| `SHUTDOWN_DRAIN_TIMEOUT` | `10` | Seconds to wait for in-flight requests after a stop signal; see Shutdown budget. |
-| `SHUTDOWN_CLEANUP_TIMEOUT` | `15` | Seconds allowed for application cleanup after in-flight requests drain; see Shutdown budget. |
-| `FORWARDED_ALLOW_IPS` | `127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` | The proxies whose forwarded headers are trusted; see the Reverse proxy section. |
-| `STATIC_DIR` | unset | The directory of the built SPA that FastAPI serves at every path the API does not claim. It stays unset in development, where Vite serves the SPA; the production image sets `/app/static`. |
+| `SHUTDOWN_DRAIN_TIMEOUT` | `10` | Seconds to wait for in-flight requests after a stop signal; see [Shutdown budget](#shutdown-budget). |
+| `SHUTDOWN_CLEANUP_TIMEOUT` | `15` | Seconds allowed for application cleanup after in-flight requests drain; see [Shutdown budget](#shutdown-budget). |
+| `FORWARDED_ALLOW_IPS` | see [Reverse proxy](#reverse-proxy) | The proxies whose forwarded headers are trusted. |
+| `STATIC_DIR` | unset | The directory of the built SPA that FastAPI serves at every path the API does not claim. It stays unset in development, where Vite serves the SPA. |
 
 Each feature keeps its own prefixed settings, described in its own section.
 
 The production image sets `DATABASE_PATH=/data/app.db`, `HOST=0.0.0.0` and `STATIC_DIR=/app/static`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. `PORT` also moves the port the application listens on inside the container, and `compose.yaml` publishes it on host port `HOST_PORT`, 8000 unless set.
+
+A change takes effect only when the server starts, so restart the launcher (`task backend:dev`, or `python -m app.launcher` in `backend/`) or recreate the container (`docker compose up -d`). Hot reload restarts application code, not server configuration.
 
 ### Shutdown budget
 
@@ -167,9 +165,7 @@ Behind a reverse proxy, Uvicorn takes the client address and scheme from `X-Forw
 
 Any caller in an allowed network can supply forwarded information, and so claim any client address or scheme. Narrow the list to the proxy's own addresses when other hosts share those networks.
 
-Set `FORWARDED_ALLOW_IPS` in the environment or in `backend/.env` to override the default. The value replaces the whole default: a comma-separated list of addresses and CIDR ranges trusts only those, `*` trusts every source, and an empty value (`FORWARDED_ALLOW_IPS=`) trusts none.
-
-A change takes effect only when the server starts, so restart the launcher (`task backend:dev`, or `python -m app.launcher` in `backend/`) or recreate the container (`docker compose up -d`). Hot reload restarts application code, not server configuration.
+The value replaces the whole default: a comma-separated list of addresses and CIDR ranges trusts only those, `*` trusts every source, and an empty value (`FORWARDED_ALLOW_IPS=`) trusts none.
 
 ## Error responses
 
@@ -207,7 +203,7 @@ Besides the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, and 
 
 Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. The host needs Docker Compose 2.24.0 or later, because the optional `.env` entry in `compose.yaml` fails with an error on an older Compose.
 
-The host port, `HOST_PORT` (8000 unless set), is published on every host interface, so other machines reach `http://<docker-host>:<HOST_PORT>`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"`.
+The host port, `HOST_PORT`, is published on every host interface, so other machines reach `http://<docker-host>:<HOST_PORT>`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"`.
 
 ### Startup and health
 
@@ -221,11 +217,11 @@ Run `docker compose pull`, then `docker compose up -d`. `docker compose up -d` a
 
 ### Schema upgrades
 
-When a new image changes the schema, run `docker compose pull`, then back up the database (see Backup and restore) because migrations change it in place, then run `docker compose stop`, so requests and scheduled jobs finish or stop within the shutdown budget before migrations begin. Then run `docker compose up -d`, which migrates before it serves. If you cannot tell whether a new image changes the schema, follow these steps anyway.
+When a new image changes the schema, run `docker compose pull`, then back up the database (see Backup and restore) because migrations change it in place, then run `docker compose stop`, so requests and scheduled jobs finish or stop within the [shutdown budget](#shutdown-budget) before migrations begin. Then run `docker compose up -d`, which migrates before it serves. If you cannot tell whether a new image changes the schema, follow these steps anyway.
 
 ### Restarts and stopping
 
-With `restart: unless-stopped`, the container starts again after it exits for any reason and after Docker or the host restarts. After `docker compose stop` or `docker compose down` it stays stopped, across Docker restarts too, until you run `docker compose up -d`. `docker compose stop` lets requests drain and cleanup run within the shutdown budget (see Configuration).
+With `restart: unless-stopped`, the container starts again after it exits for any reason and after Docker or the host restarts. After `docker compose stop` or `docker compose down` it stays stopped, across Docker restarts too, until you run `docker compose up -d`. `docker compose stop` lets requests drain and cleanup run within the [shutdown budget](#shutdown-budget).
 
 ### Data
 
@@ -266,11 +262,11 @@ If you keep the database in a host directory instead of the named volume (see Da
 
 ### Behind a reverse proxy
 
-Point your reverse proxy at `http://<docker-host>:<HOST_PORT>`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"` mapping from Running it, a proxy on the same host uses `http://127.0.0.1:<HOST_PORT>`.
+Point your reverse proxy at `http://<docker-host>:<HOST_PORT>`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the loopback mapping from [Running it](#running-it), a proxy on the same host uses `http://127.0.0.1:<HOST_PORT>`.
 
 ## Publishing
 
-Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it, and the `auto-merge` job starts it for a merge it made. You can also start it by hand, for example after the `auto-merge` job merged an update but could not start the release: in the repository's Actions tab, choose the `release` workflow and **Run workflow** on `main`. It builds the image for `linux/amd64`, runs `task image:check` against the pushed image, and only then publishes it as `ghcr.io/trackness/spa-react-python:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
+Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it (for a merge the `auto-merge` job made, see [Dependabot updates merge themselves](#dependabot-updates-merge-themselves)). You can also start it by hand, for example after the `auto-merge` job merged an update but could not start the release: in the repository's Actions tab, choose the `release` workflow and **Run workflow** on `main`. It builds the image for `linux/amd64`, runs `task image:check` against the pushed image, and only then publishes it as `ghcr.io/trackness/spa-react-python:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
 
 The project is checked and published for one platform, Linux on amd64. An image you build on your own machine, with `task image:build` or `task image:check`, is built for that machine instead, and the published image runs on an Apple-silicon Mac under emulation.
 
@@ -287,7 +283,7 @@ Package visibility is a one-time setting. The Deployment section's `docker compo
 
 ## Telemetry
 
-Nothing is exported until it is configured, and no collector ships with the application: point it at your own OpenTelemetry Collector or any OTLP-compatible backend. Telemetry uses the standard `OTEL_*` variables plus two `FRONTEND_OTEL_*` ones, read from the process environment. In a deployment, put them in `.env` beside `compose.yaml` and run `docker compose up -d`, which recreates the container from the same image. In development, put them in `backend/.env`, which the application loads into its environment at startup, or export them in the shell, which wins over `backend/.env`. A timeout that is not a number, or a browser endpoint that is not an absolute `http` or `https` URL or that carries credentials, stops startup and names the variable. A mistyped backend endpoint, such as one without its `http://`, does not: the application starts and logs an error at each export. An unknown exporter name is ignored with a warning. An endpoint variable without a signal name (`OTEL_EXPORTER_OTLP_ENDPOINT`) applies to traces, metrics and logs alike, and each signal's own variable overrides it for that signal.
+Nothing is exported until it is configured, and no collector ships with the application: point it at your own OpenTelemetry Collector or any OTLP-compatible backend. Telemetry uses the standard `OTEL_*` variables plus two `FRONTEND_OTEL_*` ones, read like every other setting (see [Configuration](#configuration)). A timeout that is not a number stops startup and names the variable. A mistyped backend endpoint, such as one without its `http://`, does not: the application starts and logs an error at each export. An unknown exporter name is ignored with a warning. An endpoint variable without a signal name (`OTEL_EXPORTER_OTLP_ENDPOINT`) applies to traces, metrics and logs alike, and each signal's own variable overrides it for that signal.
 
 ### Traces
 
@@ -306,7 +302,7 @@ The protocol is OTLP over HTTP with protobuf. To verify receipt, send a request 
 
 OTLP: set `OTEL_METRICS_EXPORTER=otlp` (the default) and the endpoint, headers and timeout variables, in their `_METRICS_` forms for this signal only (`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_TIMEOUT`). Metrics are exported every 60 seconds; `OTEL_METRIC_EXPORT_INTERVAL`, in milliseconds, changes that.
 
-Prometheus: set `OTEL_METRICS_EXPORTER=prometheus`, or `otlp,prometheus` for both, and scrape `http://<host>:<HOST_PORT>/metrics`, Prometheus's default path. The application redirects it to `/metrics/`, and Prometheus follows the redirect because its `follow_redirects` defaults to `true`. The scraper needs network access to the published `HOST_PORT`. To keep `/metrics/` private, do not route it through the public reverse proxy, or publish the port on `127.0.0.1` only (see Running it). Apply a change with `docker compose up -d`.
+Prometheus: set `OTEL_METRICS_EXPORTER=prometheus`, or `otlp,prometheus` for both, and scrape `http://<host>:<HOST_PORT>/metrics`, Prometheus's default path. The application redirects it to `/metrics/`, and Prometheus follows the redirect because its `follow_redirects` defaults to `true`. The scraper needs network access to the published `HOST_PORT`. To keep `/metrics/` private, do not route it through the public reverse proxy, or publish the port on `127.0.0.1` only (see Running it).
 
 The OpenTelemetry Prometheus exporter does not support multiprocessing, so the launcher runs exactly one Uvicorn process. Do not add workers.
 
@@ -318,7 +314,7 @@ To verify receipt, `curl http://<host>:<HOST_PORT>/metrics/` lists `http_server_
 
 The container always writes JSON lines to stdout; read them with `docker compose logs app` (`-f` to follow). A line written during a request carries `trace_id`, `span_id` and `trace_flags`.
 
-To export them over OTLP as well, set `OTEL_LOGS_EXPORTER=otlp` (the default) and the endpoint, headers and timeout variables, in their `_LOGS_` forms for this signal only (`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_HEADERS`, `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT`), then run `docker compose up -d`. Application, Uvicorn and library records are exported once each, structlog fields become attributes, and exceptions carry `exception.type`, `exception.message` and `exception.stacktrace`. OpenTelemetry's own error messages stay on stdout.
+To export them over OTLP as well, set `OTEL_LOGS_EXPORTER=otlp` (the default) and the endpoint, headers and timeout variables, in their `_LOGS_` forms for this signal only (`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_HEADERS`, `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT`). Application, Uvicorn and library records are exported once each, structlog fields become attributes, and exceptions carry `exception.type`, `exception.message` and `exception.stacktrace`. OpenTelemetry's own error messages stay on stdout.
 
 Collecting the container's output (a Docker logging driver or an agent) and exporting OTLP logs into the same backend stores every event twice. Choose one, or deduplicate in the pipeline.
 
@@ -326,7 +322,7 @@ To verify receipt, make a request and find its records in the backend by the tra
 
 ### Browser telemetry
 
-`FRONTEND_OTEL_LOGS_ENDPOINT` and `FRONTEND_OTEL_TRACES_ENDPOINT` each turn on one signal, independently. Each is the full OTLP/HTTP URL of the receiver, for example `https://otel.example.com/v1/traces`: the browser posts to exactly the URL it is given and appends no `/v1/logs` or `/v1/traces`, so a bare origin such as `https://otel.example.com` exports nowhere useful. The browser gets these two values and the service name from `/runtime-config.js`, which is served with `Cache-Control: no-cache`, so a change takes effect on the next page load after `docker compose up -d`, with no rebuild.
+`FRONTEND_OTEL_LOGS_ENDPOINT` and `FRONTEND_OTEL_TRACES_ENDPOINT` each turn on one signal, independently. Each is the full OTLP/HTTP URL of the receiver, which must be an absolute `http` or `https` URL or startup stops and names the variable, for example `https://otel.example.com/v1/traces`: the browser posts to exactly the URL it is given and appends no `/v1/logs` or `/v1/traces`, so a bare origin such as `https://otel.example.com` exports nowhere useful. The browser gets these two values and the service name from `/runtime-config.js`, which is served with `Cache-Control: no-cache`, so a change takes effect on the next page load, with no rebuild.
 
 - Reachability: the receiver must be reachable from users' browsers, not only from the Docker host.
 - CORS: the receiver must allow the application's origin for `POST` with a `Content-Type` header; browsers send a preflight `OPTIONS` request first.
@@ -343,7 +339,7 @@ The browser packages are pre-1.0, so any minor release may break them. They arri
 
 ## Scheduled jobs
 
-The application runs one APScheduler `AsyncIOScheduler` inside its single Uvicorn process. The application lifespan starts and stops it, under `task dev` and in the container alike, and there is no separate scheduler process.
+The application runs one APScheduler `AsyncIOScheduler` inside its [single Uvicorn process](#metrics). The application lifespan starts and stops it, under `task dev` and in the container alike, and there is no separate scheduler process.
 
 Schedules are declared in code, in `register_jobs` in `backend/app/scheduler/jobs.py`, and recreated at every start in APScheduler's in-memory job store. Nothing about them is stored, so a schedule added while the application runs is gone after a restart. Persisting schedules created at run time is application-specific and not included. The baseline declares no jobs.
 
@@ -401,7 +397,7 @@ When the server stops, it first drains requests, and the scheduler keeps running
 Execution stops with the application. An interrupted run is not resumed or retried, and nothing is queued durably. An `async def` job still running at that point is cancelled. A `def` job cannot be: its thread carries on after the scheduler has given up, and what happens to it depends on how the process ends:
 
 - Under `task dev`, Ctrl-C and every code reload, which restarts the scheduler too, end the server process as soon as its shutdown completes, interrupting the job.
-- In a container, the process stays alive until the thread returns, so Docker kills it at `stop_grace_period` (30 s), interrupting the work.
+- In a container, the process stays alive until the thread returns, so Docker kills it when `stop_grace_period` runs out (see [Shutdown budget](#shutdown-budget)), interrupting the work.
 
 Keep every run well within the budget; longer work belongs in a separate worker or service.
 
@@ -411,17 +407,17 @@ Keep every run well within the budget; longer work belongs in a separate worker 
 |---|---|---|
 | `SCHEDULER_TIMEZONE` | `UTC` | The scheduler's own zone, an IANA name such as `Europe/London`. Jobs never rely on it, because each states its own; an unknown name stops startup. |
 
-It is read like the core settings, from the process environment: in development the application loads `backend/.env` into it, and in a deployment Compose supplies it from `.env` beside `compose.yaml`.
+It is read like every other setting (see [Configuration](#configuration)).
 
 ## Repository setup
 
-Nothing on GitHub needs configuring beyond the one command under Required checks, which `task init` ran itself when it could. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
+Beyond [Required checks](#required-checks), nothing on GitHub needs configuring. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
-`.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand or by the `auto-merge` job (`workflow_dispatch`). Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. The `image` job runs on pull requests only: on `main`, `release.yml` builds the image and runs `image:check` against the exact image it publishes. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests.
+`.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand (`workflow_dispatch`). Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. The `image` job runs on pull requests only; on `main`, `release.yml` checks the image it publishes (see [Publishing](#publishing)).
 
 ### Dependabot updates merge themselves
 
-On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed in that same run. If every update in the pull request is a patch or minor update (0.x minor updates included), the job squash-merges the pull request, using the head commit that was checked, and then starts `release.yml` and `ci.yml`, because a merge made with a workflow's own token starts no workflow. The job reads each update's type from Dependabot's metadata and decides eligibility itself, in `.github/actions/auto-merge/action.yml`. Major updates and updates it cannot classify stay open for review, and the job says so. It uses only the workflow's built-in token: no App, no secret and no repository setting.
+On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed in that same run. The job then squash-merges the pull request, whatever its updates are, major updates included, using the head commit that was checked, and starts `release.yml` and `ci.yml`, because a merge made with a workflow's own token starts no workflow. An update whose checks fail stays open for you. It uses only the workflow's built-in token: no App, no secret and no repository setting.
 
 When GitHub refuses the merge, for example because of a conflict with `main` or a rule you added such as a required approval, the job fails visibly and the pull request stays open.
 
@@ -431,13 +427,13 @@ If a check fails or is cancelled for a reason that has nothing to do with the up
 
 ### Required checks
 
-`.github/required-checks.json` is a ruleset that requires `checks` and `image` on the default branch. `task init` applied it through a signed-in `gh` when it initialized this repository; if that step failed, apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`.
+`.github/required-checks.json` is a ruleset that requires `checks` and `image` on the default branch. `task init` applied it through a signed-in `gh` when it initialized this repository; if that step failed, apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`. A private repository on GitHub Free cannot have rulesets.
 
-With it, a repository admin's own push to `main` goes straight through, which is what lets the owner push the application's first commit, but an admin who merges a pull request before its checks pass has to choose to bypass the rule. Everyone else, and every bot, waits for `checks` and `image`. Dependabot's updates are unaffected, because the `auto-merge` job merges only after those same checks. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
+With it, a repository admin's own push to `main` goes straight through, which is what lets the owner push the application's first commit, but an admin who merges a pull request before its checks pass has to choose to bypass the rule. Everyone else, and every bot, waits for `checks` and `image`. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
 
 ## Updating toolchain versions
 
-Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the action versions pinned in the workflow files and in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is a few days old (three, when this template was proven), so a release published today is not offered yet. Major updates arrive as separate pull requests for review. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
+Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the action versions pinned in the workflow files and in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is a few days old (three, when this template was proven), so a release published today is not offered yet. Major updates arrive as separate pull requests and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves); exclude one you do not want with an `ignore` rule in `.github/dependabot.yml`, as the Python and Node.js lines are. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
 
 - Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check` and `task image:check`. That one declaration is what local development, the image build and CI use.
 - pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install`, `task check` and `task image:check`.
