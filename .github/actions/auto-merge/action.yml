@@ -1,5 +1,5 @@
 name: auto-merge
-description: Merge a Dependabot pull request to the template whose every update is a patch or minor update, then start template-ci on the base branch
+description: Merge a Dependabot pull request whose every update is a patch or minor update, then start the release
 
 runs:
   using: composite
@@ -12,12 +12,12 @@ runs:
       env:
         UPDATED_DEPENDENCIES_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
       run: |
-        if python3 template/.github/scripts/dependabot_eligible.py; then
+        if python3 .github/scripts/dependabot_eligible.py; then
           echo "eligible=true" >> "$GITHUB_OUTPUT"
         else
           echo "::notice::Not every update is a patch or minor update, so this pull request stays open for review."
         fi
-    # A merge made with GITHUB_TOKEN starts no workflow, so template-ci is started on the base branch here.
+    # A merge made with GITHUB_TOKEN starts no workflow, so the release is started here.
     - if: steps.eligible.outputs.eligible == 'true'
       shell: bash
       env:
@@ -27,9 +27,8 @@ runs:
       run: |
         # Another merge landing at the same moment makes GitHub answer "Base branch was modified"; a short wait clears it.
         for attempt in 1 2 3; do
-          # This repository allows squash merges only.
-          if gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA"; then
-            gh workflow run template-ci.yml --ref "$GITHUB_BASE_REF"
+          if gh pr merge "$PR_URL" --merge --match-head-commit "$HEAD_SHA"; then
+            gh workflow run release.yml --ref "$GITHUB_BASE_REF"
             exit 0
           fi
           sleep 10
