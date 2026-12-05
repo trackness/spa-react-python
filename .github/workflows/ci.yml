@@ -28,8 +28,8 @@ jobs:
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task image:check
-
   # >>> template
+
   template:
     if: github.event.repository.is_template
     runs-on: ubuntu-26.04

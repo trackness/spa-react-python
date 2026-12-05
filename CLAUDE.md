@@ -61,8 +61,8 @@ This application's root `Taskfile.yml` is the entry point for development and ve
 - Fix a finding only if someone using this project would hit the problem in normal use, and keep the fix no bigger than the problem. Otherwise leave it unfixed.
 - In the handoff, list each finding left unfixed and the reason.
 - Search the branch for other occurrences of the same bug and fix them all with it.
-
 <!-- >>> template -->
+
 ## Template maintenance
 
 This repository is also the template: `task init` turns it into a new application by deleting `initializer/` and `LICENSE` and removing every marked block, so everything in a block is template-only.

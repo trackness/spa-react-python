@@ -86,13 +86,13 @@ The repository's **Template repository** setting must be on, which needs admin p
 
 Required checks: add a ruleset on `main` that requires exactly `checks`, `image`, `template` and `template-image`. Dependabot's pull requests here run the same checks. Once all four pass, `auto-merge` squash-merges a pull request whose every update is a patch or minor update, then starts `release.yml` and `ci.yml` on `main`, because a merge made with the workflow's token starts no workflow. Any other update stays open for a maintainer. `release.yml` publishes the image on each push to `main`.
 
-Dependencies: `.github/dependabot.yml` updates `backend/`, `frontend/`, the `Dockerfile`, the action pins in the composite actions under `.github/actions/`, and, in the template block, `initializer/`. So new projects start from current dependencies and actions.
+Dependencies: `.github/dependabot.yml` updates `backend/`, `frontend/`, the `Dockerfile`, the action pins in the workflow files and in the composite actions under `.github/actions/`, and, in the template block, `initializer/`. So new projects start from current dependencies and actions.
 
 ## Template licence
 
 MIT, in `LICENSE`, which init deletes. Each application carries the notice in `THIRD-PARTY-NOTICES` and chooses its own licence.
-<!-- <<< template -->
 
+<!-- <<< template -->
 # SPA React Python
 
 Built on the [trackness/spa-react-python](https://github.com/trackness/spa-react-python) template.
@@ -417,7 +417,7 @@ It is read like the core settings, from the process environment: in development 
 
 Nothing on GitHub needs configuring beyond the one command under Required checks, which `task init` ran itself when it could. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
-`.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run. Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests.
+`.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand or by the `auto-merge` job (`workflow_dispatch`). Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests.
 
 ### Dependabot updates merge themselves
 
@@ -437,7 +437,7 @@ With it, a repository admin's own push to `main` goes straight through, which is
 
 ## Updating toolchain versions
 
-Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the action versions pinned in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is a few days old (three, when this template was proven), so a release published today is not offered yet. Major updates arrive as separate pull requests for review. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
+Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the action versions pinned in the workflow files and in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is a few days old (three, when this template was proven), so a release published today is not offered yet. Major updates arrive as separate pull requests for review. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
 
 - Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check` and `task image:check`. That one declaration is what local development, the image build and CI use.
 - pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install`, `task check` and `task image:check`.
