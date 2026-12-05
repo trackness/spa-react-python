@@ -2,6 +2,9 @@ name: ci
 
 on:
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # the auto-merge job starts this for a merge it made, because that merge starts no workflow
 
 permissions:
   contents: read
@@ -13,7 +16,7 @@ jobs:
   checks:
     runs-on: ubuntu-26.04
     steps:
-      - uses: $/.github/actions/setup
+      - uses: ./.github/actions/setup
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task check
@@ -21,19 +24,46 @@ jobs:
   image:
     runs-on: ubuntu-26.04
     steps:
-      - uses: $/.github/actions/setup
+      - uses: ./.github/actions/setup
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task image:check
 
+  # >>> template
+  template:
+    if: github.event.repository.is_template
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: ./.github/actions/setup
+      - run: task frontend:setup
+      - run: pnpm --dir frontend exec playwright install-deps chromium
+      - run: task template:test
+      - run: task template:verify
+
+  template-image:
+    if: github.event.repository.is_template
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: ./.github/actions/setup
+      - run: task frontend:setup
+      - run: pnpm --dir frontend exec playwright install-deps chromium
+      - run: task template:verify:image
+  # <<< template
+
   # Dependabot's patch and minor updates merge themselves once every check in this run has passed; no repository setting is needed.
   auto-merge:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
-    needs: [checks, image]
+    needs:
+      - checks
+      - image
+      # >>> template
+      - template
+      - template-image
+      # <<< template
     runs-on: ubuntu-26.04
     permissions:
       contents: write
       pull-requests: write
       actions: write
     steps:
-      - uses: $/.github/actions/auto-merge
+      - uses: ./.github/actions/auto-merge

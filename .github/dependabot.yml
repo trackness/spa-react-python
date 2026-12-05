@@ -1,7 +1,11 @@
 version: 2
 updates:
   - package-ecosystem: uv
-    directory: /backend
+    directories:
+      - /backend
+      # >>> template
+      - /initializer
+      # <<< template
     schedule:
       interval: weekly
     groups:
@@ -31,7 +35,7 @@ updates:
       - dependency-name: node
         update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
-    directories: ["/.github/actions/*"] # every composite action: the workflow files hold no action pins
+    directories: ["/", "/.github/actions/*"] # the workflow files and every composite action
     schedule:
       interval: weekly
     groups:
