@@ -27,7 +27,19 @@ jobs:
       - uses: $/.github/actions/setup
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
-      - run: task image:check
+      # image:check must ignore whatever Compose, URL and port settings the caller's shell exports, and must not need port 8000,
+      # the deployment's port, which another process may hold: each value below fails the run if image:check honours it, and
+      # the listener holds port 8000 throughout. PORT it does honour, and the application must still be reached.
+      - env:
+          COMPOSE_PROJECT_NAME: Not-The-Check-Project
+          COMPOSE_FILE: /nonexistent/compose.yaml
+          BASE_URL: http://127.0.0.1:9
+          API_BASE_URL: http://127.0.0.1:9
+          HOST_PORT: "10"
+          PORT: "8124"
+        run: |
+          python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 8000)); s.listen(); time.sleep(3600)' &
+          task image:check
   # >>> template
 
   template:
