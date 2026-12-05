@@ -417,7 +417,7 @@ It is read like the core settings, from the process environment: in development 
 
 Nothing on GitHub needs configuring beyond the one command under Required checks, which `task init` ran itself when it could. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
-`.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand or by the `auto-merge` job (`workflow_dispatch`). Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests.
+`.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand or by the `auto-merge` job (`workflow_dispatch`). Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. The `image` job runs on pull requests only: on `main`, `release.yml` builds the image and runs `image:check` against the exact image it publishes. `.github/workflows/release.yml` publishes the image (see Publishing). `.github/dependabot.yml` opens weekly update pull requests.
 
 ### Dependabot updates merge themselves
 
