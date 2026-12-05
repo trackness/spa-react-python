@@ -2,7 +2,7 @@ import re
 
 import pytest
 
-from init_project import InitError, derive, main, strip_blocks
+from init_project import InitError, derive, main, rename, strip_blocks
 from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, REPO_ROOT, file_map, tree_digest
 
 IDS = derive(EXAMPLE_OWNER, EXAMPLE_REPO)
@@ -96,3 +96,12 @@ def test_notices_carry_the_template_licence(make_checkout):
     notices = (checkout / "THIRD-PARTY-NOTICES").read_text(encoding="utf-8")
     assert "https://github.com/trackness/spa-react-python" in notices.split("\n\n", 1)[0]
     assert (REPO_ROOT / "LICENSE").read_text(encoding="utf-8") in notices
+
+
+@pytest.mark.parametrize(("owner", "repo", "slug", "image"), [
+    ("acme", "my-spa-react-python", "my-spa-react-python", "ghcr.io/acme/my-spa-react-python"),
+    ("trackness", "spa-react-python-demo", "spa-react-python-demo", "ghcr.io/trackness/spa-react-python-demo"),
+])
+def test_a_repository_name_holding_the_slug_is_not_renamed_again(owner, repo, slug, image):
+    text = "name: SPA React Python\nimage: ghcr.io/trackness/spa-react-python\nslug: spa-react-python\n"
+    assert rename(text, derive(owner, repo)) == f"name: {repo}\nimage: {image}\nslug: {slug}\n"

@@ -123,9 +123,11 @@ def strip_blocks(text: str, path: str) -> str:
 
 
 def rename(text: str, ids: Identifiers) -> str:
-    """Give text the application's identity: the image, then the name, then the slug except in the template's own trackness/spa-react-python."""
-    text = text.replace(IMAGE_SENTINEL, ids.image).replace(NAME_SENTINEL, ids.name)
-    return re.sub(rf"(?<!trackness/){re.escape(SLUG_SENTINEL)}", lambda _: ids.slug, text)
+    """Give text the application's identity: the image, the name and the slug, the image matched first and the slug not inside the template's own trackness/spa-react-python."""
+    # one pass, so a new identity that contains a sentinel is never replaced again
+    new = {IMAGE_SENTINEL: ids.image, NAME_SENTINEL: ids.name, SLUG_SENTINEL: ids.slug}
+    pattern = rf"{re.escape(IMAGE_SENTINEL)}|{re.escape(NAME_SENTINEL)}|(?<!trackness/){re.escape(SLUG_SENTINEL)}"
+    return re.sub(pattern, lambda match: new[match[0]], text)
 
 
 def template_only(path: str) -> bool:
