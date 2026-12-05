@@ -158,6 +158,9 @@ def test_env_file_settings_apply_on_recreate_and_flush_within_the_budget(
         )
         compose(*UP)
         assert inspect("{{.Image}}") == image
+        # a PORT exported in the shell wins over the .env file, as Compose substitutes it
+        port = os.environ.get("PORT") or "8123"
+        assert f"{port}/tcp" in json.loads(inspect("{{json .NetworkSettings.Ports}}"))
         assert (
             runtime_config()["telemetry"]["tracesEndpoint"]
             == "https://otel.example.test/v1/traces"
