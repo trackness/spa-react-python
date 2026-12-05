@@ -16,7 +16,7 @@ jobs:
   checks:
     runs-on: ubuntu-26.04
     steps:
-      - uses: ./.github/actions/setup
+      - uses: $/.github/actions/setup
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task check
@@ -24,7 +24,7 @@ jobs:
   image:
     runs-on: ubuntu-26.04
     steps:
-      - uses: ./.github/actions/setup
+      - uses: $/.github/actions/setup
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task image:check
@@ -34,7 +34,7 @@ jobs:
     if: github.event.repository.is_template
     runs-on: ubuntu-26.04
     steps:
-      - uses: ./.github/actions/setup
+      - uses: $/.github/actions/setup
       - run: task frontend:setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task template:test
@@ -44,7 +44,7 @@ jobs:
     if: github.event.repository.is_template
     runs-on: ubuntu-26.04
     steps:
-      - uses: ./.github/actions/setup
+      - uses: $/.github/actions/setup
       - run: task frontend:setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task template:verify:image
@@ -66,4 +66,4 @@ jobs:
       pull-requests: write
       actions: write
     steps:
-      - uses: ./.github/actions/auto-merge
+      - uses: $/.github/actions/auto-merge
