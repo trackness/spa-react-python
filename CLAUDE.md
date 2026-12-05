@@ -1,12 +1,11 @@
 # SPA React Python: instructions for Claude
 
-This application's root `Taskfile.yml` is the entry point for development and verification commands. `task --list` shows them all with descriptions. `task setup` prepares the project, `task dev` runs it, and `task check` must pass before every commit.
+`task check` must pass before every commit. For the other commands, see [Getting started](README.md#getting-started).
 
 ## API changes
 
-- After changing API routes, request or response models, or anything else that affects OpenAPI, run `task api:generate` before adapting or checking frontend consumers.
-- Review the generated changes, and include the changed `frontend/openapi.json` and `frontend/src/client/` in the same commit as the API change.
-- Run `task check`.
+- After changing API routes, request or response models, or anything else that affects OpenAPI, regenerate as [API client](README.md#api-client) describes, before adapting or checking frontend consumers.
+- Review the generated changes.
 - Never edit `frontend/openapi.json`, `frontend/src/client/` or `frontend/src/routeTree.gen.ts` by hand.
 - Generation neither stages nor commits files.
 
@@ -30,24 +29,21 @@ This application's root `Taskfile.yml` is the entry point for development and ve
 
 ## Production image
 
-- `task check` does not build the image. Run `task image:check` (it needs Docker) before committing changes to `Dockerfile`, `.dockerignore`, `compose.yaml`, migrations, `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, `frontend/pnpm-lock.yaml`, `frontend/pnpm-workspace.yaml`, or `backend/app/frontend.py`, `serve.py`, `healthcheck.py`, `backup.py` or `restore.py`.
+- Run `task image:check` before committing changes to `Dockerfile`, `.dockerignore`, `compose.yaml`, migrations, `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, `frontend/pnpm-lock.yaml`, `frontend/pnpm-workspace.yaml`, or `backend/app/frontend.py`, `serve.py`, `healthcheck.py`, `backup.py` or `restore.py`.
 - A backend path family that a browser may navigate to, as `/api/` is, belongs in `RESERVED_PREFIXES` in `backend/app/frontend.py`, so unknown paths under it return the API's 404 instead of the SPA.
-- The image runs as UID/GID 10001 and writes only to `/data` and temporary files.
-- In the image FastAPI answers `/docs`, `/docs/oauth2-redirect` and `/redoc` itself, so the SPA never defines routes at those paths: under `task dev` Vite does not proxy them, so such a route works in development and shows the API documentation in the image. The OpenAPI schema is served under the API's own prefix, at `/api/openapi.json`.
+- The image writes only to `/data` and temporary files.
+- The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image (see [Deployment](README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows the API documentation in the image.
 
 ## Telemetry
 
 - Log with structlog and keyword fields (`log.info("owner created", owner_id=owner.id)`); fields become OTLP attributes. Bind request-scoped fields with `structlog.contextvars.bind_contextvars`; they are cleared at the start of every request.
 - Never log credentials, tokens, cookies or form values. A new sensitive query parameter goes into both `SENSITIVE_QUERY_PARAMETERS` lists, in `backend/app/logging.py` and `frontend/src/telemetry/redact.ts`.
 - Errors caught by React or router boundaries are reported by `reportCaughtError`; error components must not report or log them again.
-- Frontend metrics are out of scope by design: add no metrics SDK, metric exporter or web-vitals instrumentation.
+- Add no frontend metrics SDK, metric exporter or web-vitals instrumentation.
 
 ## Scheduled jobs
 
-- Register every job with `add_job` from `app.scheduler.registration`, inside `register_jobs` in `backend/app/scheduler/jobs.py`, giving `timezone`, `max_instances`, `misfire_grace_time` and `coalesce` explicitly. Never call the scheduler's own `add_job`, create another scheduler, or configure a persistent job store.
-- Jobs take `app.state.session_factory` through `kwargs` and own their session and transaction with `owned_session(session_factory)`.
-- Prefer plain `def` jobs. An `async def` job must not block the event loop.
-- Execution stops with the application: interrupted work is not recovered, and nothing is queued durably. Keep each run well within the shutdown budget; the scheduler waits at most `SHUTDOWN_CLEANUP_TIMEOUT` − 5 seconds. Move longer work elsewhere.
+- Follow [Adding a job](README.md#adding-a-job) and [Stopping](README.md#stopping). Never call the scheduler's own `add_job`, create another scheduler, or configure a persistent job store, and prefer plain `def` jobs.
 - Test jobs live in `backend/tests/scheduler/` and are registered with `add_job` on `app.state.scheduler` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
 
 ## Branches and pull requests
@@ -65,9 +61,9 @@ This application's root `Taskfile.yml` is the entry point for development and ve
 
 ## Template maintenance
 
-This repository is also the template: `task init` turns it into a new application by deleting `initializer/` and `LICENSE` and removing every marked block, so everything in a block is template-only.
+This repository is also the template: `task init` turns it into a new application (for what it removes, see [How the template is laid out](README.md#how-the-template-is-laid-out)), and everything in a marked block is template-only.
 
-- Run `task template:test` after any change, and `task template:verify` after a change to the application, which initializes it in a temporary directory and runs its own setup and check tasks. Run `task template:verify:image` too for a change that affects the image, `compose.yaml` or the packaged checks; it needs Docker. `task --list` shows the template tasks, and template CI runs exactly these.
+- Run `task template:test` after any change, and `task template:verify` after a change to the application. Run `task template:verify:image` too for a change that affects the image, `compose.yaml` or the packaged checks. [Template tasks](README.md#template-tasks) describes each, and template CI runs exactly these.
 - The application's files carry the identity `ghcr.io/trackness/spa-react-python`, `SPA React Python` and `spa-react-python`, which init replaces. Write those only for that identity, and write `trackness/spa-react-python` where a reference to the template itself must survive init.
-- A marker is a whole line holding only a comment prefix (`#` in YAML, `<!--` and `-->` in Markdown) and `>>> template` or `<<< template`. Blocks never nest, and a marker shares its line with nothing. Prose that mentions the marker syntax must not itself form a whole marker line.
+- Marker syntax: [How the template is laid out](README.md#how-the-template-is-laid-out). Prose that mentions the marker syntax must not itself form a whole marker line.
 <!-- <<< template -->
