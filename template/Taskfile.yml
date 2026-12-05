@@ -94,18 +94,19 @@ tasks:
       - docker build -t '{{.IMAGE}}:check' .
 
   image:check:
-    desc: Run the packaged checks against CHECK_IMAGE, or against a fresh image:build when it is unset (needs Docker and port 8000)
+    desc: Run the packaged checks against CHECK_IMAGE, or against a fresh image:build when it is unset (needs Docker)
     vars:
+      # A free host port for HOST_PORT, so whatever holds the deployment's port 8000 cannot block the check.
+      CHECK_PORT:
+        sh: uv run --no-project --python 3.15 python -c 'import socket; s = socket.socket(); s.bind(("", 0)); print(s.getsockname()[1])'
       # A command prefix, unlike env:, wins over exported variables, so neither the suites nor the cleanup can reach another Compose project.
       CHECK_ENV: >-
         CHECK_IMAGE='{{.CHECK_IMAGE | default (print .IMAGE ":check")}}'
         COMPOSE_PROJECT_NAME=spa-template-app-check
         COMPOSE_FILE='{{.ROOT_DIR}}/compose.yaml:{{.ROOT_DIR}}/backend/tests/packaged/compose.check.yaml'
-        BASE_URL=http://localhost:8000
-        API_BASE_URL=http://localhost:8000
-    preconditions:
-      - sh: uv run --no-project --python 3.15 python -c 'import socket, sys; sys.exit(socket.socket().connect_ex(("127.0.0.1", 8000)) == 0)'
-        msg: Port 8000 is already in use, for example by task dev's backend or by the container an interrupted image:check left running. Stop that process, or remove that container with docker compose -p spa-template-app-check down --volumes, then run task image:check again.
+        HOST_PORT={{.CHECK_PORT}}
+        BASE_URL=http://localhost:{{.CHECK_PORT}}
+        API_BASE_URL=http://localhost:{{.CHECK_PORT}}
     cmds:
       - task: image:build
         if: '[ -z "{{.CHECK_IMAGE}}" ]'

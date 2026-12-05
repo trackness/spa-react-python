@@ -16,82 +16,42 @@ A template for a React single-page application and a FastAPI backend, served fro
 - [git](https://git-scm.com/)
 - [Task](https://taskfile.dev/)
 - [uv](https://docs.astral.sh/uv/)
-- The GitHub CLI, [gh](https://cli.github.com/), signed in: it is what lets `task init` do the GitHub work, creating the repository, requiring its checks and closing the template's leftover Dependabot pull requests. Without it, `task init` prints the commands instead.
+- The GitHub CLI, [gh](https://cli.github.com/), signed in.
 
 Python needs no separate install: uv downloads CPython 3.15 when it is missing.
 
 ## Path 1: from a clone of the template
 
-Clone the template and run the initializer. It creates the application next to the clone.
-
 ```sh
 git clone https://github.com/trackness/spa-react-python.git
-```
-
-```sh
 cd spa-react-python
+task init -- --repo my-app --visibility private
 ```
 
-```sh
-task init -- --name "My App"
-```
-
-Answer its one question, `Create github.com/<owner>/my-app? [public/private/no]`, where `<owner>` is the account `gh` is signed in as. With `public` or `private`, that is all: init creates the application in `../my-app`, creates the repository on GitHub with that visibility, commits the application as `feat: initial application`, pushes it to `main` and requires its checks, `checks` and `image`, to pass before a merge. `--github public`, `--github private` or `--github no` answers the question in advance, and without a terminal the answer is `no`.
-
-With `no`, init changes nothing on GitHub: `../my-app` is a new repository on `main` with no commits and no remote, and init prints what remains. In `../my-app`, that is:
-
-```sh
-gh repo create <owner>/my-app --private --source .
-```
-
-```sh
-git add -A -f
-```
-
-```sh
-git commit -m "feat: initial application"
-```
-
-```sh
-git push -u origin main
-```
-
-```sh
-gh api repos/<owner>/my-app/rulesets --input .github/required-checks.json
-```
-
-`--public` instead of `--private` makes the repository public. When a step fails, init stops there, says why and prints the commands that remain, and the application stays in `../my-app`.
+Omit either flag and init asks for it. It runs `gh repo create <owner>/my-app --template trackness/spa-react-python --private --clone` in the parent directory, where `<owner>` is the account `gh` is signed in as, then initializes `../my-app` as described below.
 
 ## Path 2: from a repository created on GitHub
 
-On GitHub, choose **Use this template**. The new repository starts from a single commit of the template's default branch, which still holds the template's own `.github/`: its `template-ci` jobs are skipped there, but Dependabot may open pull requests from the template's configuration. Clone it, then run the initializer in the clone:
+On GitHub, choose **Use this template**, clone the new repository, then run the initializer in the clone:
 
 ```sh
 task init
 ```
 
-That is all; init asks nothing. Once the files are written, it asks GitHub, through `gh`, to require the application's checks, `checks` and `image`, on the default branch, notes Dependabot's open pull requests, commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`, so the branch tracks what was pushed. Repository admins can bypass the required checks, which is what lets that push through. If the pushed branch is `origin`'s default branch, init then closes the pull requests it noted, because they came from the template's configuration, which the commit replaces with the application's. From another branch it closes nothing: merging that branch into the default branch is what remains, and if it noted any pull requests, init prints the `gh pr close` commands to run after that.
+## What init does
 
-When `origin` is a `~/.ssh/config` alias of github.com rather than github.com itself, init never runs `gh`, which acts as its own signed-in account rather than the one behind the alias's key: it prints the `gh` commands instead, and still commits and pushes. The printed `gh pr list` lists only pull requests opened before init's push, because once the push puts the application's Dependabot configuration on the default branch, Dependabot opens the application's own pull requests, which must stay open. A step that fails stops only the steps that depend on it: when GitHub refuses the required checks, or `gh` is missing, init still commits and pushes, and when the push fails, it closes no pull request. Each failure is reported with its reason and the commands that remain, and the written files stay.
+Before writing anything, init checks that the working tree is clean and that the owner and repository follow the rules under [Identifiers](#identifiers).
 
-In this mode:
+It then removes every tracked file, writes the application in their place and, through `gh`, requires the application's checks, `checks` and `image`, to pass before a merge into the default branch, which repository admins can bypass. GitHub Free allows that only for a public repository; for a private one, init says so and carries on. It closes the template's open Dependabot pull requests, commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
 
-- The name defaults to the repository's name; `--name "My App"` sets another.
-- Owner and repository come from the clone's `origin` and follow the rules under [Identifiers](#identifiers), so `--owner` and `--repo` are not needed.
-- An `--owner` or `--repo` that differs from `origin` is rejected, and so is `--github`, which applies only when init creates the repository.
-- The working tree must be clean.
-- The commit holds exactly what init changed: the files it wrote and the template files it removed, staged by path. Ignored files are never touched, and an untracked file init did not write, such as one that only the template's `.gitignore` ignored, stays out of the commit; init names it.
-- The run stops before anything is written if the checkout has a submodule, if anything other than a directory (a file, tracked or ignored, or a symbolic link) sits where an application file's directory belongs, if a directory sits where an application file belongs, or if an untracked or ignored file or symbolic link sits where an application file belongs (a tracked one there is replaced).
-- A run that fails while writing the files is rolled back, and `.git` is left as it was, except that the rollback may refresh the index's cached stat data, with its entries unchanged. A failure after the files are written never rolls them back.
+Nothing is rolled back: a run that fails while writing stops with an error and leaves what it wrote. Running init again is then refused, from the template clone because `../<repo>` exists and in the application's clone because its working tree is not clean; `git reset --hard && git clean -fd` there undoes the partial write.
 
 ## Identifiers
 
-- `--name`: the display name. It is 1–64 characters: letters, digits, spaces, `.`, `-` or `_`, starting with a letter, digit or `_` and not ending with a space. In a clone of the project's own repository it defaults to the repository's name.
-- `--owner` and `--repo`: the GitHub owner and repository, which together must form a valid container image path. In a clone of the project's own repository both come from `origin`. From a template clone, `--owner` defaults to the account `gh` is signed in as, and `--repo` to the name in lowercase with each run of spaces turned into one `-`, so `My App` gives `my-app`. init asks for the owner only when `gh` gives no account, and for the repository only when the name cannot be turned into a valid one, which it says.
-- The slug is the repository name lowercased, with `.` and `_` turned into `-`. It must be at most 64 characters of letters and digits joined by single `-`, so `my__app` is rejected. It names the directory, the Python and npm projects, and the default telemetry service name.
+- The owner and the repository use only letters, digits, `.`, `_` and `-`, start and end with a letter or digit, and separate them only with `.`, `_`, `__` or a run of `-`.
+- The application is named after the repository exactly as written in `origin`.
+- The slug is the repository name lowercased, with `.` and `_` turned into `-`. It must be at most 64 characters of letters and digits joined by single `-`, so `my__app` is rejected. It names the Python and npm projects and the default telemetry service name.
 - The image is `ghcr.io/<owner>/<repo>`, lowercased.
-
-From a template clone, `task init` in a terminal asks for anything it cannot work out, then whether to create the repository on GitHub; in a clone of the project's own repository it asks nothing. Nothing is written until every check passes.
 
 ## Maintainer note
 

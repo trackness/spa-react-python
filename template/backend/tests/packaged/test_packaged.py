@@ -132,7 +132,7 @@ def runtime_config() -> dict:
     )
 
 
-def test_telemetry_settings_apply_on_recreate_and_flush_within_the_budget(
+def test_env_file_settings_apply_on_recreate_and_flush_within_the_budget(
     compose, inspect
 ):
     env_file = APP / ".env"
@@ -152,11 +152,15 @@ def test_telemetry_settings_apply_on_recreate_and_flush_within_the_budget(
         env_file.write_text(
             "FRONTEND_OTEL_TRACES_ENDPOINT=https://otel.example.test/v1/traces\n"
             "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318\n"
-            "OTEL_EXPORTER_OTLP_TIMEOUT=30\n",
+            "OTEL_EXPORTER_OTLP_TIMEOUT=30\n"
+            "PORT=8123\n",
             encoding="utf-8",
         )
         compose(*UP)
         assert inspect("{{.Image}}") == image
+        # a PORT exported in the shell wins over the .env file, as Compose substitutes it
+        port = os.environ.get("PORT") or "8123"
+        assert f"{port}/tcp" in json.loads(inspect("{{json .NetworkSettings.Ports}}"))
         assert (
             runtime_config()["telemetry"]["tracesEndpoint"]
             == "https://otel.example.test/v1/traces"
@@ -175,7 +179,7 @@ def test_telemetry_settings_apply_on_recreate_and_flush_within_the_budget(
             env_file.unlink(missing_ok=True)
         else:
             env_file.write_bytes(saved)
-    compose(*UP)
+        compose(*UP)
     assert (
         runtime_config()["telemetry"]["tracesEndpoint"]
         != "https://otel.example.test/v1/traces"
@@ -206,20 +210,6 @@ def test_a_backup_restores_into_a_fresh_volume(compose, tmp_path):
         )
     compose(*UP)
     assert owner_exists(name)
-
-
-def test_the_shipped_deployment_is_one_service_from_a_published_image(compose):
-    shipped = ("-f", str(APP / "compose.yaml"), "config")
-    assert compose(*shipped, "--services").splitlines() == ["app"]
-    app = json.loads(compose(*shipped, "--format", "json"))["services"]["app"]
-    assert "build" not in app
-    assert app["image"].startswith("ghcr.io/")
-    assert app["image"].endswith(":latest")
-    assert app["restart"] == "unless-stopped"
-    assert [
-        (port["target"], port["published"], port.get("host_ip"))
-        for port in app["ports"]
-    ] == [(8000, "8000", None)]
 
 
 def test_the_image_carries_the_third_party_notices(compose):

@@ -10,28 +10,16 @@ from init_project import file_mode, git
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-EXAMPLE_NAME = "Example Café App"
 EXAMPLE_OWNER = "Example-Owner"
 EXAMPLE_REPO = "Example.App_Name"
 EXAMPLE_SLUG = "example-app-name"
 EXAMPLE_IMAGE = "ghcr.io/example-owner/example.app_name"
 
-TEMPLATE_ORIGINS = {
-    "https": "https://github.com/trackness/spa-react-python.git",
-    "scp": "git@github.com:trackness/spa-react-python.git",
-    "ssh": "ssh://git@github.com/trackness/spa-react-python.git",
-}
-APP_ORIGINS = {
-    "https": "https://github.com/Example-Owner/Example.App_Name.git",
-    "scp": "git@github.com:Example-Owner/Example.App_Name.git",
-    "ssh": "ssh://git@ssh.github.com:443/Example-Owner/Example.App_Name.git",
-}
-TEMPLATE_ORIGIN = TEMPLATE_ORIGINS["https"]
+TEMPLATE_ORIGIN = "https://github.com/trackness/spa-react-python.git"
+APP_ORIGIN = "https://github.com/Example-Owner/Example.App_Name.git"
 
-VERIFY_NAME = "Ærøskøbing Café " + "漢字" * 24
 VERIFY_OWNER = "Verify-Owner"
 VERIFY_REPO = "Verify.Max_Length-Repository-" + "x" * 35
-VERIFY_SLUG = "verify-max-length-repository-" + "x" * 35
 
 PJ06_FILES = {
     "template/.github/workflows/pj06-fixture.yml": (b"name: SPA Template App\nenv:\n  IMAGE: ghcr.io/spa-template-owner/spa-template-app\n  SLUG: spa-template-app\n", 0o644),
@@ -52,15 +40,11 @@ def copy_checkout(dest: Path, origin: str, extra: Mapping[str, tuple[bytes, int]
         if source.is_symlink() or source.is_file():
             (dest / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, dest / relative, follow_symlinks=False)
-            if not source.is_symlink():  # a clone made under umask 002 holds 0664 files that git restore would not reproduce
-                (dest / relative).chmod(file_mode(source.stat().st_mode))
     for relative, (data, mode) in (extra or {}).items():
         (dest / relative).parent.mkdir(parents=True, exist_ok=True)
         (dest / relative).write_bytes(data)
         (dest / relative).chmod(mode)
     git(dest, "init", "--initial-branch=main")
-    git(dest, "config", "user.name", "Test User")
-    git(dest, "config", "user.email", "test@example.com")
     git(dest, "remote", "add", "origin", origin)
     git(dest, "add", "-A")
     git(dest, "commit", "-m", "chore: copy template checkout")
