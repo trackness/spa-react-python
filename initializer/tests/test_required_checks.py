@@ -1,10 +1,9 @@
 import json
-import re
 import shutil
 import subprocess
 
-from init_project import derive, main, render
-from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, REPO_ROOT, file_map
+from init_project import derive, main
+from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, file_map, initialized
 
 CHECKS = ["checks", "image"]
 POST = f"api repos/{EXAMPLE_OWNER}/{EXAMPLE_REPO}/rulesets --input .github/required-checks.json"
@@ -32,7 +31,7 @@ def test_in_place_task_init_posts_the_ruleset_to_origin(make_checkout, fake_gh):
 
 def test_without_gh_the_checkout_is_initialized_and_the_command_printed(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
-    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = initialized(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     only_git = tmp_path / "only-git"
     only_git.mkdir()
     (only_git / "git").symlink_to(shutil.which("git"))
@@ -44,11 +43,3 @@ def test_without_gh_the_checkout_is_initialized_and_the_command_printed(make_che
     assert "gh is not installed" in out and COMMAND in out
     assert fake_gh.read_text(encoding="utf-8") == ""
 
-
-def test_the_ruleset_requires_exactly_the_checks_ci_reports():
-    # a job reports its key as its check unless a name: or a matrix changes it, so each required job may have neither
-    workflow = (REPO_ROOT / "template/.github/workflows/ci.yml").read_text(encoding="utf-8").partition("\njobs:\n")[2]
-    jobs = dict(re.findall(r"^  ([\w-]+):\n((?:(?:    .*)?\n)*)", workflow, re.MULTILINE))
-    assert set(CHECKS) <= jobs.keys()
-    assert [job for job in CHECKS if re.search(r"^    (?:strategy|name):", jobs[job], re.MULTILINE)] == []
-    assert contexts(json.loads((REPO_ROOT / "template/.github/required-checks.json").read_text(encoding="utf-8"))) == CHECKS

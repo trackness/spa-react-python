@@ -2,18 +2,20 @@ import io
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from init_project import derive, git, main, render
-from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, TEMPLATE_ORIGIN, FakeTerminal, file_map, tree_digest
+from init_project import derive, git, main
+from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, TEMPLATE_ORIGIN, FakeTerminal, file_map, initialized, tree_digest
 
 CREATE = f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --template trackness/spa-react-python"
 FULL = f"{EXAMPLE_OWNER}/{EXAMPLE_REPO}"  # the owner and repository parse_origin reads from APP_ORIGIN
 RULESET = f"api repos/{FULL}/rulesets --input .github/required-checks.json"
-LISTING = f"pr list --repo {FULL} --author app/dependabot --state open --json number --jq .[].number"
+INITIALIZER_PRS = '.[] | select(any(.files[].path; startswith("initializer/"))) | .number'
+LISTING = f"pr list --repo {FULL} --author app/dependabot --state open --json number,files --jq {INITIALIZER_PRS}"
 
 
 def bare(path: Path) -> Path:
@@ -23,7 +25,7 @@ def bare(path: Path) -> Path:
 
 
 def pushed(remote: Path, tmp_path: Path) -> dict[str, tuple[bytes, int]]:
-    """The files of main in remote, in render()'s shape."""
+    """The files of main in remote, in file_map()'s shape."""
     git(tmp_path, "clone", "-q", "--branch", "main", str(remote), str(tmp_path / "pushed"))
     return file_map(tmp_path / "pushed")
 
@@ -39,12 +41,19 @@ def clone_of_github(checkout: Path, tmp_path: Path, log: Path) -> Path:
     return remote
 
 
-def test_in_place_closes_the_template_dependabot_pull_requests_then_commits_and_pushes(make_checkout, monkeypatch, fake_gh, tmp_path):
+def test_the_listing_selects_only_the_pull_requests_that_touch_initializer():
+    # gh evaluates --jq itself, so the fake cannot; jq runs the same filter over what gh pr list --json number,files returns
+    prs = '[{"number": 3, "files": [{"path": "initializer/uv.lock"}]}, {"number": 5, "files": [{"path": "backend/uv.lock"}, {"path": "frontend/package.json"}]}, {"number": 7, "files": [{"path": "backend/uv.lock"}, {"path": "initializer/pyproject.toml"}]}]'
+    assert subprocess.run(["jq", INITIALIZER_PRS], input=prs, capture_output=True, text=True, check=True).stdout == "3\n7\n"
+
+
+def test_in_place_closes_the_initializer_dependabot_pull_requests_then_commits_and_pushes(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
-    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
-    monkeypatch.setenv("FAKE_GH_PRS", "3 7")
+    expected = initialized(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
+    monkeypatch.setenv("FAKE_GH_PRS", "3 7")  # what the listing prints: the pull requests that touch initializer/
     assert main([], root=checkout) == 0
+    assert "Closed the Dependabot pull requests for initializer/ #3, #7." in capsys.readouterr().out
     log = fake_gh.read_text(encoding="utf-8")
     assert log.startswith(f"{RULESET}\n")
     assert log.endswith(f"\n{LISTING}\npr close 3 --repo {FULL}\npr close 7 --repo {FULL}\npush\n")
@@ -69,21 +78,22 @@ def test_in_place_a_failed_close_says_why_and_carries_on(make_checkout, monkeypa
 def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkout, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
-    (checkout / "template/backend/data").mkdir(parents=True)
-    (checkout / "template/backend/data/dev.db").write_text("local\n")  # template/.gitignore ignores it; the application's .gitignore will not
-    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = initialized(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
+    (checkout / "backend/data").mkdir(parents=True)
+    (checkout / "backend/data/dev.db").write_text("local\n")  # .gitignore ignores it
     assert main([], root=checkout) == 0
     assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
-    assert pushed(remote, tmp_path) == expected  # exactly the rendered files, so not dev.db
-    assert git(checkout, "status", "--porcelain", "--untracked-files=all") == "?? template/backend/data/dev.db\n"
+    assert pushed(remote, tmp_path) == expected  # so not dev.db
+    assert (checkout / "backend/data/dev.db").read_text() == "local\n"
+    assert git(checkout, "status", "--porcelain", "--untracked-files=all") == ""
 
 
 def test_in_place_commits_a_written_file_that_the_person_s_own_excludes_match(make_checkout, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
-    (checkout / ".git/info/exclude").write_text(".python-version\n")
-    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
-    assert "backend/.python-version" in expected
+    (checkout / ".git/info/exclude").write_text("compose.yaml\n")
+    expected = initialized(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
+    assert b"ghcr.io/example-owner/example.app_name" in expected["compose.yaml"][0]
     assert main([], root=checkout) == 0
     assert pushed(remote, tmp_path) == expected
 
@@ -104,7 +114,7 @@ def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monk
 
 def test_in_place_failed_push_keeps_the_commit_and_prints_the_push(make_checkout, capsys):
     checkout = make_checkout(APP_ORIGIN)  # no push URL: the test guard refuses https://github.com at once
-    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = initialized(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     assert main([], root=checkout) == 0
     assert file_map(checkout) == expected
     assert git(checkout, "log", "-1", "--format=%s") == "feat: initial application\n"
@@ -131,7 +141,7 @@ def test_from_the_template_creates_the_repository_then_initializes_and_pushes_it
     checkout = from_template(make_checkout, monkeypatch)
     remote = bare(tmp_path / "remote.git")
     monkeypatch.setenv("FAKE_GH_REMOTE", str(remote))
-    expected = render(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
+    expected = initialized(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
     before = tree_digest(checkout)
     assert main(args, root=checkout) == 0
     assert tree_digest(checkout) == before
