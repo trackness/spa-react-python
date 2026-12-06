@@ -22,7 +22,7 @@ def test_in_place_task_init_posts_the_ruleset_to_origin(make_checkout, fake_gh):
     arguments, _, body = fake_gh.read_text(encoding="utf-8").partition("\n")
     assert arguments == POST
     ruleset, end = json.JSONDecoder().raw_decode(body)
-    assert body[end:].startswith("\npr list ")  # the next call records Dependabot's open pull requests
+    assert body[end:].startswith("\napi -X PUT ")  # the next call turns on Dependabot alerts
     assert contexts(ruleset) == CHECKS
     assert {check["integration_id"] for rule in ruleset["rules"] for check in rule["parameters"]["required_status_checks"]} == {15368}  # GitHub Actions
     assert ruleset["bypass_actors"] == REPOSITORY_ADMIN

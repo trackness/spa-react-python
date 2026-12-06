@@ -14,6 +14,7 @@ from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, TEMPLATE_ORIGIN, Fa
 CREATE = f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --template trackness/spa-react-python"
 FULL = f"{EXAMPLE_OWNER}/{EXAMPLE_REPO}"  # the owner and repository parse_origin reads from APP_ORIGIN
 RULESET = f"api repos/{FULL}/rulesets --input .github/required-checks.json"
+DEPENDABOT = f"api -X PUT repos/{FULL}/vulnerability-alerts\napi -X PUT repos/{FULL}/automated-security-fixes\napi repos/{FULL}/automated-security-fixes --jq .enabled\n"
 INITIALIZER_PRS = '.[] | select(any(.files[].path; startswith("initializer/"))) | .number'
 LISTING = f"pr list --repo {FULL} --author app/dependabot --state open --json number,files --jq {INITIALIZER_PRS}"
 
@@ -98,6 +99,31 @@ def test_in_place_commits_a_written_file_that_the_person_s_own_excludes_match(ma
     assert pushed(remote, tmp_path) == expected
 
 
+def test_in_place_turns_on_dependabot_alerts_and_security_updates(make_checkout, capsys, fake_gh, tmp_path):
+    clone_of_github(checkout := make_checkout(APP_ORIGIN), tmp_path, fake_gh)
+    assert main([], root=checkout) == 0
+    assert f"\n{DEPENDABOT}{LISTING}\n" in fake_gh.read_text(encoding="utf-8")
+    assert "Dependabot alerts and security updates are on." in capsys.readouterr().out
+
+
+def test_in_place_security_updates_read_as_off_prints_the_command(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
+    clone_of_github(checkout := make_checkout(APP_ORIGIN), tmp_path, fake_gh)
+    monkeypatch.setenv("FAKE_GH_SECURITY_UPDATES", "false")
+    assert main([], root=checkout) == 0
+    out = capsys.readouterr().out
+    assert f"`gh api -X PUT repos/{FULL}/automated-security-fixes`" in out and "are on." not in out
+
+
+def test_in_place_a_refused_ruleset_still_turns_on_dependabot(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
+    clone_of_github(checkout := make_checkout(APP_ORIGIN), tmp_path, fake_gh)
+    monkeypatch.setenv("FAKE_GH_FAIL_ON", f"api repos/{FULL}/rulesets")
+    monkeypatch.setenv("FAKE_GH_STDERR", "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n")
+    assert main([], root=checkout) == 0
+    assert DEPENDABOT in fake_gh.read_text(encoding="utf-8")
+    out = capsys.readouterr().out
+    assert f"`gh {RULESET}` failed" in out and "Dependabot alerts and security updates are on." in out
+
+
 def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
@@ -108,7 +134,8 @@ def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monk
     assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
     assert fake_gh.read_text(encoding="utf-8").endswith(f"\n{LISTING}\npush\n")
     out = capsys.readouterr().out
-    assert f"`gh {RULESET}` failed" in out and f"`gh pr list --repo {FULL}" in out and out.count("(HTTP 403)") == 2  # the ruleset's and the list's
+    assert f"`gh {RULESET}` failed" in out and f"`gh pr list --repo {FULL}" in out and out.count("(HTTP 403)") == 3  # the ruleset's, Dependabot's and the list's
+    assert f"`gh api -X PUT repos/{FULL}/vulnerability-alerts` failed" in out
     assert "pushed" in out
 
 

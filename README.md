@@ -53,6 +53,7 @@ Before writing anything, init refuses to run, and changes nothing, if the workin
 - removes the template layer (see [How the template is laid out](#how-the-template-is-laid-out));
 - replaces the image `ghcr.io/trackness/spa-react-python`, the name `SPA React Python` and the slug `spa-react-python` with the application's own, leaving `trackness/spa-react-python` alone;
 - through `gh`, posts the ruleset in `.github/required-checks.json` (see [Required checks](#required-checks)); GitHub Free allows this only for a public repository; for a private one, init says so and carries on;
+- through `gh`, turns on Dependabot alerts and security updates, checks that security updates read as on, and otherwise prints the command that turns them on;
 - closes the open Dependabot pull requests that touch `initializer/`, and no others, because their directory is gone;
 - commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
 
@@ -411,7 +412,7 @@ It is read like every other setting (see [Configuration](#configuration)).
 
 ## Repository setup
 
-Beyond [Required checks](#required-checks), nothing on GitHub needs configuring. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
+Beyond [Required checks](#required-checks) and the Dependabot alerts and security updates that init turns on, nothing on GitHub needs configuring. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
 `.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand (`workflow_dispatch`). Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. The `image` job runs on pull requests only; on `main`, `release.yml` checks the image it publishes (see [Publishing](#publishing)).
 
