@@ -191,13 +191,18 @@ def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[st
 
 
 def publish_in_place(root: Path, owner: str, repo: str) -> None:
-    """Require the checks, close the Dependabot pull requests for initializer/, then commit and push what init changed; a failure stops only the steps that depend on it."""
+    """Require the checks, turn on Dependabot alerts and security updates, close the Dependabot pull requests for initializer/, then commit and push what init changed; a failure stops only the steps that depend on it."""
     full = f"{owner}/{repo}"
     initializer_prs = '.[] | select(any(.files[].path; startswith("initializer/"))) | .number'
     listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number,files", "--jq", initializer_prs]
     # posts the ruleset requiring the project's checks on the default branch
     if run_steps(root, [["gh", "api", f"repos/{full}/rulesets", "--input", ".github/required-checks.json"]]) is not None:
         print("The default branch now requires the project's checks to pass before a merge, and repository admins can bypass that.")
+    # its own step, so a refused ruleset (a private repository on GitHub Free) does not skip it; security updates once read off right after the PUT, so confirm them
+    turn_on = ["gh", "api", "-X", "PUT", f"repos/{full}/automated-security-fixes"]
+    enabled = run_steps(root, [["gh", "api", "-X", "PUT", f"repos/{full}/vulnerability-alerts"], turn_on, ["gh", "api", f"repos/{full}/automated-security-fixes", "--jq", ".enabled"]])
+    if enabled is not None:
+        print("Dependabot alerts and security updates are on." if enabled[2].strip() == "true" else f"Dependabot security updates still read as off; turn them on with `{shlex.join(turn_on)}`.")
     # their directory is gone after init; every other Dependabot pull request is a real update for the application, and Dependabot rebases it
     listed = run_steps(root, [listing], f"gh pr close <number> --repo {full}  # each number it printed")
     closed = [number for number in (listed[0].split() if listed else []) if run_steps(root, [["gh", "pr", "close", number, "--repo", full]]) is not None]

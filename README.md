@@ -53,6 +53,7 @@ Before writing anything, init refuses to run, and changes nothing, if the workin
 - removes the template layer (see [How the template is laid out](#how-the-template-is-laid-out));
 - replaces the image `ghcr.io/trackness/spa-react-python`, the name `SPA React Python` and the slug `spa-react-python` with the application's own, leaving `trackness/spa-react-python` alone;
 - through `gh`, posts the ruleset in `.github/required-checks.json` (see [Required checks](#required-checks)); GitHub Free allows this only for a public repository; for a private one, init says so and carries on;
+- through `gh`, turns on Dependabot alerts and security updates, private repository or not;
 - closes the open Dependabot pull requests that touch `initializer/`, and no others, because their directory is gone;
 - commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
 
@@ -80,7 +81,7 @@ The repository's **Template repository** setting must be on, which needs admin p
 
 `.github/workflows/ci.yml` runs as described under [Repository setup](#repository-setup), plus two jobs that exist only in the template repository: `template` runs `task template:test` and `task template:verify`, and `template-image` runs `task template:verify:image` (see [Template tasks](#template-tasks)). Here the `auto-merge` job waits for all four.
 
-Required checks: add a ruleset on `main` that requires exactly `checks`, `image`, `template` and `template-image`. Dependabot's pull requests here run the same checks and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves).
+Required checks: add a ruleset on `main` like `.github/required-checks.json`, but requiring exactly `checks`, `image`, `template` and `template-image`. Dependabot's pull requests here run the same checks and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves).
 
 Dependencies: Dependabot covers the application as described under [Updating toolchain versions](#updating-toolchain-versions), plus `initializer/` from the template block. So new projects start from current dependencies and actions.
 
@@ -107,7 +108,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 
 - `task setup` installs the backend and frontend dependencies and the Chromium build the browser tests use, and migrates the local SQLite database, without starting servers.
 - On Linux, Chromium also needs system libraries: run `pnpm --dir frontend exec playwright install-deps chromium` once (it asks for `sudo`).
-- pnpm asks before a dependency may run build scripts or provide agent skills. This project's answers are in `frontend/pnpm-workspace.yaml`, which declines the agent skills that `@tanstack/react-router` and `@tanstack/router-plugin` offer. When pnpm reports packages awaiting approval after a dependency is added or updated, answer with `pnpm approve` in `frontend/` and commit the file.
+- pnpm asks before a dependency may run build scripts or provide agent skills. This project's answers are in `frontend/pnpm-workspace.yaml`, which declines the agent skills that `@tanstack/react-router` and `@tanstack/router-plugin` offer. When pnpm reports packages awaiting approval after a dependency is added or updated, answer with `pnpm approve` in `frontend/` and commit the file. The same file's `trustPolicy` refuses a release with weaker proof of origin than the package's earlier ones, and its `overrides` replace two vulnerable versions that Hey API pins.
 - `task dev` runs setup first whenever a manifest, lockfile or migration has changed since it last succeeded, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
 - First-page check: open that URL. The page shows the application's name at once, then "API connected". "Connecting to API…" means the request is in flight, and "Couldn’t reach the API" means the browser could not reach FastAPI through Vite's proxy. The status describes browser-to-API connectivity only.
 - Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api` and `/healthz` to the backend's `PORT`, so the browser always uses origin-relative URLs. Vite reads `PORT` from the environment only, not from `backend/.env` (see [Configuration](#configuration)). To run the backend on another port under `task dev`, set `PORT` in the environment (`PORT=8001 task dev`), not in `backend/.env`.
@@ -411,13 +412,13 @@ It is read like every other setting (see [Configuration](#configuration)).
 
 ## Repository setup
 
-Beyond [Required checks](#required-checks), nothing on GitHub needs configuring. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
+Beyond [Required checks](#required-checks), GitHub needs only Dependabot alerts and security updates turned on, which init does. If it could not, run `gh api -X PUT repos/<owner>/<repo>/vulnerability-alerts`, then the same for `automated-security-fixes`. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
 `.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand (`workflow_dispatch`). Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. The `image` job runs on pull requests only; on `main`, `release.yml` checks the image it publishes (see [Publishing](#publishing)).
 
 ### Dependabot updates merge themselves
 
-On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed in that same run. The job then squash-merges the pull request, whatever its updates are, major updates included, using the head commit that was checked, and starts `release.yml` and `ci.yml`, because a merge made with a workflow's own token starts no workflow. An update whose checks fail stays open for you. It uses only the workflow's built-in token: no App, no secret and no repository setting.
+On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed in that same run. The checks are the gate: the job then squash-merges the pull request whatever its updates are, major and security updates included, using the head commit that was checked, and starts `release.yml` and `ci.yml`, because a merge made with a workflow's own token starts no workflow. An update whose checks fail stays open for you. It uses only the workflow's built-in token: no App, no secret and no repository setting.
 
 When GitHub refuses the merge, for example because of a conflict with `main` or a rule you added such as a required approval, the job fails visibly and the pull request stays open.
 
@@ -427,13 +428,13 @@ If a check fails or is cancelled for a reason that has nothing to do with the up
 
 ### Required checks
 
-`.github/required-checks.json` is a ruleset that requires `checks` and `image` on the default branch. `task init` applied it through a signed-in `gh` when it initialized this repository; if that step failed, apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`. A private repository on GitHub Free cannot have rulesets.
+`.github/required-checks.json` is a ruleset that requires `checks` and `image` on the default branch, as reported by GitHub Actions (integration ID 15368): without the ID, GitHub would accept a commit status of the same name from anyone with write access or any app allowed to post statuses. `task init` applied it through a signed-in `gh` when it initialized this repository; if that step failed, apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`. A private repository on GitHub Free cannot have rulesets.
 
 With it, a repository admin's own push to `main` goes straight through, which is what lets the owner push the application's first commit, but an admin who merges a pull request before its checks pass has to choose to bypass the rule. Everyone else, and every bot, waits for `checks` and `image`. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
 
 ## Updating toolchain versions
 
-Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the action versions pinned in the workflow files and in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is a few days old (three, when this template was proven), so a release published today is not offered yet. Major updates arrive as separate pull requests and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves); exclude one you do not want with an `ignore` rule in `.github/dependabot.yml`, as the Python and Node.js lines are. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
+Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the action versions pinned in the workflow files and in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is seven days old (the `cooldown` in `.github/dependabot.yml`), so a release published today is not offered yet; security updates do not wait. Major updates arrive as separate pull requests and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves); exclude one you do not want with an `ignore` rule in `.github/dependabot.yml`, as the Python and Node.js lines are. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
 
 - Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check` and `task image:check`. That one declaration is what local development, the image build and CI use.
 - pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install`, `task check` and `task image:check`.
