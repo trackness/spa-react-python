@@ -9,7 +9,7 @@ RUN npm install -g --allow-scripts=pnpm pnpm@$(node -p "require('./package.json'
 # A full install, which also installs the Node.js that devEngines.runtime declares; the build runs on it.
 RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
-RUN pnpm run build
+RUN pnpm run build && cat node_modules/@fontsource-variable/geist/LICENSE >> dist/.vite/license.md
 
 FROM python:3.15-slim-trixie AS backend-build
 COPY --from=uv /uv /uvx /bin/
