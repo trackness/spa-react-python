@@ -10,8 +10,8 @@
       "parameters": {
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
-          { "context": "checks" },
-          { "context": "image" }
+          { "context": "checks", "integration_id": 15368 },
+          { "context": "image", "integration_id": 15368 }
         ]
       }
     }

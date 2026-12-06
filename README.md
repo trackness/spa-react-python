@@ -80,7 +80,7 @@ The repository's **Template repository** setting must be on, which needs admin p
 
 `.github/workflows/ci.yml` runs as described under [Repository setup](#repository-setup), plus two jobs that exist only in the template repository: `template` runs `task template:test` and `task template:verify`, and `template-image` runs `task template:verify:image` (see [Template tasks](#template-tasks)). Here the `auto-merge` job waits for all four.
 
-Required checks: add a ruleset on `main` that requires exactly `checks`, `image`, `template` and `template-image`. Dependabot's pull requests here run the same checks and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves).
+Required checks: add a ruleset on `main` that requires exactly `checks`, `image`, `template` and `template-image`, each reported by GitHub Actions (integration ID 15368, as in `.github/required-checks.json`). Dependabot's pull requests here run the same checks and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves).
 
 Dependencies: Dependabot covers the application as described under [Updating toolchain versions](#updating-toolchain-versions), plus `initializer/` from the template block. So new projects start from current dependencies and actions.
 
@@ -427,7 +427,7 @@ If a check fails or is cancelled for a reason that has nothing to do with the up
 
 ### Required checks
 
-`.github/required-checks.json` is a ruleset that requires `checks` and `image` on the default branch. `task init` applied it through a signed-in `gh` when it initialized this repository; if that step failed, apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`. A private repository on GitHub Free cannot have rulesets.
+`.github/required-checks.json` is a ruleset that requires `checks` and `image` on the default branch, each reported by GitHub Actions (integration ID 15368). GitHub otherwise matches a required check by name alone, so a commit status with the same name from anyone with write access, or from any app allowed to post statuses, would satisfy it. With the ID, only results that GitHub Actions reports count. `task init` applied it through a signed-in `gh` when it initialized this repository; if that step failed, apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`. A private repository on GitHub Free cannot have rulesets.
 
 With it, a repository admin's own push to `main` goes straight through, which is what lets the owner push the application's first commit, but an admin who merges a pull request before its checks pass has to choose to bypass the rule. Everyone else, and every bot, waits for `checks` and `image`. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
 
