@@ -24,6 +24,7 @@ export default defineConfig(() => {
       tailwindcss(),
     ],
     resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
+    build: { license: true },
     server: {
       port: Number(process.env.FRONTEND_PORT || 5173),
       strictPort: true,

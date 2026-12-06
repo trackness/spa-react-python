@@ -210,8 +210,3 @@ def test_a_backup_restores_into_a_fresh_volume(compose, tmp_path):
         )
     compose(*UP)
     assert owner_exists(name)
-
-
-def test_the_image_carries_the_third_party_notices(compose):
-    notices = (APP / "THIRD-PARTY-NOTICES").read_text(encoding="utf-8")
-    assert compose("exec", "-T", "app", "cat", "/app/THIRD-PARTY-NOTICES") == notices

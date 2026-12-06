@@ -441,4 +441,4 @@ Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosyste
 
 ## Licence
 
-Choose the licence for your own work and add it as `LICENSE`. `THIRD-PARTY-NOTICES` carries the notices for source this application includes from others, starting with the template's MIT notice; keep it with the application.
+Choose the licence for your own work and add it as `LICENSE`. Third-party notices are kept in two places. `THIRD-PARTY-NOTICES` is maintained by hand: it holds the notices for source copied into this repository, starting with the template's MIT notice, and for any dependency that ships no licence file of its own. Keep it with the application. The image build generates `/app/static/.vite/license.md` from the frontend bundle's packages and the Geist font.
