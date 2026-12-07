@@ -50,6 +50,7 @@
 
 - Never merge into `main` locally.
 - After a pull request is merged, switch to `main` and fast-forward it to `origin/main`.
+- No history in the tree: no comment, name or doc refers to earlier versions, removed files, specs, issues or pull requests.
 
 ## Review findings
 
@@ -63,7 +64,6 @@
 
 This repository is also the template: `task init` turns it into a new application (for what it removes, see [How the template is laid out](README.md#how-the-template-is-laid-out)), and everything in a marked block is template-only.
 
-- No history in the tree: no comment, name or doc refers to earlier versions, removed files, specs, issues or pull requests.
 - Run `task template:test` after any change, and `task template:verify` after a change to the application. Run `task template:verify:image` too for a change that affects the image, `compose.yaml` or the packaged checks. [Template tasks](README.md#template-tasks) describes each, and template CI runs exactly these.
 - The application's files carry the identity `ghcr.io/trackness/spa-react-python`, `SPA React Python` and `spa-react-python`, which init replaces. Write those only for that identity, and write `trackness/spa-react-python` where a reference to the template itself must survive init.
 - Marker syntax: [How the template is laid out](README.md#how-the-template-is-laid-out). Prose that mentions the marker syntax must not itself form a whole marker line.

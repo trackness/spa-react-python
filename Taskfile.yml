@@ -110,7 +110,7 @@ tasks:
   actions:lock:install:
     internal: true
     cmds:
-      - gh extension list | grep -q github/gh-actions-lock || gh extension install github/gh-actions-lock
+      - gh actions-lock --help >/dev/null 2>&1 || gh extension install github/gh-actions-lock
 
   image:build:
     desc: Build the production image from the Dockerfile, tagged with the project's image name and ':check'
