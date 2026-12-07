@@ -118,7 +118,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 
 ## Checks
 
-- `task check` runs every check that needs no Docker, in order: the backend checks; ESLint; Prettier; the TypeScript 7 type check (route tree generated first); the Vitest `unit` and `browser` projects with coverage; `check:api` (the committed schema and client match a fresh export); `check:actions-lock` (every action a workflow uses, directly or through a composite action, has an entry in `.github/workflows/actions.lock`); and `check:dev` (`task dev` at a pseudo-terminal on free ports, the first page in Chromium, then Ctrl-C, and again with one server failing).
+- `task check` runs every check that needs no Docker, in order: the backend checks; ESLint; Prettier; the TypeScript 7 type check (route tree generated first); the Vitest `unit` and `browser` projects with coverage; `check:api` (the committed schema and client match a fresh export); `check:actions-lock` (every action a workflow uses, directly or through a composite action, has an entry in `.github/workflows/actions.lock`); `check:workflows` (zizmor over the workflows, composite actions and Dependabot config); and `check:dev` (`task dev` at a pseudo-terminal on free ports, the first page in Chromium, then Ctrl-C, and again with one server failing).
 - `task --list` shows every task with its description, and any single check can run on its own, for example `task frontend:test`.
 - Coverage is informational: from `frontend/`, `pnpm exec vitest run --coverage` prints line and branch coverage, without the generated client and route tree.
 - Browser tests run headless. The contract tests start their own backend on a free port, against a temporary database.

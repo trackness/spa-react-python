@@ -59,6 +59,7 @@ tasks:
       - task: frontend:check
       - task: check:api
       - task: check:actions-lock
+      - task: check:workflows
       - task: check:dev
 
   format:
@@ -94,6 +95,11 @@ tasks:
     deps: [actions:lock:install]
     cmds:
       - gh actions-lock --verify-local
+
+  check:workflows:
+    desc: Audit the workflows, composite actions and Dependabot config with zizmor
+    cmds:
+      - uv run --project backend zizmor .
 
   actions:lock:
     desc: 'Regenerate .github/workflows/actions.lock after changing any uses: line'
