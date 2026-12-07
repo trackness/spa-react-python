@@ -33,7 +33,6 @@ updates:
     groups:
       docker:
         patterns: ["*"]
-        update-types: [minor, patch]
     ignore:
       # This project stays on CPython 3.15 and Node.js 26; moving to a new line is a deliberate manual change.
       - dependency-name: python

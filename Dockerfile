@@ -1,17 +1,19 @@
-# Dependabot's docker ecosystem updates FROM lines only, so uv's binaries come from a named stage.
-FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
+# syntax=docker/dockerfile:1
+# Dependabot's docker ecosystem updates FROM lines only: uv's binaries come from a named stage,
+# and the syntax line above follows Docker's stable channel unpinned.
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
-FROM node:26-trixie-slim AS frontend
+FROM node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 # pnpm's version is declared once, in devEngines.packageManager.
-RUN npm install -g --allow-scripts=pnpm pnpm@$(node -p "require('./package.json').devEngines.packageManager.version")
+RUN npm install -g --allow-scripts=pnpm "pnpm@$(node -p "require('./package.json').devEngines.packageManager.version")"
 # A full install, which also installs the Node.js that devEngines.runtime declares; the build runs on it.
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm,target=/var/cache/pnpm pnpm install --store-dir /var/cache/pnpm --frozen-lockfile
 COPY frontend/ ./
 RUN pnpm run build && cat node_modules/@fontsource-variable/geist/LICENSE >> dist/.vite/license.md
 
-FROM python:3.15-slim-trixie AS backend-build
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS backend-build
 COPY --from=uv /uv /uvx /bin/
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_NO_DEV=1 UV_PYTHON_DOWNLOADS=0
 WORKDIR /app
@@ -23,10 +25,10 @@ COPY backend/ ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-editable
 
-FROM python:3.15-slim-trixie
-RUN groupadd --gid 10001 app
-RUN useradd --no-log-init --uid 10001 --gid 10001 --no-create-home app
-RUN install -d -o 10001 -g 10001 /data
+FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+RUN groupadd --gid 10001 app \
+    && useradd --no-log-init --uid 10001 --gid 10001 --no-create-home app \
+    && install -d -o 10001 -g 10001 /data
 COPY --from=backend-build /app/.venv /app/.venv
 COPY backend/pyproject.toml /app/
 COPY backend/migrations /app/migrations

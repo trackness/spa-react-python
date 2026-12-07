@@ -8,6 +8,7 @@ workflows:
         - 'astral-sh/setup-uv@v10.4.2'
         - 'github/gh-actions-lock@verify/v0.5.1'
         - 'go-task/setup-task@v2.2.0'
+        - 'hadolint/hadolint-action@v3.5.0'
         - 'pnpm/setup@v3.2.0'
     '.github/workflows/release.yml':
         - 'actions/checkout@v7.0.1'
@@ -59,6 +60,11 @@ dependencies:
         commit: 'sha1-a00fbb05ce67b35648be3c78cbc9fd85354c757e'
         owner_id: 26048825
         repo_id: 1054141549
+    'hadolint/hadolint-action@v3.5.0':
+        ref: 'v3.5.0'
+        commit: 'sha1-06be81baf89a55ffd0e24b8f04a4185738dd3387'
+        owner_id: 34047791
+        repo_id: 212438777
     'pnpm/setup@v3.2.0':
         ref: 'v3.2.0'
         commit: 'sha1-731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1'

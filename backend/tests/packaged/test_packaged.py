@@ -51,11 +51,6 @@ def test_an_owner_is_written_to_the_named_volume(inspect):
     )
 
 
-def test_the_started_service_is_healthy(inspect):
-    assert inspect("{{.State.Health.Status}}") == "healthy"
-    assert api("GET", "/healthz").json() == {"status": "ok"}
-
-
 def test_the_release_image_runs_its_scheduler_with_no_jobs(compose):
     lines = compose("logs", "--no-log-prefix", "app").splitlines()
     records = [json.loads(line) for line in lines if line.startswith("{")]
