@@ -9,12 +9,18 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run; every other run has its own group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   UV_LOCKED: 1 # no uv command in CI may relock (BT-02)
 
 jobs:
   checks:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: $/.github/actions/setup
       - uses: github/gh-actions-lock@verify/v0.5.1 # fails when actions.lock is out of step with the workflows or a locked commit no longer verifies
@@ -29,6 +35,7 @@ jobs:
     # On main, release.yml builds the image and runs image:check against the exact image it publishes.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: $/.github/actions/setup
       - run: task setup
@@ -51,6 +58,7 @@ jobs:
   template:
     if: github.event.repository.is_template
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: $/.github/actions/setup
       - run: gh extension install github/gh-actions-lock # for task check's check:actions-lock
@@ -64,6 +72,7 @@ jobs:
   template-image:
     if: github.event.repository.is_template
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: $/.github/actions/setup
       - run: task frontend:setup
@@ -82,6 +91,7 @@ jobs:
       - template-image
       # <<< template
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: write

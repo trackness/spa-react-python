@@ -5,6 +5,8 @@ on:
     branches: [main]
   workflow_dispatch: # the auto-merge job starts the release for a merge it made, because that merge starts no workflow
 
+permissions: {}
+
 env:
   UV_LOCKED: 1 # no uv command in CI may relock (BT-02)
 
@@ -14,6 +16,7 @@ jobs:
     if: github.event.repository.is_template
     # <<< template
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -34,6 +37,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
