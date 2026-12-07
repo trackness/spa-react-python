@@ -81,3 +81,4 @@ def test_the_frontend_changes_nothing_in_openapi_and_needs_static_dir(app, setti
         assert TestClient(plain).get("/", headers=HTML).status_code == 404
     finally:
         plain.state.engine.dispose()
+        plain.state.read_engine.dispose()

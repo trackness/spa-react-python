@@ -19,6 +19,8 @@ router = APIRouter()
 async def traced(request: Request) -> dict[str, str]:
     with request.app.state.engine.connect() as connection:
         connection.execute(text("select 1"))
+    with request.app.state.read_engine.connect() as connection:
+        connection.execute(text("select 2"))
     await request.app.state.http_client.get(request.app.state.test_upstream)
     return {}
 
@@ -57,7 +59,10 @@ def test_a_request_trace_covers_fastapi_sqlalchemy_and_httpx2(
     # A statement's span is named with its operation and the database file: "select <path>".
     names = {span.name for span in spans}
     assert "connect" in names
-    assert any(name.startswith("select") for name in names)
+    statements = {
+        otlp_receiver.attributes(span.attributes).get("db.statement") for span in spans
+    }
+    assert {"select 1", "select 2"} <= statements
     assert {span.trace_id for span in spans} == {server.trace_id}
     (headers,) = upstream.headers
     assert headers["traceparent"].split("-")[1:3] == [

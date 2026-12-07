@@ -3,7 +3,7 @@ from contextlib import AbstractContextManager
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
-from sqlalchemy import Engine, MetaData, create_engine, event
+from sqlalchemy import Connection, Engine, MetaData, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.settings import Settings
@@ -26,18 +26,37 @@ class Base(DeclarativeBase):
 
 def create_engine_for(settings: Settings) -> Engine:
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(f"sqlite:///{settings.database_path}")
+
+    # SQLAlchemy's recipe for emitting BEGIN itself, as BEGIN IMMEDIATE: a
+    # transaction takes the write lock at its start, so one that reads before it
+    # writes waits for another writer instead of failing at once with "database is
+    # locked". The write-ahead log lets readers and the writer proceed without
+    # blocking each other; the mode persists in the database file.
+    @event.listens_for(engine, "connect")
+    def configure(dbapi_connection: Any, connection_record: Any) -> None:
+        dbapi_connection.isolation_level = None
+        dbapi_connection.execute("PRAGMA journal_mode=WAL")
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+    @event.listens_for(engine, "begin")
+    def begin_immediate(connection: Connection) -> None:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+    return engine
+
+
+def create_read_engine_for(settings: Settings) -> Engine:
     engine = create_engine(
-        f"sqlite:///{settings.database_path}", connect_args={"autocommit": False}
+        f"sqlite:///{settings.database_path}",
+        connect_args={"autocommit": False},
+        # Names the pool apart from the write engine's in telemetry.
+        pool_logging_name="read",
     )
 
     @event.listens_for(engine, "connect")
-    def enforce_foreign_keys(dbapi_connection: Any, connection_record: Any) -> None:
-        # The driver ignores this pragma inside its implicit transaction, so switch
-        # autocommit on around it.
-        autocommit = dbapi_connection.autocommit
-        dbapi_connection.autocommit = True
-        dbapi_connection.execute("PRAGMA foreign_keys=ON")
-        dbapi_connection.autocommit = autocommit
+    def query_only(dbapi_connection: Any, connection_record: Any) -> None:
+        dbapi_connection.execute("PRAGMA query_only=1")
 
     return engine
 
@@ -54,3 +73,12 @@ def get_session(request: Request) -> Iterator[Session]:
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def get_read_session(request: Request) -> Iterator[Session]:
+    """Yield a request-scoped session that cannot write and whose reads neither wait for nor block a writer."""
+    with request.app.state.read_session_factory() as session:
+        yield session
+
+
+ReadSessionDep = Annotated[Session, Depends(get_read_session)]

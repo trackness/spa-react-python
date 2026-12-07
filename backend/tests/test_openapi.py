@@ -102,3 +102,4 @@ def test_schema_does_not_depend_on_settings(app, tmp_path):
         assert other_app.openapi() == app.openapi()
     finally:
         other_app.state.engine.dispose()
+        other_app.state.read_engine.dispose()
