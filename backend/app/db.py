@@ -46,7 +46,10 @@ def create_engine_for(settings: Settings) -> Engine:
 
 def create_read_engine_for(settings: Settings) -> Engine:
     engine = create_engine(
-        f"sqlite:///{settings.database_path}", connect_args={"autocommit": False}
+        f"sqlite:///{settings.database_path}",
+        connect_args={"autocommit": False},
+        # Names the pool apart from the write engine's in telemetry.
+        pool_logging_name="read",
     )
 
     @event.listens_for(engine, "connect")
@@ -71,7 +74,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 def get_read_session(request: Request) -> Iterator[Session]:
-    """Yield a request-scoped session that cannot write and whose reads never wait for a writer."""
+    """Yield a request-scoped session that cannot write and whose reads do not queue behind a write transaction."""
     with request.app.state.read_session_factory() as session:
         yield session
 
