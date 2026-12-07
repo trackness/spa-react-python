@@ -38,6 +38,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: $/.github/actions/setup
+      - uses: hadolint/hadolint-action@v3.5.0
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       # image:check must ignore whatever Compose, URL and port settings the caller's shell exports, and must not need port 8000,
