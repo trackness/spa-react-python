@@ -21,8 +21,8 @@ APP_ORIGIN = "https://github.com/Example-Owner/Example.App_Name.git"
 VERIFY_OWNER = "Verify-Owner"
 VERIFY_REPO = "Verify.Max_Length-Repository-" + "x" * 35
 
-PJ06_FILES = {
-    ".github/workflows/pj06-fixture.yml": (b"name: SPA React Python\nenv:\n  IMAGE: ghcr.io/trackness/spa-react-python\n  SLUG: spa-react-python\n", 0o644),
+EXTRA_FILES = {
+    ".github/workflows/identity-fixture.yml": (b"name: SPA React Python\nenv:\n  IMAGE: ghcr.io/trackness/spa-react-python\n  SLUG: spa-react-python\n", 0o644),
     "scripts/hello.sh": (b"#!/bin/sh\necho spa-react-python\n", 0o755),
     # not UTF-8, so init leaves it byte for byte, the slug in it included
     "assets/logo.bin": (b"\x89PNG\r\n\x1a\n\x00\xff\xfe\xfd spa-react-python", 0o644),

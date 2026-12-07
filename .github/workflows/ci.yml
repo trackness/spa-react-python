@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  UV_LOCKED: 1 # no uv command in CI may relock (BT-02)
+  UV_LOCKED: 1 # no uv command in CI may relock
 
 jobs:
   checks:

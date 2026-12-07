@@ -1,5 +1,5 @@
 name: publish
-description: Tag the tested image as latest (D8-03)
+description: Tag the tested image as latest
 
 inputs:
   image:

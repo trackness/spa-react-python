@@ -80,7 +80,7 @@ def make_checkout(tmp_path) -> Callable[..., Path]:
 
 @pytest.fixture
 def initialized_app(make_checkout) -> Path:
-    """D1-08 steps 1 and 2: a clone of the application's own repository, initialized through the real `task init`, whose push the tests' git refuses."""
+    """A clone of the application's own repository, initialized through the real `task init`, whose push the tests' git refuses."""
     checkout = make_checkout(f"https://github.com/{VERIFY_OWNER}/{VERIFY_REPO}.git")
     subprocess.run(["task", "init"], cwd=checkout, check=True)
     return checkout

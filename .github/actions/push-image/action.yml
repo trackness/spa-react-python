@@ -1,5 +1,5 @@
 name: push-image
-description: Build the image for Linux on amd64 and push it to GHCR by digest, with provenance and an SBOM (D8-03)
+description: Build the image for Linux on amd64 and push it to GHCR by digest, with provenance and an SBOM
 
 outputs:
   image:
@@ -12,7 +12,7 @@ outputs:
 runs:
   using: composite
   steps:
-    # OCI repository names are lowercase; github.repository keeps the owner's and repository's case (PC-28).
+    # OCI repository names are lowercase; github.repository keeps the owner's and repository's case.
     - id: image
       shell: bash
       run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"

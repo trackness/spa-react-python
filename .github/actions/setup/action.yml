@@ -1,5 +1,5 @@
 name: setup
-description: Check out the repository and install the toolchain every job that runs a task needs (D8-01)
+description: Check out the repository and install the toolchain every job that runs a task needs
 
 runs:
   using: composite
