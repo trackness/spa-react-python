@@ -3,7 +3,7 @@ from contextlib import AbstractContextManager
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
-from sqlalchemy import Engine, MetaData, create_engine, event
+from sqlalchemy import Connection, Engine, MetaData, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.settings import Settings
@@ -26,18 +26,20 @@ class Base(DeclarativeBase):
 
 def create_engine_for(settings: Settings) -> Engine:
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(
-        f"sqlite:///{settings.database_path}", connect_args={"autocommit": False}
-    )
+    engine = create_engine(f"sqlite:///{settings.database_path}")
 
+    # SQLAlchemy's recipe for emitting BEGIN itself, as BEGIN IMMEDIATE: a
+    # transaction takes the write lock at its start, so one that reads before it
+    # writes waits for another writer instead of failing at once with "database is
+    # locked".
     @event.listens_for(engine, "connect")
-    def enforce_foreign_keys(dbapi_connection: Any, connection_record: Any) -> None:
-        # The driver ignores this pragma inside its implicit transaction, so switch
-        # autocommit on around it.
-        autocommit = dbapi_connection.autocommit
-        dbapi_connection.autocommit = True
+    def configure(dbapi_connection: Any, connection_record: Any) -> None:
+        dbapi_connection.isolation_level = None
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
-        dbapi_connection.autocommit = autocommit
+
+    @event.listens_for(engine, "begin")
+    def begin_immediate(connection: Connection) -> None:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
 
     return engine
 

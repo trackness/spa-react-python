@@ -1,8 +1,12 @@
+import sqlite3
+import threading
+
 import pytest
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.db import create_engine_for, owned_session
-from app.owners.models import Pet
+from app.owners.models import Owner, Pet
 from app.settings import Settings
 
 
@@ -12,9 +16,6 @@ def test_engine_creates_a_missing_database_directory(tmp_path):
     try:
         with engine.connect() as connection:
             assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
-            driver_connection = connection.connection.driver_connection
-            assert driver_connection is not None
-            assert driver_connection.autocommit is False
     finally:
         engine.dispose()
     assert settings.database_path.is_file()
@@ -37,3 +38,24 @@ def test_invalid_reference_is_rejected(app):
         owned_session(app.state.session_factory) as session,
     ):
         session.add(Pet(owner_id=999, kind="dog", name="Rex"))
+
+
+def test_a_transaction_that_reads_before_writing_waits_for_another_writer(
+    app, settings
+):
+    other = sqlite3.connect(
+        settings.database_path, isolation_level=None, check_same_thread=False
+    )
+    other.execute("BEGIN IMMEDIATE")
+    release = threading.Timer(0.2, other.commit)
+    release.start()
+    try:
+        with app.state.session_factory() as session:
+            session.scalars(select(Owner)).all()
+            session.add(Owner(name="Ada"))
+            session.commit()
+    finally:
+        release.join()
+        other.close()
+    with owned_session(app.state.session_factory) as session:
+        assert session.scalars(select(Owner.name)).all() == ["Ada"]

@@ -31,20 +31,13 @@ def needs_foreign_keys_off(migration_context: MigrationContext) -> bool:
 
 
 def set_foreign_keys(connection: Connection, enabled: bool) -> int:
-    """Switch SQLite foreign-key enforcement outside any transaction and return what it reads."""
-    # SQLAlchemy's foreign-key recipe: the driver ignores the pragma inside its
-    # implicit transaction, so switch autocommit on around it.
+    """Switch SQLite foreign-key enforcement and return what it reads; the caller has ended any transaction."""
+    # On the driver connection, as SQLAlchemy would begin a transaction around the
+    # pragma, and SQLite ignores it inside one.
     dbapi = connection.connection.driver_connection
     assert isinstance(dbapi, sqlite3.Connection)
-    autocommit = dbapi.autocommit
-    dbapi.autocommit = True
-    try:
-        dbapi.execute(
-            "PRAGMA foreign_keys=ON" if enabled else "PRAGMA foreign_keys=OFF"
-        )
-        return dbapi.execute("PRAGMA foreign_keys").fetchone()[0]
-    finally:
-        dbapi.autocommit = autocommit
+    dbapi.execute("PRAGMA foreign_keys=ON" if enabled else "PRAGMA foreign_keys=OFF")
+    return dbapi.execute("PRAGMA foreign_keys").fetchone()[0]
 
 
 def migrate(connection: Connection) -> None:
