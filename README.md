@@ -383,7 +383,7 @@ def register_jobs(scheduler: Scheduler, app: FastAPI) -> None:
 - `max_instances`: how many runs of the job may overlap. A run that would exceed it is skipped, with a warning.
 - `misfire_grace_time`: how many whole seconds late a run may still start, or `None` for no limit. A later run is skipped and logged as missed.
 - `coalesce`: when several run times were missed, for example because the event loop was busy, `True` runs the job once for all of them and `False` once for each.
-- `kwargs`: passed to the job. Pass `app.state.session_factory`, and open the job's own session and transaction with `owned_session(session_factory)`: committed on success, rolled back on error, always closed. Never hand a request's session to a job.
+- `kwargs`: passed to the job. Pass `app.state.session_factory`, and open the job's own session and transaction with `owned_session(session_factory)`: committed on success, rolled back on error, always closed. Never hand a request's session to a job. The job's transaction holds SQLite's write lock from its first statement until it ends; other writes, and reads outside `ReadSessionDep`, wait for it at most five seconds and then fail with "database is locked", so keep the transaction short.
 - Plain `def` jobs run in a worker thread, off the event loop, so synchronous database work is safe. An `async def` job runs on the event loop and must not block it.
 - `add_job` refuses a keyword the job does not take, and a `timezone` inside `trigger_args`.
 
