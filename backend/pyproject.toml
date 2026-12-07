@@ -55,6 +55,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
     "ty>=1.0.0",
+    "zizmor>=1.33.1",
 ]
 
 [tool.alembic]

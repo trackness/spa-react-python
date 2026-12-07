@@ -9,14 +9,24 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run; every other run has its own group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
-  UV_LOCKED: 1 # no uv command in CI may relock (BT-02)
+  UV_LOCKED: 1 # no uv command in CI may relock
 
 jobs:
   checks:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: $/.github/actions/setup
+      - uses: github/gh-actions-lock@verify/v0.5.1 # fails when actions.lock is out of step with the workflows or a locked commit no longer verifies
+      - run: gh extension install github/gh-actions-lock # for task check's check:actions-lock
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task check
@@ -25,6 +35,7 @@ jobs:
     # On main, release.yml builds the image and runs image:check against the exact image it publishes.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: $/.github/actions/setup
       - run: task setup
@@ -47,8 +58,12 @@ jobs:
   template:
     if: github.event.repository.is_template
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: $/.github/actions/setup
+      - run: gh extension install github/gh-actions-lock # for task check's check:actions-lock
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: task frontend:setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task template:test
@@ -57,6 +72,7 @@ jobs:
   template-image:
     if: github.event.repository.is_template
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: $/.github/actions/setup
       - run: task frontend:setup
@@ -75,6 +91,7 @@ jobs:
       - template-image
       # <<< template
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: write
@@ -87,7 +104,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # Another merge landing at the same moment makes GitHub answer "Base branch was modified"; a short wait clears it.
-          for attempt in 1 2 3; do
+          for _ in 1 2 3; do
             if gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA"; then
               gh workflow run release.yml
               gh workflow run ci.yml

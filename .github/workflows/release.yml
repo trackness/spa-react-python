@@ -5,8 +5,10 @@ on:
     branches: [main]
   workflow_dispatch: # the auto-merge job starts the release for a merge it made, because that merge starts no workflow
 
+permissions: {}
+
 env:
-  UV_LOCKED: 1 # no uv command in CI may relock (BT-02)
+  UV_LOCKED: 1 # no uv command in CI may relock
 
 jobs:
   build:
@@ -14,6 +16,7 @@ jobs:
     if: github.event.repository.is_template
     # <<< template
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -26,7 +29,7 @@ jobs:
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - id: push
         uses: $/.github/actions/push-image
-      # The "tests" of "builds and tests": the packaged checks against the digest just pushed (PC-27).
+      # The packaged checks, run against the digest just pushed.
       - run: task image:check
         env:
           CHECK_IMAGE: ${{ steps.push.outputs.image }}@${{ steps.push.outputs.digest }}
@@ -34,6 +37,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write

@@ -6,7 +6,7 @@
 
 - After changing API routes, request or response models, or anything else that affects OpenAPI, regenerate as [API client](README.md#api-client) describes, before adapting or checking frontend consumers.
 - Review the generated changes.
-- Never edit `frontend/openapi.json`, `frontend/src/client/` or `frontend/src/routeTree.gen.ts` by hand.
+- Never edit `frontend/openapi.json`, `frontend/src/client/`, `frontend/src/routeTree.gen.ts` or `.github/workflows/actions.lock` by hand. Run `task actions:lock` after changing any `uses:`.
 - Generation neither stages nor commits files.
 
 ## Frontend
@@ -50,6 +50,7 @@
 
 - Never merge into `main` locally.
 - After a pull request is merged, switch to `main` and fast-forward it to `origin/main`.
+- No history in the tree: no comment, name or doc refers to earlier versions, removed files, specs, issues or pull requests.
 
 ## Review findings
 

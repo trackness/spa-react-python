@@ -3,7 +3,7 @@ import re
 import pytest
 
 from init_project import InitError, derive, main, rename, strip_blocks
-from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, PJ06_FILES, REPO_ROOT, file_map, tree_digest
+from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, EXTRA_FILES, REPO_ROOT, file_map, tree_digest
 
 IDS = derive(EXAMPLE_OWNER, EXAMPLE_REPO)
 MARKER = re.compile(rb"^\s*(#|<!--) (>>>|<<<) template( -->)?\s*$", re.MULTILINE)
@@ -28,7 +28,7 @@ def test_init_leaves_no_marker_lines(make_checkout):
 
 
 def test_init_leaves_no_template_identity(make_checkout):
-    checkout = make_checkout(APP_ORIGIN, extra=PJ06_FILES)
+    checkout = make_checkout(APP_ORIGIN, extra=EXTRA_FILES)
     assert main([], root=checkout) == 0
     texts = {path: data.replace(b"trackness/spa-react-python", b"") for path, (data, _) in file_map(checkout).items() if path != "assets/logo.bin"}
     assert [path for path, data in texts.items() if re.search(rb"SPA React Python|ghcr\.io/trackness/spa-react-python|spa-react-python", data)] == []
@@ -77,16 +77,16 @@ def test_unpaired_marker_is_refused_before_any_change(make_checkout, capsys, fak
 
 
 def test_binary_files_are_unchanged(make_checkout):
-    checkout = make_checkout(APP_ORIGIN, extra=PJ06_FILES)
+    checkout = make_checkout(APP_ORIGIN, extra=EXTRA_FILES)
     assert main([], root=checkout) == 0
-    assert file_map(checkout)["assets/logo.bin"] == PJ06_FILES["assets/logo.bin"]
+    assert file_map(checkout)["assets/logo.bin"] == EXTRA_FILES["assets/logo.bin"]
 
 
 def test_replacement_order(make_checkout):
-    checkout = make_checkout(APP_ORIGIN, extra=PJ06_FILES)
+    checkout = make_checkout(APP_ORIGIN, extra=EXTRA_FILES)
     assert main([], root=checkout) == 0
     files = file_map(checkout)
-    assert files[".github/workflows/pj06-fixture.yml"] == (b"name: Example.App_Name\nenv:\n  IMAGE: ghcr.io/example-owner/example.app_name\n  SLUG: example-app-name\n", 0o644)
+    assert files[".github/workflows/identity-fixture.yml"] == (b"name: Example.App_Name\nenv:\n  IMAGE: ghcr.io/example-owner/example.app_name\n  SLUG: example-app-name\n", 0o644)
     assert files["scripts/hello.sh"] == (b"#!/bin/sh\necho example-app-name\n", 0o755)
 
 

@@ -58,6 +58,8 @@ tasks:
       - task: backend:check
       - task: frontend:check
       - task: check:api
+      - task: check:actions-lock
+      - task: check:workflows
       - task: check:dev
 
   format:
@@ -87,6 +89,28 @@ tasks:
         vars: { CLIENT_DIR: "{{.FRESH}}/client" }
       - git diff --no-index --exit-code frontend/openapi.json '{{.FRESH}}/openapi.json'
       - git diff --no-index --exit-code frontend/src/client '{{.FRESH}}/client'
+
+  check:actions-lock:
+    desc: Fail if any action a workflow uses, directly or through a composite action, has no entry in .github/workflows/actions.lock
+    deps: [actions:lock:install]
+    cmds:
+      - gh actions-lock --verify-local
+
+  check:workflows:
+    desc: Audit the workflows, composite actions and Dependabot config with zizmor
+    cmds:
+      - uv run --project backend zizmor .
+
+  actions:lock:
+    desc: 'Regenerate .github/workflows/actions.lock after changing any uses: line'
+    deps: [actions:lock:install]
+    cmds:
+      - gh actions-lock
+
+  actions:lock:install:
+    internal: true
+    cmds:
+      - gh actions-lock --help >/dev/null 2>&1 || gh extension install github/gh-actions-lock
 
   image:build:
     desc: Build the production image from the Dockerfile, tagged with the project's image name and ':check'

@@ -10,3 +10,4 @@ frontend/.tanstack/
 frontend/.vitest/
 frontend/test-results/
 .task/
+.claude/settings.local.json

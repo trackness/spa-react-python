@@ -80,14 +80,17 @@ def make_checkout(tmp_path) -> Callable[..., Path]:
 
 @pytest.fixture
 def initialized_app(make_checkout) -> Path:
-    """D1-08 steps 1 and 2: a clone of the application's own repository, initialized through the real `task init`, whose push the tests' git refuses."""
+    """A clone of the application's own repository, initialized through the real `task init`, whose push the tests' git refuses."""
     checkout = make_checkout(f"https://github.com/{VERIFY_OWNER}/{VERIFY_REPO}.git")
     subprocess.run(["task", "init"], cwd=checkout, check=True)
     return checkout
 
 
 @pytest.fixture
-def app_env() -> dict[str, str]:
+def app_env(fake_gh) -> dict[str, str]:
     """The environment for an initialized application's own tasks."""
     # uv run's VIRTUAL_ENV names this project's environment, and an exported DATABASE_PATH would be migrated by setup.
-    return {name: value for name, value in os.environ.items() if name not in {"VIRTUAL_ENV", "DATABASE_PATH"}}
+    env = {name: value for name, value in os.environ.items() if name not in {"VIRTUAL_ENV", "DATABASE_PATH"}}
+    # the application's own checks run the real gh
+    env["PATH"] = os.pathsep.join(entry for entry in env["PATH"].split(os.pathsep) if entry != str(fake_gh.parent / "bin"))
+    return env

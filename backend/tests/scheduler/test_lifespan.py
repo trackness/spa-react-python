@@ -14,7 +14,7 @@ def test_the_lifespan_runs_one_scheduler_that_stops_with_it(app, logs):
         scheduler = app.state.scheduler
         assert isinstance(scheduler, AsyncIOScheduler)
         assert scheduler.running
-        assert scheduler.get_jobs() == []  # the baseline declares no job (BE-59)
+        assert scheduler.get_jobs() == []  # the baseline declares no job
     assert not scheduler.running
     events = [
         (record["event"], record.get("jobs"))

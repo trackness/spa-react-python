@@ -101,7 +101,7 @@ def setup_telemetry(
         registry = CollectorRegistry()
         readers.append(PrometheusMetricReader(registry=registry))
         # The documented add_route is rejected by the current prometheus-client: this serves /metrics/
-        # and redirects /metrics to it. The exporter supports one process only (BE-38).
+        # and redirects /metrics to it. The exporter supports one process only.
         app.mount("/metrics", make_asgi_app(registry=registry))
         exporting.add("prometheus")
     meter_provider = MeterProvider(
@@ -176,7 +176,7 @@ def shutdown_providers(
 def telemetry_lifespan(app: FastAPI) -> Generator[None]:
     telemetry: Telemetry = app.state.telemetry
     # A process-wide singleton, so it is paired with the one running application, not create_app.
-    # skip_dep_check goes once a release declares support for SQLAlchemy 2.1 (BE-45).
+    # skip_dep_check goes once a release declares support for SQLAlchemy 2.1.
     SQLAlchemyInstrumentor().instrument(
         engine=telemetry.engine,
         tracer_provider=telemetry.tracer_provider,
