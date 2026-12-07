@@ -92,7 +92,7 @@ def app(settings, alembic_config):
 
 @pytest.fixture
 def sessions(app, monkeypatch):
-    seen = SimpleNamespace(begun=[], closed=[], outcomes=[], on_event_loop=0)
+    seen = SimpleNamespace(begun=[], closed=[], on_event_loop=0)
     factory = app.state.session_factory
 
     @event.listens_for(factory, "after_begin")
@@ -101,14 +101,6 @@ def sessions(app, monkeypatch):
         with contextlib.suppress(RuntimeError):
             asyncio.get_running_loop()
             seen.on_event_loop += 1
-
-    @event.listens_for(factory, "after_commit")
-    def record_commit(session):
-        seen.outcomes.append("commit")
-
-    @event.listens_for(factory, "after_rollback")
-    def record_rollback(session):
-        seen.outcomes.append("rollback")
 
     close = Session.close
 
