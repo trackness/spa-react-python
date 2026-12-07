@@ -191,13 +191,15 @@ def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[st
 
 
 def publish_in_place(root: Path, owner: str, repo: str) -> None:
-    """Require the checks, turn on Dependabot alerts and security updates, close the Dependabot pull requests for initializer/, then commit and push what init changed; a failure stops only the steps that depend on it."""
+    """Require the checks and the lockfile, turn on Dependabot alerts and security updates, close the Dependabot pull requests for initializer/, then commit and push what init changed; a failure stops only the steps that depend on it."""
     full = f"{owner}/{repo}"
     initializer_prs = '.[] | select(any(.files[].path; startswith("initializer/"))) | .number'
     listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number,files", "--jq", initializer_prs]
     # posts the ruleset requiring the project's checks on the default branch
     if run_steps(root, [["gh", "api", f"repos/{full}/rulesets", "--input", ".github/required-checks.json"]]) is not None:
         print("The default branch now requires the project's checks to pass before a merge, and repository admins can bypass that.")
+    if run_steps(root, [["gh", "api", f"repos/{full}/actions/policies", "--input", ".github/lockfile-policy.json"]]) is not None:
+        print("Workflows now run only with their actions locked in .github/workflows/actions.lock.")
     # its own step, so a refused ruleset (a private repository on GitHub Free) does not skip it; security updates once read off right after the PUT, so confirm them
     turn_on = ["gh", "api", "-X", "PUT", f"repos/{full}/automated-security-fixes"]
     enabled = run_steps(root, [["gh", "api", "-X", "PUT", f"repos/{full}/vulnerability-alerts"], turn_on, ["gh", "api", f"repos/{full}/automated-security-fixes", "--jq", ".enabled"]])

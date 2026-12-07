@@ -17,6 +17,10 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: $/.github/actions/setup
+      - uses: github/gh-actions-lock@verify/v0.5.1 # fails when actions.lock is out of step with the workflows or a locked commit no longer verifies
+      - run: gh extension install github/gh-actions-lock # for task check's check:actions-lock
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: task setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task check
@@ -49,6 +53,9 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: $/.github/actions/setup
+      - run: gh extension install github/gh-actions-lock # for task check's check:actions-lock
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: task frontend:setup
       - run: pnpm --dir frontend exec playwright install-deps chromium
       - run: task template:test

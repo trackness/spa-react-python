@@ -14,6 +14,7 @@ from support import APP_ORIGIN, EXAMPLE_OWNER, EXAMPLE_REPO, TEMPLATE_ORIGIN, Fa
 CREATE = f"repo create {EXAMPLE_OWNER}/{EXAMPLE_REPO} --template trackness/spa-react-python"
 FULL = f"{EXAMPLE_OWNER}/{EXAMPLE_REPO}"  # the owner and repository parse_origin reads from APP_ORIGIN
 RULESET = f"api repos/{FULL}/rulesets --input .github/required-checks.json"
+POLICY = f"api repos/{FULL}/actions/policies --input .github/lockfile-policy.json"
 DEPENDABOT = f"api -X PUT repos/{FULL}/vulnerability-alerts\napi -X PUT repos/{FULL}/automated-security-fixes\napi repos/{FULL}/automated-security-fixes --jq .enabled\n"
 INITIALIZER_PRS = '.[] | select(any(.files[].path; startswith("initializer/"))) | .number'
 LISTING = f"pr list --repo {FULL} --author app/dependabot --state open --json number,files --jq {INITIALIZER_PRS}"
@@ -124,6 +125,16 @@ def test_in_place_a_refused_ruleset_still_turns_on_dependabot(make_checkout, mon
     assert f"`gh {RULESET}` failed" in out and "Dependabot alerts and security updates are on." in out
 
 
+def test_in_place_a_refused_policy_still_turns_on_dependabot(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
+    clone_of_github(checkout := make_checkout(APP_ORIGIN), tmp_path, fake_gh)
+    monkeypatch.setenv("FAKE_GH_FAIL_ON", f"api repos/{FULL}/actions/policies")
+    monkeypatch.setenv("FAKE_GH_STDERR", "gh: Resource not accessible (HTTP 403)\n")
+    assert main([], root=checkout) == 0
+    assert DEPENDABOT in fake_gh.read_text(encoding="utf-8")
+    out = capsys.readouterr().out
+    assert f"`gh {POLICY}` failed" in out and "Dependabot alerts and security updates are on." in out
+
+
 def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
@@ -134,7 +145,8 @@ def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monk
     assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
     assert fake_gh.read_text(encoding="utf-8").endswith(f"\n{LISTING}\npush\n")
     out = capsys.readouterr().out
-    assert f"`gh {RULESET}` failed" in out and f"`gh pr list --repo {FULL}" in out and out.count("(HTTP 403)") == 3  # the ruleset's, Dependabot's and the list's
+    assert f"`gh {RULESET}` failed" in out and f"`gh pr list --repo {FULL}" in out and out.count("(HTTP 403)") == 4  # the ruleset's, the policy's, Dependabot's and the list's
+    assert f"`gh {POLICY}` failed" in out
     assert f"`gh api -X PUT repos/{FULL}/vulnerability-alerts` failed" in out
     assert "pushed" in out
 

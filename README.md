@@ -53,6 +53,7 @@ Before writing anything, init refuses to run, and changes nothing, if the workin
 - removes the template layer (see [How the template is laid out](#how-the-template-is-laid-out));
 - replaces the image `ghcr.io/trackness/spa-react-python`, the name `SPA React Python` and the slug `spa-react-python` with the application's own, leaving `trackness/spa-react-python` alone;
 - through `gh`, posts the ruleset in `.github/required-checks.json` (see [Required checks](#required-checks)); GitHub Free allows this only for a public repository; for a private one, init says so and carries on;
+- through `gh`, posts the policy in `.github/lockfile-policy.json`, so workflows run only with their actions locked in `.github/workflows/actions.lock`;
 - through `gh`, turns on Dependabot alerts and security updates, private repository or not;
 - closes the open Dependabot pull requests that touch `initializer/`, and no others, because their directory is gone;
 - commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
@@ -100,6 +101,7 @@ Built on the [trackness/spa-react-python](https://github.com/trackness/spa-react
 - [Task](https://taskfile.dev/docs/installation/), the entry point for every command in this application.
 - [uv](https://docs.astral.sh/uv/), which downloads CPython 3.15 when it is missing.
 - [pnpm](https://pnpm.io/installation) at exactly the version in `frontend/package.json` under `devEngines.packageManager`, installed with pnpm's standalone installer and `PNPM_VERSION` set to that version.
+- [gh](https://cli.github.com), for `task check`, which installs the `github/gh-actions-lock` extension when it is missing.
 - Docker with Docker Compose 2.24.0 or later (see [Running it](#running-it)), for `task image:build` and `task image:check`.
 
 Node.js needs no separate install: pnpm installs the version `devEngines.runtime` declares into the project.
@@ -116,7 +118,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 
 ## Checks
 
-- `task check` runs every check that needs no Docker, in order: the backend checks; ESLint; Prettier; the TypeScript 7 type check (route tree generated first); the Vitest `unit` and `browser` projects with coverage; `check:api` (the committed schema and client match a fresh export); and `check:dev` (`task dev` at a pseudo-terminal on free ports, the first page in Chromium, then Ctrl-C, and again with one server failing).
+- `task check` runs every check that needs no Docker, in order: the backend checks; ESLint; Prettier; the TypeScript 7 type check (route tree generated first); the Vitest `unit` and `browser` projects with coverage; `check:api` (the committed schema and client match a fresh export); `check:actions-lock` (every action a workflow uses, directly or through a composite action, has an entry in `.github/workflows/actions.lock`); and `check:dev` (`task dev` at a pseudo-terminal on free ports, the first page in Chromium, then Ctrl-C, and again with one server failing).
 - `task --list` shows every task with its description, and any single check can run on its own, for example `task frontend:test`.
 - Coverage is informational: from `frontend/`, `pnpm exec vitest run --coverage` prints line and branch coverage, without the generated client and route tree.
 - Browser tests run headless. The contract tests start their own backend on a free port, against a temporary database.
@@ -412,9 +414,9 @@ It is read like every other setting (see [Configuration](#configuration)).
 
 ## Repository setup
 
-Beyond [Required checks](#required-checks), GitHub needs only Dependabot alerts and security updates turned on, which init does. If it could not, run `gh api -X PUT repos/<owner>/<repo>/vulnerability-alerts`, then the same for `automated-security-fixes`. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
+Beyond [Required checks](#required-checks), GitHub needs only the lockfile policy applied and Dependabot alerts and security updates turned on, which init does. If it could not, run `gh api repos/<owner>/<repo>/actions/policies --input .github/lockfile-policy.json` from the repository's root for the policy, and `gh api -X PUT repos/<owner>/<repo>/vulnerability-alerts`, then the same for `automated-security-fixes`. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
-`.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand (`workflow_dispatch`). Its `checks` job runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. The `image` job runs on pull requests only; on `main`, `release.yml` checks the image it publishes (see [Publishing](#publishing)).
+`.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand (`workflow_dispatch`). Its `checks` job verifies `.github/workflows/actions.lock` against the workflows and the locked commits, then runs `task setup` and `task check`, and its `image` job runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. The `image` job runs on pull requests only; on `main`, `release.yml` checks the image it publishes (see [Publishing](#publishing)).
 
 ### Dependabot updates merge themselves
 
@@ -434,7 +436,7 @@ With it, a repository admin's own push to `main` goes straight through, which is
 
 ## Updating toolchain versions
 
-Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the action versions pinned in the workflow files and in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is seven days old (the `cooldown` in `.github/dependabot.yml`), so a release published today is not offered yet; security updates do not wait. Major updates arrive as separate pull requests and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves); exclude one you do not want with an `ignore` rule in `.github/dependabot.yml`, as the Python and Node.js lines are. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
+Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem for routine minor and patch updates: uv in `backend/`, pnpm in `frontend/` (Dependabot's `npm` ecosystem), the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, and the action versions pinned in the workflow files and in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is seven days old (the `cooldown` in `.github/dependabot.yml`), so a release published today is not offered yet; security updates do not wait. Major updates arrive as separate pull requests and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves); exclude one you do not want with an `ignore` rule in `.github/dependabot.yml`, as the Python and Node.js lines are. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot regenerates the matching entries in `.github/workflows/actions.lock` in the same pull request as each action update. After changing a `uses:` line yourself, run `task actions:lock`; in a Claude Code session, the hook in `.claude/settings.json` does that after every edit under `.github/`. Dependabot does not update `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
 
 - Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check` and `task image:check`. That one declaration is what local development, the image build and CI use.
 - pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install`, `task check` and `task image:check`.

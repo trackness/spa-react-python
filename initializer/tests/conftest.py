@@ -87,7 +87,10 @@ def initialized_app(make_checkout) -> Path:
 
 
 @pytest.fixture
-def app_env() -> dict[str, str]:
+def app_env(fake_gh) -> dict[str, str]:
     """The environment for an initialized application's own tasks."""
     # uv run's VIRTUAL_ENV names this project's environment, and an exported DATABASE_PATH would be migrated by setup.
-    return {name: value for name, value in os.environ.items() if name not in {"VIRTUAL_ENV", "DATABASE_PATH"}}
+    env = {name: value for name, value in os.environ.items() if name not in {"VIRTUAL_ENV", "DATABASE_PATH"}}
+    # the application's own checks run the real gh
+    env["PATH"] = os.pathsep.join(entry for entry in env["PATH"].split(os.pathsep) if entry != str(fake_gh.parent / "bin"))
+    return env
