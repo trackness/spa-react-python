@@ -148,6 +148,7 @@ def test_code_defined_schedules_are_recreated_at_every_startup(
             "fixture-code-defined"
         ]
     restarted.state.engine.dispose()
+    restarted.state.read_engine.dispose()
 
 
 def test_a_run_counts_as_in_flight_until_it_returns(app, wait_for):

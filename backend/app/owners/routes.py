@@ -5,7 +5,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.db import SessionDep
+from app.db import ReadSessionDep, SessionDep
 from app.owners import schemas
 from app.owners.models import Owner, Pet
 from app.problems import error_responses
@@ -49,7 +49,7 @@ def create_owner(body: schemas.OwnerCreate, session: SessionDep) -> schemas.Owne
 
 
 @router.get("")
-def list_owners(session: SessionDep) -> list[schemas.Owner]:
+def list_owners(session: ReadSessionDep) -> list[schemas.Owner]:
     rows = session.execute(
         select(Owner.id, Owner.name, Pet.kind, Pet.name.label("pet_name"), Pet.lives)
         .outerjoin(Pet)

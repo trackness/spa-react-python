@@ -33,6 +33,7 @@ def test_the_scheduler_zone_defaults_to_utc_and_follows_scheduler_timezone(
     with TestClient(app):
         assert app.state.scheduler.timezone == ZoneInfo("Europe/London")
     app.state.engine.dispose()
+    app.state.read_engine.dispose()
 
 
 def test_an_unknown_zone_stops_create_app(settings, monkeypatch):

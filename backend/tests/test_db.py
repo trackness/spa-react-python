@@ -1,9 +1,10 @@
 import sqlite3
 import threading
+import time
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.db import create_engine_for, owned_session
 from app.owners.models import Owner, Pet
@@ -58,3 +59,23 @@ def test_a_transaction_that_reads_before_writing_waits_for_another_writer(
         other.close()
     with owned_session(app.state.session_factory) as session:
         assert session.scalars(select(Owner.name)).all() == ["Ada"]
+
+
+def test_a_read_session_does_not_wait_for_a_writer(client, settings):
+    other = sqlite3.connect(settings.database_path, isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    try:
+        started = time.monotonic()
+        assert client.get("/api/owners").json() == []
+        assert time.monotonic() - started < 1
+    finally:
+        other.close()
+
+
+def test_a_read_session_refuses_writes(app):
+    with (
+        pytest.raises(OperationalError, match="readonly database"),
+        app.state.read_session_factory() as session,
+    ):
+        session.add(Owner(name="Ada"))
+        session.commit()

@@ -35,6 +35,7 @@ def telemetry_apps(settings, monkeypatch):
     yield SimpleNamespace(build=build, lines=lines)
     for app in built:
         app.state.engine.dispose()
+        app.state.read_engine.dispose()
 
 
 @pytest.fixture

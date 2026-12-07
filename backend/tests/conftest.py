@@ -88,19 +88,21 @@ def app(settings, alembic_config):
     app = create_app(settings)
     yield app
     app.state.engine.dispose()
+    app.state.read_engine.dispose()
 
 
 @pytest.fixture
 def sessions(app, monkeypatch):
     seen = SimpleNamespace(begun=[], closed=[], on_event_loop=0)
-    factory = app.state.session_factory
 
-    @event.listens_for(factory, "after_begin")
     def record_begin(session, transaction, connection):
         seen.begun.append(session)
         with contextlib.suppress(RuntimeError):
             asyncio.get_running_loop()
             seen.on_event_loop += 1
+
+    for factory in (app.state.session_factory, app.state.read_session_factory):
+        event.listen(factory, "after_begin", record_begin)
 
     close = Session.close
 

@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
 from app import health
-from app.db import create_engine_for
+from app.db import create_engine_for, create_read_engine_for
 from app.frontend import add_frontend
 from app.http_client import add_outbound_error_handlers
 from app.logging import configure_logging
@@ -46,6 +46,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configure_logging(settings.log_level, processors=[add_trace_context])
     engine = create_engine_for(settings)
     session_factory = sessionmaker(engine, expire_on_commit=False)
+    read_engine = create_read_engine_for(settings)
+    read_session_factory = sessionmaker(read_engine, expire_on_commit=False)
     http_client = httpx2.AsyncClient()
     app = FastAPI(
         title=PROJECT_NAME,
@@ -59,8 +61,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.scheduler_settings = SchedulerSettings()
     app.state.engine = engine
     app.state.session_factory = session_factory
+    app.state.read_engine = read_engine
+    app.state.read_session_factory = read_session_factory
     app.state.http_client = http_client
-    setup_telemetry(app, TelemetrySettings(), engine, http_client)
+    setup_telemetry(app, TelemetrySettings(), [engine, read_engine], http_client)
     add_problem_details(app)
     add_outbound_error_handlers(app)
     app.include_router(health.router)

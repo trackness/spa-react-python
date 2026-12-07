@@ -45,7 +45,7 @@ class Telemetry:
     tracer_provider: TracerProvider
     meter_provider: MeterProvider
     logger_provider: LoggerProvider
-    engine: Engine
+    engines: list[Engine]
     http_client: httpx2.AsyncClient
     exporting: frozenset[str]
     log_handler: logging.Handler | None = None
@@ -74,7 +74,7 @@ async def client_request_hook(span: trace.Span, request: RequestInfo) -> None:
 def setup_telemetry(
     app: FastAPI,
     settings: TelemetrySettings,
-    engine: Engine,
+    engines: list[Engine],
     http_client: httpx2.AsyncClient,
 ) -> None:
     resource = Resource.create({"service.name": settings.service_name})
@@ -138,7 +138,7 @@ def setup_telemetry(
         tracer_provider,
         meter_provider,
         logger_provider,
-        engine,
+        engines,
         http_client,
         frozenset(exporting),
         log_handler,
@@ -178,7 +178,7 @@ def telemetry_lifespan(app: FastAPI) -> Generator[None]:
     # A process-wide singleton, so it is paired with the one running application, not create_app.
     # skip_dep_check goes once a release declares support for SQLAlchemy 2.1.
     SQLAlchemyInstrumentor().instrument(
-        engine=telemetry.engine,
+        engines=telemetry.engines,
         tracer_provider=telemetry.tracer_provider,
         meter_provider=telemetry.meter_provider,
         skip_dep_check=True,

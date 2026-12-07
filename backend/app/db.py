@@ -44,6 +44,22 @@ def create_engine_for(settings: Settings) -> Engine:
     return engine
 
 
+def create_read_engine_for(settings: Settings) -> Engine:
+    engine = create_engine(
+        f"sqlite:///{settings.database_path}", connect_args={"autocommit": False}
+    )
+
+    @event.listens_for(engine, "connect")
+    def query_only(dbapi_connection: Any, connection_record: Any) -> None:
+        # The driver ignores a pragma inside its implicit transaction.
+        autocommit = dbapi_connection.autocommit
+        dbapi_connection.autocommit = True
+        dbapi_connection.execute("PRAGMA query_only=1")
+        dbapi_connection.autocommit = autocommit
+
+    return engine
+
+
 def owned_session(factory: sessionmaker[Session]) -> AbstractContextManager[Session]:
     """Open a session in a transaction: commit on success, roll back on error, always close."""
     return factory.begin()
@@ -56,3 +72,12 @@ def get_session(request: Request) -> Iterator[Session]:
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def get_read_session(request: Request) -> Iterator[Session]:
+    """Yield a request-scoped session that cannot write and whose reads never wait for a writer."""
+    with request.app.state.read_session_factory() as session:
+        yield session
+
+
+ReadSessionDep = Annotated[Session, Depends(get_read_session)]
