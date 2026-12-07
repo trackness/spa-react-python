@@ -51,11 +51,7 @@ def create_read_engine_for(settings: Settings) -> Engine:
 
     @event.listens_for(engine, "connect")
     def query_only(dbapi_connection: Any, connection_record: Any) -> None:
-        # The driver ignores a pragma inside its implicit transaction.
-        autocommit = dbapi_connection.autocommit
-        dbapi_connection.autocommit = True
         dbapi_connection.execute("PRAGMA query_only=1")
-        dbapi_connection.autocommit = autocommit
 
     return engine
 
