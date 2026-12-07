@@ -1,5 +1,8 @@
-.git
-.task
+# Only what the Dockerfile copies is sent to the builder.
+*
+!backend
+!frontend
+!THIRD-PARTY-NOTICES
 **/.env
 **/node_modules
 **/.venv
