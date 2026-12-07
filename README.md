@@ -82,7 +82,7 @@ The repository's **Template repository** setting must be on, which needs admin p
 
 `.github/workflows/ci.yml` runs as described under [Repository setup](#repository-setup), plus two jobs that exist only in the template repository: `template` runs `task template:test` and `task template:verify`, and `template-image` runs `task template:verify:image` (see [Template tasks](#template-tasks)). Here the `auto-merge` job waits for all four.
 
-Required checks: add a ruleset on `main` like `.github/required-checks.json`, but requiring exactly `checks`, `image`, `template` and `template-image`. Dependabot's pull requests here run the same checks and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves).
+Required checks: add a ruleset on `main` like `.github/required-checks.json`, but requiring exactly `checks`, `image`, `template` and `template-image`. The template repository also has the lockfile policy in `.github/lockfile-policy.json`, which init applies only to applications; `gh api repos/<owner>/<repo>/actions/policies --input .github/lockfile-policy.json`, from the repository's root, applies it. Dependabot's pull requests here run the same checks and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves).
 
 Dependencies: Dependabot covers the application as described under [Updating toolchain versions](#updating-toolchain-versions), plus `initializer/` from the template block. So new projects start from current dependencies and actions.
 
