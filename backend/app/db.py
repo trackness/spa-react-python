@@ -31,10 +31,12 @@ def create_engine_for(settings: Settings) -> Engine:
     # SQLAlchemy's recipe for emitting BEGIN itself, as BEGIN IMMEDIATE: a
     # transaction takes the write lock at its start, so one that reads before it
     # writes waits for another writer instead of failing at once with "database is
-    # locked".
+    # locked". The write-ahead log lets readers and the writer proceed without
+    # blocking each other; the mode persists in the database file.
     @event.listens_for(engine, "connect")
     def configure(dbapi_connection: Any, connection_record: Any) -> None:
         dbapi_connection.isolation_level = None
+        dbapi_connection.execute("PRAGMA journal_mode=WAL")
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
     @event.listens_for(engine, "begin")
@@ -74,7 +76,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 def get_read_session(request: Request) -> Iterator[Session]:
-    """Yield a request-scoped session that cannot write and whose reads do not queue behind a write transaction."""
+    """Yield a request-scoped session that cannot write and whose reads neither wait for nor block a writer."""
     with request.app.state.read_session_factory() as session:
         yield session
 

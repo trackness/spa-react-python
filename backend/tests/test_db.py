@@ -79,3 +79,13 @@ def test_a_read_session_refuses_writes(app):
     ):
         session.add(Owner(name="Ada"))
         session.commit()
+
+
+def test_an_open_read_session_does_not_block_a_writer(app):
+    with app.state.read_session_factory() as reader:
+        assert reader.scalars(select(Owner)).all() == []
+        started = time.monotonic()
+        with owned_session(app.state.session_factory) as writer:
+            writer.add(Owner(name="Ada"))
+        assert time.monotonic() - started < 1
+        assert reader.scalars(select(Owner)).all() == []
