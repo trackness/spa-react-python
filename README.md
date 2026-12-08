@@ -203,7 +203,7 @@ Besides the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, and 
 
 ### Running it
 
-Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. The host needs Docker Compose 2.24.0 or later, because the optional `.env` entry in `compose.yaml` fails with an error on an older Compose.
+Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. If the package is private, as it is for a private repository, run `docker login ghcr.io` on the host first, as GitHub's [Authenticating to the Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry) describes; Compose pulls with that login. The host needs Docker Compose 2.24.0 or later, because the optional `.env` entry in `compose.yaml` fails with an error on an older Compose.
 
 The host port, `HOST_PORT`, is published on every host interface, so other machines reach `http://<docker-host>:<HOST_PORT>`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"`.
 
@@ -215,7 +215,9 @@ Every start runs `alembic upgrade head` before the server begins serving. If a m
 
 ### Updating
 
-Run `docker compose pull`, then back up the database (see Backup and restore), because a new image may migrate it in place, then run `docker compose up -d`. It stops the running container within the [shutdown budget](#shutdown-budget) before the new one starts, migrates and serves. `docker compose up -d` alone keeps a `latest` image already on the host.
+Note the digest of the image you run, which `docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/trackness/spa-react-python:latest` prints as `ghcr.io/trackness/spa-react-python@sha256:<digest>`. Run `docker compose pull`, then back up the database (see Backup and restore), because a new image may migrate it in place, then run `docker compose up -d`. It stops the running container within the [shutdown budget](#shutdown-budget) before the new one starts, migrates and serves. `docker compose up -d` alone keeps a `latest` image already on the host.
+
+Every published image stays in the package under its digest after `latest` moves on. To go back to the image you noted, set `image:` in `compose.yaml` to it and run `docker compose up -d`. If the newer image migrated the database, the older one fails its startup migration, so restore the backup you took before the update (see Backup and restore). While `image:` names a digest, `docker compose pull` keeps that image; set it back to `:latest` to update again.
 
 ### Restarts and stopping
 
@@ -277,7 +279,7 @@ When several merges land close together, each is built and tested, and `latest` 
 
 The workflow authenticates with `GITHUB_TOKEN` and the `packages: write` permission, and publishing from the workflow links the package to the repository.
 
-Package visibility is a one-time setting. The Deployment section's `docker compose up -d` pulls anonymously, which needs the package to be public, and public Container registry packages can be pulled without signing in. An admin of the package makes it public in the package's settings: Package settings → Danger Zone → Change visibility → Public. GitHub's documentation disagrees on whether a package published from a workflow starts with the repository's visibility, so check the package's visibility after the first release. When this template was proven on 2026-12-03, a package first published by the workflow from a public repository was public.
+Package visibility is a one-time setting. Public Container registry packages can be pulled without signing in; a private one needs the login in [Running it](#running-it). An admin of the package makes it public in the package's settings: Package settings → Danger Zone → Change visibility → Public. GitHub's documentation disagrees on whether a package published from a workflow starts with the repository's visibility, so check the package's visibility after the first release.
 
 ## Telemetry
 
