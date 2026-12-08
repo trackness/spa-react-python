@@ -1,5 +1,5 @@
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import IO
 
 import pytest
@@ -48,3 +48,15 @@ def inspect(compose: Callable[..., str]) -> Callable[[str], str]:
         return result.stdout.strip()
 
     return run
+
+
+@pytest.fixture
+def up(compose: Callable[..., str]) -> Callable[[], str]:
+    return lambda: compose("up", "--detach", "--wait", "--wait-timeout", "120")
+
+
+@pytest.fixture
+def restore_stack(up: Callable[[], str]) -> Iterator[None]:
+    """For a test that stops or removes the service: it runs again afterwards, whatever the outcome."""
+    yield
+    up()
