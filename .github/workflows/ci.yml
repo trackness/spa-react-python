@@ -48,7 +48,6 @@ jobs:
           COMPOSE_PROJECT_NAME: Not-The-Check-Project
           COMPOSE_FILE: /nonexistent/compose.yaml
           BASE_URL: http://127.0.0.1:9
-          API_BASE_URL: http://127.0.0.1:9
           HOST_PORT: "10"
           PORT: "8124"
         run: |

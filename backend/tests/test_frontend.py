@@ -82,3 +82,9 @@ def test_the_frontend_changes_nothing_in_openapi_and_needs_static_dir(app, setti
     finally:
         plain.state.engine.dispose()
         plain.state.read_engine.dispose()
+
+
+def test_docs_is_the_api_documentation_and_loads_the_schema_from_api(client):
+    response = client.get("/docs", headers=HTML)
+    assert response.status_code == 200
+    assert "/api/openapi.json" in response.text

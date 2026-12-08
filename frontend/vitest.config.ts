@@ -16,9 +16,8 @@ function freePort(): Promise<number> {
   });
 }
 
-// API_BASE_URL targets a running instance; otherwise src/test/backend.ts starts one here.
-const apiBaseUrl =
-  process.env.API_BASE_URL ?? `http://127.0.0.1:${await freePort()}`;
+// src/test/backend.ts starts the backend the contract tests call here.
+const apiBaseUrl = `http://127.0.0.1:${await freePort()}`;
 const otlpReceiverUrl = `http://127.0.0.1:${await freePort()}`;
 
 function running(pid: number): boolean {
