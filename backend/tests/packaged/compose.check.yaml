@@ -1,3 +1,5 @@
 services:
   app:
     image: ${CHECK_IMAGE:?set CHECK_IMAGE to the image under test}
+    # The checked container gets none of the checkout's .env settings.
+    env_file: !reset []
