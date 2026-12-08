@@ -124,9 +124,8 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - Browser tests run headless. The contract tests start their own backend on a free port, against a temporary database.
 - `task frontend:e2e` runs the Playwright `dev` project against a running instance at `BASE_URL`, by default `task dev` at `http://localhost:5173`, so start `task dev` first.
 - `task image:check` builds the production image (`task image:build`) and runs the packaged checks against it through `compose.yaml`:
-  - the Playwright `packaged` project: UI and API together, a nested-route direct link and reload, `no-cache` entry HTML, an unknown API path, a missing asset;
-  - the contract tests against the container;
-  - the pytest `packaged` suite: non-root user, migrations, writes on the named volume, the release image's scheduler running no jobs, restart, stop within the budget, `.env` settings applying on recreate, backup and restore.
+  - the Playwright `packaged` project: UI and API together, and a nested-route direct link;
+  - the pytest `packaged` suite: non-root user, stop within the budget, backup and restore.
 
   It publishes the application on a free port, and removes its containers and volume afterwards. `CHECK_IMAGE=<image> task image:check` checks an existing image instead of building one.
 - `task format` applies Ruff and Prettier.
@@ -216,11 +215,7 @@ Every start runs `alembic upgrade head` before the server begins serving. If a m
 
 ### Updating
 
-Run `docker compose pull`, then `docker compose up -d`. `docker compose up -d` alone keeps a `latest` image already on the host.
-
-### Schema upgrades
-
-When a new image changes the schema, run `docker compose pull`, then back up the database (see Backup and restore) because migrations change it in place, then run `docker compose stop`, so requests and scheduled jobs finish or stop within the [shutdown budget](#shutdown-budget) before migrations begin. Then run `docker compose up -d`, which migrates before it serves. If you cannot tell whether a new image changes the schema, follow these steps anyway.
+Run `docker compose pull`, then back up the database (see Backup and restore), because a new image may migrate it in place, then run `docker compose up -d`. It stops the running container within the [shutdown budget](#shutdown-budget) before the new one starts, migrates and serves. `docker compose up -d` alone keeps a `latest` image already on the host.
 
 ### Restarts and stopping
 

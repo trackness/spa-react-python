@@ -29,7 +29,7 @@
 
 ## Production image
 
-- Run `task image:check` before committing changes to `Dockerfile`, `.dockerignore`, `compose.yaml`, migrations, `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, `frontend/pnpm-lock.yaml`, `frontend/pnpm-workspace.yaml`, or `backend/app/frontend.py`, `serve.py`, `healthcheck.py`, `backup.py` or `restore.py`.
+- Run `task image:check` before committing changes to `Dockerfile`, `.dockerignore`, `compose.yaml`, `THIRD-PARTY-NOTICES`, migrations, `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, `frontend/pnpm-lock.yaml`, `frontend/pnpm-workspace.yaml`, `frontend/vite.config.ts` (`task check` never runs the production build), `backend/app/frontend.py`, `serve.py`, `healthcheck.py`, `backup.py` or `restore.py`, or the packaged checks (`backend/tests/packaged/`, `frontend/e2e/packaged/` and the `image:` tasks).
 - A backend path family that a browser may navigate to, as `/api/` is, belongs in `RESERVED_PREFIXES` in `backend/app/frontend.py`, so unknown paths under it return the API's 404 instead of the SPA.
 - The image writes only to `/data` and temporary files.
 - The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image (see [Deployment](README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows the API documentation in the image.
