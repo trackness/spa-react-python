@@ -26,7 +26,6 @@ function signalGroup(group: number, signal: NodeJS.Signals) {
 }
 
 export default async function setup(project: TestProject) {
-  if (process.env.API_BASE_URL !== undefined) return;
   const url = project.getProvidedContext().apiBaseUrl;
   const dataDir = mkdtempSync(path.join(tmpdir(), "backend-"));
   // An interrupted Vitest exits without the teardown, and a terminal's Ctrl-C does not reach the detached backend.
