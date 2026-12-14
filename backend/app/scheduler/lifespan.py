@@ -30,6 +30,12 @@ async def scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None]:
         else:
             runs -= 1
 
+    async def wait_for_runs(timeout: float) -> None:
+        with suppress(TimeoutError):
+            async with asyncio.timeout(timeout):
+                while runs:
+                    await asyncio.sleep(0.05)
+
     scheduler = AsyncIOScheduler(
         timezone="UTC", job_defaults={"misfire_grace_time": 60}
     )
@@ -46,8 +52,7 @@ async def scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None]:
     finally:
         # AsyncIOScheduler.shutdown() cancels the runs in progress, even with wait=True.
         scheduler.pause()
-        with suppress(TimeoutError):
-            async with asyncio.timeout(app.state.settings.shutdown_cleanup_timeout):
-                while runs:
-                    await asyncio.sleep(0.05)
+        await wait_for_runs(app.state.settings.shutdown_cleanup_timeout)
         scheduler.shutdown()
+        # Time for cancelled runs to clean up and log, while the client is still open.
+        await wait_for_runs(1)
