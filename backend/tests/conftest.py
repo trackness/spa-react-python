@@ -123,7 +123,7 @@ def client(app):
 
 
 @pytest.fixture
-def launcher_env(tmp_path) -> Callable[..., dict[str, str]]:
+def server_env(tmp_path) -> Callable[..., dict[str, str]]:
     # PYTHON_DOTENV_DISABLED keeps every started process off a developer's backend/.env.
     def build(**overrides: str) -> dict[str, str]:
         return {
@@ -137,13 +137,13 @@ def launcher_env(tmp_path) -> Callable[..., dict[str, str]]:
 
 
 @pytest.fixture
-def run_module(launcher_env) -> Callable[..., subprocess.CompletedProcess[bytes]]:
+def run_module(server_env) -> Callable[..., subprocess.CompletedProcess[bytes]]:
     def run(
         module: str, stdin: bytes = b"", **env: str
     ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [sys.executable, "-m", module],
-            env=launcher_env(**env),
+            env=server_env(**env),
             input=stdin,
             capture_output=True,
             timeout=60,
@@ -154,7 +154,7 @@ def run_module(launcher_env) -> Callable[..., subprocess.CompletedProcess[bytes]
 
 
 @dataclass
-class Launched:
+class Server:
     url: str
     process: subprocess.Popen[bytes]
     log: Path
@@ -166,15 +166,15 @@ class Launched:
 
 
 @pytest.fixture
-def launcher(launcher_env, tmp_path):
-    started: list[Launched] = []
+def start_server(server_env, tmp_path):
+    started: list[Server] = []
 
     def start(
         *args: str,
         app: str = "app.main:create_app",
         **env: str,
-    ) -> Launched:
-        log = tmp_path / f"launcher-{len(started)}.log"
+    ) -> Server:
+        log = tmp_path / f"server-{len(started)}.log"
         # Uvicorn gets the open socket: another process could take a port that is only chosen here.
         with (
             socket.create_server(("127.0.0.1", 0)) as listener,
@@ -196,30 +196,30 @@ def launcher(launcher_env, tmp_path):
                     *args,
                 ],
                 cwd=BACKEND,
-                env=launcher_env(**env),
+                env=server_env(**env),
                 pass_fds=[listener.fileno()],
                 stdout=sink,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
-        launched = Launched(f"http://127.0.0.1:{port}", process, log)
-        started.append(launched)
+        server = Server(f"http://127.0.0.1:{port}", process, log)
+        started.append(server)
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             assert process.poll() is None, log.read_text()
             with contextlib.suppress(httpx2.TransportError):
-                if httpx2.get(f"{launched.url}/healthz").status_code == 200:
-                    return launched
+                if httpx2.get(f"{server.url}/healthz").status_code == 200:
+                    return server
             time.sleep(0.1)
-        pytest.fail(f"launcher did not answer within 20 seconds:\n{log.read_text()}")
+        pytest.fail(f"the server did not answer within 20 seconds:\n{log.read_text()}")
 
     yield start
-    for launched in started:
+    for server in started:
         # The group includes the --reload worker, which outlives a killed reloader.
         # macOS reports a group left with only an unreaped zombie as EPERM.
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(launched.process.pid, signal.SIGKILL)
-        launched.process.wait()
+            os.killpg(server.process.pid, signal.SIGKILL)
+        server.process.wait()
 
 
 @dataclass

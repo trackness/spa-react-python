@@ -10,8 +10,8 @@ from app.telemetry import PrometheusSettings
 
 
 @pytest.fixture
-def telemetry_app(launcher):
-    return lambda **env: launcher(
+def telemetry_app(start_server):
+    return lambda **env: start_server(
         app="tests.telemetry_app:create_app_with_routes", **env
     )
 
@@ -24,25 +24,25 @@ def test_an_empty_address_means_the_default(monkeypatch):
 
 
 def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
-    launched = telemetry_app(OTEL_EXPORTER_OTLP_ENDPOINT=otlp_receiver.url)
+    server = telemetry_app(OTEL_EXPORTER_OTLP_ENDPOINT=otlp_receiver.url)
     callers_trace = "4bf92f3577b34da6a3ce929d0e0e4736"
     httpx2.get(
-        f"{launched.url}/api/test/queries",
+        f"{server.url}/api/test/queries",
         headers={"traceparent": f"00-{callers_trace}-00f067aa0ba902b7-01"},
     )
     for path in ("log", "plain", "error", "outbound"):
         httpx2.get(
-            f"{launched.url}/api/test/{path}",
-            headers={"url": f"{launched.url}/healthz?Signature=SENTINEL"},
+            f"{server.url}/api/test/{path}",
+            headers={"url": f"{server.url}/healthz?Signature=SENTINEL"},
         )
     (started,) = [
         line
-        for line in map(json.loads, launched.log.read_text().splitlines())
+        for line in map(json.loads, server.log.read_text().splitlines())
         if line["event"] == "metrics server started"
     ]
     scraped = httpx2.get(f"http://localhost:{started['port']}/metrics").text
-    assert httpx2.get(f"{launched.url}/metrics").status_code == 404
-    stdout = launched.stop()
+    assert httpx2.get(f"{server.url}/metrics").status_code == 404
+    stdout = server.stop()
 
     spans = {span.name: span for span in otlp_receiver.spans()}
     queries = [
@@ -98,24 +98,24 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
     assert otlp_receiver.attributes(resource.attributes)["service.name"] == PROJECT_SLUG
 
 
-def test_the_application_runs_without_metrics_when_their_port_is_taken(launcher):
+def test_the_application_runs_without_metrics_when_their_port_is_taken(start_server):
     with socket.create_server(("127.0.0.1", 0)) as taken:
         port = taken.getsockname()[1]
         # It returns once the application answers.
-        launched = launcher(
+        server = start_server(
             OTEL_EXPORTER_PROMETHEUS_HOST="127.0.0.1",
             OTEL_EXPORTER_PROMETHEUS_PORT=str(port),
         )
-        stdout = launched.stop()
+        stdout = server.stop()
     (warning,) = [line for line in stdout if line["level"] == "warning"]
     assert (warning["event"], warning["port"]) == ("metrics server not started", port)
 
 
 def test_without_a_destination_log_lines_still_carry_their_trace(telemetry_app):
-    launched = telemetry_app()
-    httpx2.get(f"{launched.url}/api/test/log")
-    httpx2.get(f"{launched.url}/api/test/plain")
-    stdout = launched.stop()
+    server = telemetry_app()
+    httpx2.get(f"{server.url}/api/test/log")
+    httpx2.get(f"{server.url}/api/test/plain")
+    stdout = server.stop()
     first, second = (
         line["otelTraceID"]
         for line in stdout
@@ -127,16 +127,16 @@ def test_without_a_destination_log_lines_still_carry_their_trace(telemetry_app):
 
 
 def test_bound_fields_stay_with_their_request_on_a_pipelined_connection(telemetry_app):
-    launched = telemetry_app()
-    server = urlsplit(launched.url)
-    with socket.create_connection((server.hostname, server.port)) as connection:
+    server = telemetry_app()
+    address = urlsplit(server.url)
+    with socket.create_connection((address.hostname, address.port)) as connection:
         connection.sendall(
             b"GET /api/test/log HTTP/1.1\r\nHost: test\r\n\r\n"
             b"GET /api/test/plain HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"
         )
         while connection.recv(4096):
             pass
-    lines = {line["event"]: line for line in launched.stop()}
+    lines = {line["event"]: line for line in server.stop()}
     assert lines["owner created"]["tenant"] == "t1"
     assert "tenant" not in lines["plain"]
 
@@ -145,26 +145,26 @@ def test_bound_fields_stay_with_their_request_on_a_pipelined_connection(telemetr
 def test_sign_in_parameters_never_leave_the_application(
     telemetry_app, otlp_receiver, conventions
 ):
-    launched = telemetry_app(
+    server = telemetry_app(
         OTEL_EXPORTER_OTLP_ENDPOINT=otlp_receiver.url,
         OTEL_SEMCONV_STABILITY_OPT_IN=conventions,
     )
     secrets = "code=SENTINEL&state=SENTINEL&AWSAccessKeyId=SENTINEL&keep=1"
-    httpx2.get(f"{launched.url}/healthz?{secrets}")
-    httpx2.get(f"{launched.url}/healthz%3Faccess_token=SENTINEL")
+    httpx2.get(f"{server.url}/healthz?{secrets}")
+    httpx2.get(f"{server.url}/healthz%3Faccess_token=SENTINEL")
     handshake = {
         "Connection": "Upgrade",
         "Upgrade": "websocket",
         "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
         "Sec-WebSocket-Version": "13",
     }
-    refused = httpx2.get(f"{launched.url}/ws?{secrets}", headers=handshake)
+    refused = httpx2.get(f"{server.url}/ws?{secrets}", headers=handshake)
     assert refused.status_code == 403
     httpx2.get(
-        f"{launched.url}/api/test/outbound",
-        headers={"url": f"{launched.url}/healthz?{secrets}"},
+        f"{server.url}/api/test/outbound",
+        headers={"url": f"{server.url}/healthz?{secrets}"},
     )
-    stdout = launched.stop()
+    stdout = server.stop()
     attributes = [
         otlp_receiver.attributes(span.attributes) for span in otlp_receiver.spans()
     ]
@@ -173,7 +173,7 @@ def test_sign_in_parameters_never_leave_the_application(
     assert "/healthz?access_token=REDACTED" in [
         span.get("url.path") for span in attributes
     ]
-    assert f"{launched.url}/healthz?{redacted}" in [
+    assert f"{server.url}/healthz?{redacted}" in [
         span.get("url.full") for span in attributes
     ]
     assert not [
@@ -188,8 +188,8 @@ def test_sign_in_parameters_never_leave_the_application(
 def test_the_server_stops_when_nothing_listens_at_the_endpoint(telemetry_app):
     with socket.socket() as closed:
         closed.bind(("127.0.0.1", 0))
-        launched = telemetry_app(
+        server = telemetry_app(
             OTEL_EXPORTER_OTLP_ENDPOINT=f"http://127.0.0.1:{closed.getsockname()[1]}"
         )
-        stdout = launched.stop()
+        stdout = server.stop()
     assert [line for line in stdout if "opentelemetry.exporter" in line["logger"]]
