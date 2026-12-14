@@ -14,21 +14,19 @@ export function backendProxy(target: string) {
   };
 }
 
-export default defineConfig(() => {
-  // The backend's PORT, from the environment only: the backend alone loads backend/.env, into its own process.
-  const PORT = process.env.PORT || "8000";
-  return {
-    plugins: [
-      tanstackRouter({ target: "react", autoCodeSplitting: true }),
-      react(),
-      tailwindcss(),
-    ],
-    resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
-    build: { license: true },
-    server: {
-      port: Number(process.env.FRONTEND_PORT || 5173),
-      strictPort: true,
-      proxy: backendProxy(`http://127.0.0.1:${PORT}`),
-    },
-  };
+// The backend's PORT, from the environment only: the backend alone loads backend/.env, into its own process.
+const PORT = process.env.PORT || "8000";
+
+export default defineConfig({
+  plugins: [
+    tanstackRouter({ target: "react", autoCodeSplitting: true }),
+    react(),
+    tailwindcss(),
+  ],
+  resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
+  build: { license: true },
+  server: {
+    port: Number(process.env.FRONTEND_PORT || 5173),
+    proxy: backendProxy(`http://127.0.0.1:${PORT}`),
+  },
 });

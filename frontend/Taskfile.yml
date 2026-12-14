@@ -55,5 +55,4 @@ tasks:
   api:client:
     internal: true
     cmds:
-      # A command prefix, unlike env:, wins over an exported API_CLIENT_DIR.
-      - API_CLIENT_DIR='{{.CLIENT_DIR}}' pnpm exec openapi-ts
+      - pnpm exec openapi-ts -o '{{.CLIENT_DIR | default "src/client"}}'

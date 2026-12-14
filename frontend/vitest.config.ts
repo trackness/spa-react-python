@@ -23,46 +23,43 @@ const otlpReceiverUrl = `http://127.0.0.1:${await freePort()}`;
 const cacheDir = `node_modules/.vite/browser-${process.pid}`;
 process.on("exit", () => rmSync(cacheDir, { recursive: true, force: true }));
 
-export default defineConfig((configEnv) =>
-  mergeConfig(
-    viteConfig(configEnv),
-    defineConfig({
-      test: {
-        coverage: {
-          include: ["src/**"],
-          exclude: [
-            "src/client/**",
-            "src/routeTree.gen.ts",
-            "src/test/**",
-            "src/**/*.test.{ts,tsx}",
-          ],
-        },
-        projects: [
-          {
-            test: {
-              name: "unit",
-              include: ["src/**/*.test.ts"],
-            },
-          },
-          {
-            // strictPort: false lets a second run take the next browser API port; the dev server keeps strictPort.
-            server: { proxy: backendProxy(apiBaseUrl), strictPort: false },
-            cacheDir,
-            test: {
-              name: "browser",
-              include: ["src/**/*.test.tsx"],
-              provide: { apiBaseUrl, otlpReceiverUrl },
-              globalSetup: ["src/test/backend.ts", "src/test/otlp-receiver.ts"],
-              browser: {
-                enabled: true,
-                headless: true,
-                provider: playwright(),
-                instances: [{ browser: "chromium" }],
-              },
-            },
-          },
+export default mergeConfig(
+  viteConfig,
+  defineConfig({
+    test: {
+      coverage: {
+        include: ["src/**"],
+        exclude: [
+          "src/client/**",
+          "src/routeTree.gen.ts",
+          "src/test/**",
+          "src/**/*.test.{ts,tsx}",
         ],
       },
-    }),
-  ),
+      projects: [
+        {
+          test: {
+            name: "unit",
+            include: ["src/**/*.test.ts"],
+          },
+        },
+        {
+          server: { proxy: backendProxy(apiBaseUrl) },
+          cacheDir,
+          test: {
+            name: "browser",
+            include: ["src/**/*.test.tsx"],
+            provide: { apiBaseUrl, otlpReceiverUrl },
+            globalSetup: ["src/test/backend.ts", "src/test/otlp-receiver.ts"],
+            browser: {
+              enabled: true,
+              headless: true,
+              provider: playwright(),
+              instances: [{ browser: "chromium" }],
+            },
+          },
+        },
+      ],
+    },
+  }),
 );

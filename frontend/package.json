@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --strictPort",
     "typecheck": "tsr generate && tsc -b",
     "build": "pnpm run typecheck && vite build",
     "lint": "tsr generate && eslint .",
