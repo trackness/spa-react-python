@@ -83,7 +83,7 @@ Built on the [trackness/spa-react-python](https://github.com/trackness/spa-react
 - git.
 - [Task](https://taskfile.dev/docs/installation/) 3.47 or later, the entry point for every command in this application.
 - [uv](https://docs.astral.sh/uv/), which downloads CPython 3.15 when it is missing.
-- [pnpm](https://pnpm.io/installation) at exactly the version in `frontend/package.json` under `devEngines.packageManager`, installed with pnpm's standalone installer and `PNPM_VERSION` set to that version.
+- [pnpm](https://pnpm.io/installation), at least the version in `frontend/package.json` under `devEngines.packageManager`.
 - [gh](https://cli.github.com), for `task check`, which installs the `github/gh-actions-lock` extension when it is missing.
 - Docker with Docker Compose 2.24.0 or later (see [Running it](#running-it)), for `task image:build` and `task image:check`.
 
@@ -428,7 +428,6 @@ Dependabot proposes a release only once it is seven days old (the `cooldown` in 
 Dependabot updates `.github/workflows/actions.lock` with each action. After changing a `uses:` line yourself, run `task actions:lock`; in a Claude Code session, the hook in `.claude/settings.json` does that after every edit under `.github/`. Dependabot does not update the Dockerfile's `# syntax=` line, which follows Docker's stable `1` channel, nor these, which you update by hand:
 
 - Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check` and `task image:check`. That one declaration is what local development, the image build and CI use.
-- pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, and give the `ghcr.io/pnpm/pnpm` line in the `Dockerfile` the same version, with its digest, if Dependabot has not. Then run `pnpm --dir frontend install`, `task check` and `task image:check`.
 - TypeScript: TypeScript 7 is the `typescript7` alias (`npm:typescript`), and TypeScript 6 stays installed as `typescript` (`npm:@typescript/typescript6`) only because typescript-eslint and Hey API still need its compiler API. Update each with `pnpm --dir frontend add -D` and the same alias form, then `task check` and `task image:check`. Once stable releases of both tools support TypeScript 7, remove the TypeScript 6 alias, install TypeScript 7 as `typescript`, and drop `typescript7`.
 
 ## Licence
