@@ -297,6 +297,8 @@ Prometheus accepts them when it is started with [`--web.enable-otlp-receiver`](h
 OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://<prometheus>:9090/api/v1/otlp/v1/metrics
 ```
 
+If Prometheus runs in another Compose project on the same host, put both on one Docker network, so that its name resolves.
+
 The receiver needs no login, so keep it on a private network that the application can reach.
 
 For a Prometheus you cannot change, send the metrics to an OpenTelemetry Collector instead, and let Prometheus scrape the Collector's [`prometheus` exporter](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/exporter/prometheusexporter).
