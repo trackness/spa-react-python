@@ -60,7 +60,7 @@ def test_an_intentional_stop_finishes_within_the_shutdown_budget(
     assert time.monotonic() - started < budget
     assert (
         inspect("{{.State.Status}} {{.State.ExitCode}} {{.RestartCount}}")
-        == f"exited 0 {restarts}"
+        == f"exited 143 {restarts}"
     )
     assert (
         compose("logs", "--no-log-prefix", "app").count(
@@ -68,6 +68,14 @@ def test_an_intentional_stop_finishes_within_the_shutdown_budget(
         )
         == shutdowns + 1
     )
+
+
+def test_a_stop_right_after_the_start_is_not_ignored(compose, inspect, restore_stack):
+    compose("stop")
+    compose("start")
+    compose("stop")
+    # 137 is Docker's kill once stop_grace_period has run out.
+    assert inspect("{{.State.ExitCode}}") == "143"
 
 
 def test_a_backup_restores_into_a_fresh_volume(compose, up, tmp_path, restore_stack):

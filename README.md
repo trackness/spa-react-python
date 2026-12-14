@@ -144,6 +144,8 @@ On a stop signal the server stops accepting requests and waits up to `UVICORN_TI
 
 `compose.yaml` sets `stop_grace_period: 30s`, which leaves five seconds after the default budget for these last two steps. Docker kills anything still running after 30 seconds. If you raise either timeout, raise `stop_grace_period` by as much.
 
+A stop during startup ends the container at once, and an interrupted migration is rolled back and runs again at the next start. A container stopped by the signal exits with status 143, and one that Docker had to kill with 137.
+
 ## Reverse proxy
 
 Behind a reverse proxy, Uvicorn takes the client address and scheme from `X-Forwarded-For` and `X-Forwarded-Proto`, but only from sources listed in `FORWARDED_ALLOW_IPS`. Uvicorn's default trusts loopback only (`127.0.0.1`, `::1`). A proxy that reaches the application from any other address, which includes one in another container and usually one on the Docker host, is ignored until you name it: set `FORWARDED_ALLOW_IPS` in the deployment's `.env` to the address the application sees the proxy connect from, or to its network. For a proxy in another container that is the container's address on the network they share; for one on the Docker host it is the gateway of the application's Compose network, not `127.0.0.1`. Until you name it, that address is the client in the access lines of `docker compose logs app`. Docker assigns the subnet, so yours can differ from this example: `FORWARDED_ALLOW_IPS=172.18.0.0/16`.
