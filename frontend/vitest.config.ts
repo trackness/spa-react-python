@@ -29,7 +29,6 @@ export default defineConfig((configEnv) =>
     defineConfig({
       test: {
         coverage: {
-          provider: "v8",
           include: ["src/**"],
           exclude: [
             "src/client/**",
@@ -42,7 +41,6 @@ export default defineConfig((configEnv) =>
           {
             test: {
               name: "unit",
-              environment: "node",
               include: ["src/**/*.test.ts"],
             },
           },

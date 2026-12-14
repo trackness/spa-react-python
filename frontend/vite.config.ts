@@ -5,12 +5,12 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 // The paths FastAPI serves; a feature adds its own path here.
-// changeOrigin: false keeps the browser's Host, which FastAPI uses for redirects and URLs.
+// Objects, because Vite replaces the browser's Host, which FastAPI uses for redirects and URLs, when the target is a plain string.
 export function backendProxy(target: string) {
   return {
-    "/api/": { target, changeOrigin: false },
-    "/healthz": { target, changeOrigin: false },
-    "/runtime-config.js": { target, changeOrigin: false },
+    "/api/": { target },
+    "/healthz": { target },
+    "/runtime-config.js": { target },
   };
 }
 
