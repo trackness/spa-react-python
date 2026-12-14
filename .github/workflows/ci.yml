@@ -116,6 +116,7 @@ jobs:
       # A merge made with GITHUB_TOKEN starts no workflow, so the release and CI are started here.
       - env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }} # there is no checkout for gh workflow run to take it from
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
