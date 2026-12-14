@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app.db import create_engine_for, owned_session
+from app.db import create_engine_for
 from app.owners.models import Owner, Pet
 from app.settings import Settings
 
@@ -35,7 +35,7 @@ def test_migrations_build_the_owners_schema(app):
 def test_invalid_reference_is_rejected(app):
     with (
         pytest.raises(IntegrityError, match="FOREIGN KEY constraint failed"),
-        owned_session(app.state.session_factory) as session,
+        app.state.session_factory.begin() as session,
     ):
         session.add(Pet(owner_id=999, kind="dog", name="Rex"))
 
@@ -57,7 +57,7 @@ def test_a_transaction_that_reads_before_writing_waits_for_another_writer(
     finally:
         release.join()
         other.close()
-    with owned_session(app.state.session_factory) as session:
+    with app.state.session_factory.begin() as session:
         assert session.scalars(select(Owner.name)).all() == ["Ada"]
 
 
@@ -85,7 +85,7 @@ def test_an_open_read_session_does_not_block_a_writer(app):
     with app.state.read_session_factory() as reader:
         assert reader.scalars(select(Owner)).all() == []
         started = time.monotonic()
-        with owned_session(app.state.session_factory) as writer:
+        with app.state.session_factory.begin() as writer:
             writer.add(Owner(name="Ada"))
         assert time.monotonic() - started < 1
         assert reader.scalars(select(Owner)).all() == []

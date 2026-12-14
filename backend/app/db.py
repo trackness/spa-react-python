@@ -1,10 +1,9 @@
 from collections.abc import Iterator
-from contextlib import AbstractContextManager
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
 from sqlalchemy import Connection, Engine, MetaData, create_engine, event
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session
 
 from app.settings import Settings
 
@@ -60,11 +59,6 @@ def create_read_engine_for(settings: Settings) -> Engine:
         dbapi_connection.execute("PRAGMA query_only=1")
 
     return engine
-
-
-def owned_session(factory: sessionmaker[Session]) -> AbstractContextManager[Session]:
-    """Open a session in a transaction: commit on success, roll back on error, always close."""
-    return factory.begin()
 
 
 def get_session(request: Request) -> Iterator[Session]:

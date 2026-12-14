@@ -2,7 +2,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, func, select
 
-from app.db import owned_session
 from app.owners.models import Owner, Pet
 
 TOM = {"kind": "cat", "name": "Tom", "lives": 9}
@@ -38,7 +37,7 @@ def test_other_integrity_errors_are_not_reported_as_duplicates(app):
         event.remove(factory, "before_flush", add_pet_without_owner)
     assert response.status_code == 500
     assert response.headers["content-type"] == "application/problem+json"
-    with owned_session(factory) as session:
+    with factory.begin() as session:
         assert session.scalar(select(func.count()).select_from(Owner)) == 0
         assert session.scalar(select(func.count()).select_from(Pet)) == 0
 
@@ -47,7 +46,7 @@ def test_other_integrity_errors_are_not_reported_as_duplicates(app):
     "pet", [Pet(kind="bird", name="Tweety"), Pet(kind="cat", name="Tom", lives=None)]
 )
 def test_a_stored_pet_that_is_not_a_valid_cat_or_dog_is_not_coerced(app, pet):
-    with owned_session(app.state.session_factory) as session:
+    with app.state.session_factory.begin() as session:
         session.add(Owner(name="Ada", pets=[pet]))
     with TestClient(app, raise_server_exceptions=False) as client:
         assert client.get("/api/owners").status_code == 500
@@ -59,7 +58,7 @@ def test_duplicate_name_is_a_409_and_keeps_nothing_from_that_request(app, client
     assert response.status_code == 409
     assert response.headers["content-type"] == "application/problem+json"
     assert client.get("/api/owners").json()[0]["pets"] == [TOM]
-    with owned_session(app.state.session_factory) as session:
+    with app.state.session_factory.begin() as session:
         assert session.scalar(select(func.count()).select_from(Pet)) == 1
 
 

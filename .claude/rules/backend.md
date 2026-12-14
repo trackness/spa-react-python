@@ -11,7 +11,7 @@ paths:
 - The handler or service that writes owns the transaction with `with session.begin():`.
 - A pure-read endpoint may take `ReadSessionDep` instead: it reads without waiting for or blocking a writer, and refuses writes.
 - Use FastAPI `BackgroundTasks` only for short, best-effort work after a response.
-- Each background task opens its own session and transaction with `owned_session(request.app.state.session_factory)`; never hand the request's session to a task.
+- Each background task opens its own session in a transaction with `request.app.state.session_factory.begin()`, which commits, rolls back on error and closes; never hand the request's session to a task.
 - Make outbound HTTP calls with the shared client from `HttpClientDep`, and never create a client per request.
 - Keep httpx2's default timeouts unless a call needs others.
 - After changing ORM models, run `uv run alembic revision --autogenerate -m "<change>"` in `backend/`, review the revision, and run `task check`; its `backend:migrations:check` fails on any model change no revision covers.
