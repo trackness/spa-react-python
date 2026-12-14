@@ -59,7 +59,7 @@ Before writing anything, init refuses to run, and changes nothing, if the workin
 - closes the open Dependabot pull requests that touch `initializer/`, and no others, because their directory is gone;
 - commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
 
-When a `gh` or `git` step fails, init says which one and prints the commands that finish the job, then carries on with the steps that do not depend on it. A refusal before writing leaves the tree as it was. A run that fails while writing stops with an error and leaves what it wrote, the `init` task already removed: `git reset --hard && git clean -fd` undoes the partial write, and `task init` can then run again.
+When a `gh` or `git` step fails, init says which one and prints the commands that finish the job, then carries on with the steps that do not depend on it. A refusal before writing leaves the tree as it was. A run that fails while writing stops with an error and leaves what it wrote, with `initializer/` already removed: `git reset --hard && git clean -fd` undoes the partial write, and `task init` can then run again.
 
 ## Identifiers
 

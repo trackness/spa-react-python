@@ -9,7 +9,7 @@ paths:
 - Every route declares its error statuses with `error_responses(...)` from `app.problems`.
 - Database-backed endpoints are plain `def` handlers that take `SessionDep`.
 - The handler or service that writes owns the transaction with `with session.begin():`.
-- A pure-read endpoint may take `ReadSessionDep` instead of `SessionDep`, which reads without waiting for or blocking a writer and refuses writes.
+- A pure-read endpoint may take `ReadSessionDep` instead: it reads without waiting for or blocking a writer, and refuses writes.
 - Use FastAPI `BackgroundTasks` only for short, best-effort work after a response.
 - Each background task opens its own session and transaction with `owned_session(request.app.state.session_factory)`; never hand the request's session to a task.
 - Make outbound HTTP calls with the shared client from `HttpClientDep`, and never create a client per request.
