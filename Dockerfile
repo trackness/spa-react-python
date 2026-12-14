@@ -1,9 +1,7 @@
 # syntax=docker/dockerfile:1
-FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS frontend
+FROM ghcr.io/pnpm/pnpm:12.29.0@sha256:c1e1c5314d3d41c540c138073b33094f482ebbff3e8b6f80e3ad62157664377c AS frontend
 WORKDIR /frontend
 COPY --link frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
-# package.json alone names pnpm's version: Dependabot would update a second place and not the first.
-RUN npm install -g --allow-scripts=pnpm "pnpm@$(node -p "require('./package.json').devEngines.packageManager.version")"
 # Also installs the Node.js that devEngines.runtime declares.
 RUN --mount=type=cache,id=pnpm,target=/var/cache/pnpm pnpm install --store-dir /var/cache/pnpm --frozen-lockfile
 COPY --link frontend/ ./
