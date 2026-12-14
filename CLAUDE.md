@@ -1,38 +1,26 @@
 # SPA React Python: instructions for Claude
 
-`task check` must pass before every commit. For the other commands, see [Getting started](README.md#getting-started).
+- `task check` must pass before every commit. `task format` applies the formatters first.
+- One side only: `task backend:check` or `task frontend:check`.
+- One test file: `uv run pytest --no-cov tests/test_db.py` in `backend/`, `pnpm exec vitest run src/home.test.tsx` in `frontend/`.
+- The other checks are under [Checks](README.md#checks).
 
 ## API changes
 
-- After changing API routes, request or response models, or anything else that affects OpenAPI, regenerate as [API client](README.md#api-client) describes, before adapting or checking frontend consumers.
+- After changing API routes, request or response models, or anything else that affects OpenAPI, run `task api:generate` before adapting or checking frontend consumers.
 - Review the generated changes.
 - Never edit `frontend/openapi.json`, `frontend/src/client/`, `frontend/src/routeTree.gen.ts` or `.github/workflows/actions.lock` by hand. Run `task actions:lock` after changing any `uses:`.
 - Generation neither stages nor commits files.
 
-## Frontend
-
-- Call the backend only through the generated client: `useQuery(<operation>Options())`, mutations from `<operation>Mutation()` invalidating `<operation>QueryKey()`, never a hand-written `fetch`.
-- A route that preloads data does it in its loader with `context.queryClient.query({ ...<operation>Options(), staleTime: "static" })` and reads it in its component with `useSuspenseQuery(<operation>Options())`.
-- Nontrivial forms use TanStack Form with shadcn's `Field` components, as `frontend/src/test/pets-form.tsx` does. FastAPI stays the authority.
-- A form's `onSubmit` validator is `({ formApi }) => formErrorsFromSchema(formApi, <schema>)`, from `@/lib/problem-errors`, with a generated `z*` schema and any form-only rules composed locally.
-- A form sends its request in `onSubmitAsync`, because only validators can put the server's errors on fields. It returns `null` on success and `formErrorsFromProblem(error, formApi)` on failure. `onSubmit` holds only what follows success, such as navigation.
-- Render each field's errors and the form-level error with `FieldError`. The form-level error is `state.errorMap.onSubmit` when that is a string: a problem's detail such as a 409's, an error on a field the form does not render, or the generic message.
-- Any route that reads URL search parameters validates them with a Zod schema through the route's `validateSearch`.
-- Add shadcn components with `pnpm dlx shadcn@latest add <name>` in `frontend/`, then run `task format`.
-- Test placement: `*.test.ts` run in Node, `*.test.tsx` in Chromium, `*.contract.test.tsx` against the real backend, and Playwright tests in `frontend/e2e/`. Nothing under `src/routes/` is a test, because every file there becomes a route.
-
-## Backend
-
-- Request bodies that accept one of several shapes use a discriminated union (`Annotated[A | B, Field(discriminator="kind")]`), so validation errors point at the field and not at a union branch.
-- Every route declares its error statuses with `error_responses(...)` from `app.problems`.
-- Database-backed endpoints are plain `def` handlers that take `SessionDep`. The handler or service that writes owns the transaction with `with session.begin():`. A pure-read endpoint may take `ReadSessionDep` instead, which reads without waiting for or blocking a writer and refuses writes.
-- Use FastAPI `BackgroundTasks` only for short, best-effort work after a response. Each task opens its own session and transaction with `owned_session(request.app.state.session_factory)`; never hand the request's session to a task.
-- Make outbound HTTP calls with the shared client from `HttpClientDep`, keeping httpx2's default timeouts unless a call needs others, and never create a client per request.
-- After changing ORM models, run `uv run alembic revision --autogenerate -m "<change>"` in `backend/`, review the revision, and run `task check`; its `backend:migrations:check` fails on any model change no revision covers. A revision whose upgrade or downgrade recreates a table that foreign keys reference declares `foreign_keys_off = True` at module level, and no revision ever executes `PRAGMA foreign_keys`.
-
 ## Production image
 
-- Run `task image:check` before committing changes to `Dockerfile`, `.dockerignore`, `compose.yaml`, `THIRD-PARTY-NOTICES`, migrations, `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, `frontend/pnpm-lock.yaml`, `frontend/pnpm-workspace.yaml`, `frontend/vite.config.ts` (`task check` never runs the production build), `backend/app/frontend.py`, `serve.py`, `healthcheck.py`, `backup.py` or `restore.py`, or the packaged checks (`backend/tests/packaged/`, `frontend/e2e/packaged/` and the `image:` tasks).
+- Run `task image:check` before committing changes to:
+  - the image's own files: `Dockerfile`, `.dockerignore`, `compose.yaml` and `THIRD-PARTY-NOTICES`
+  - migrations
+  - dependency manifests and lockfiles: `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, `frontend/pnpm-lock.yaml` and `frontend/pnpm-workspace.yaml`
+  - `frontend/vite.config.ts` (`task check` never runs the production build)
+  - `frontend.py`, `serve.py`, `healthcheck.py`, `backup.py` and `restore.py` in `backend/app/`
+  - the packaged checks: `backend/tests/packaged/`, `frontend/e2e/packaged/` and the `image:` tasks
 - A backend path family that a browser may navigate to, as `/api/` is, belongs in `RESERVED_PREFIXES` in `backend/app/frontend.py`, so unknown paths under it return the API's 404 instead of the SPA.
 - The image writes only to `/data` and temporary files.
 - The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image (see [Deployment](README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows the API documentation in the image.
@@ -46,7 +34,9 @@
 
 ## Scheduled jobs
 
-- Follow [Adding a job](README.md#adding-a-job) and [Stopping](README.md#stopping). Never call the scheduler's own `add_job`, create another scheduler, or configure a persistent job store, and prefer plain `def` jobs.
+- Follow [Adding a job](README.md#adding-a-job) and [Stopping](README.md#stopping).
+- Register jobs only with `add_job` from `app.scheduler.registration`, never the scheduler's own: only runs it wraps are waited for at shutdown.
+- Never create another scheduler or configure a persistent job store, and prefer plain `def` jobs.
 - Test jobs live in `backend/tests/scheduler/` and are registered with `add_job` on `app.state.scheduler` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
 
 ## Branches and pull requests
@@ -57,10 +47,8 @@
 
 ## Review findings
 
-- Fix every review finding that can be fixed. Fix minor findings from a task's reviews in one pass after the last task, before the final review, and minor findings from the final review in one pass after it.
-- Fix a finding only if someone using this project would hit the problem in normal use, and keep the fix no bigger than the problem. Otherwise leave it unfixed.
-- In the handoff, list each finding left unfixed and the reason.
-- Search the branch for other occurrences of the same bug and fix them all with it.
+- Fix a finding only if someone using this project would hit the problem in normal use, and keep the fix no bigger than the problem.
+- Fix every occurrence of the same bug on the branch together.
 <!-- >>> template -->
 
 ## Template maintenance

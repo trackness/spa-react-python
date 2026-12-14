@@ -1,4 +1,12 @@
 {
+  "permissions": {
+    "deny": [
+      "Edit(/frontend/openapi.json)",
+      "Edit(/frontend/src/client/**)",
+      "Edit(/frontend/src/routeTree.gen.ts)",
+      "Edit(/.github/workflows/actions.lock)"
+    ]
+  },
   "hooks": {
     "PostToolUse": [
       {
