@@ -1,5 +1,6 @@
 """The application with a few routes that exercise its telemetry, started by the real launcher."""
 
+import logging
 from typing import Annotated
 from unittest.mock import patch
 
@@ -31,12 +32,13 @@ async def outbound(client: HttpClientDep, url: Annotated[str, Header()]) -> None
 @router.get("/log")
 async def write_log() -> None:
     structlog.contextvars.bind_contextvars(tenant="t1")
-    log.info("owner created", owner_id=3)
+    log.info("owner created", owner_id=3, name="Ann")
 
 
 @router.get("/plain")
 async def write_plain_log() -> None:
     log.info("plain")
+    logging.getLogger("library").info({"state": "ready"})
 
 
 @router.get("/error")

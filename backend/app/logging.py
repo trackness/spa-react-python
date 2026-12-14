@@ -5,7 +5,7 @@ from urllib.parse import unquote, unquote_plus
 
 import httpx2
 import structlog
-from structlog.typing import EventDict, WrappedLogger
+from structlog.typing import Processor
 
 SENSITIVE_QUERY_PARAMETERS = frozenset(
     {
@@ -54,33 +54,21 @@ def _redact_urls(record: logging.LogRecord) -> bool:
     return True
 
 
-# `exc_info` and `stack_info` are arguments of every logging call, not fields.
-RECORD_ATTRIBUTES = {*vars(logging.makeLogRecord({})), "message", "asctime"} - {
-    "exc_info",
-    "stack_info",
-}
-
-
-def rename_record_attributes(
-    _: WrappedLogger, __: str, event_dict: EventDict
-) -> EventDict:
-    """Let a field be called `name` or `filename`, as `name_`: `logging` raises KeyError for one its records already have."""
-    return {
-        f"{key}_" if key in RECORD_ATTRIBUTES else key: value
-        for key, value in event_dict.items()
-    }
-
-
 def configure_logging(level: str, stream: TextIO | None = None) -> None:
-    """Pass structlog's events to `logging` as ordinary records, so every handler, OpenTelemetry's included, sees one kind."""
+    """Render structlog's events and the records of `logging` alike, as structlog documents: https://www.structlog.org/en/stable/standard-library.html."""
     stream = stream if stream is not None else sys.stdout
+    shared_processors: list[Processor] = [
+        structlog.contextvars.merge_contextvars,
+        structlog.stdlib.add_log_level,
+        structlog.processors.TimeStamper(fmt="iso", utc=True),
+    ]
     structlog.configure(
         processors=[
             structlog.stdlib.filter_by_level,
-            structlog.contextvars.merge_contextvars,
+            *shared_processors,
             structlog.stdlib.PositionalArgumentsFormatter(),
-            rename_record_attributes,
-            structlog.stdlib.render_to_log_kwargs,
+            structlog.processors.StackInfoRenderer(),
+            structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
         ],
         logger_factory=structlog.stdlib.LoggerFactory(),
         wrapper_class=structlog.stdlib.BoundLogger,
@@ -93,14 +81,10 @@ def configure_logging(level: str, stream: TextIO | None = None) -> None:
     handler = logging.StreamHandler(stream)
     handler.setFormatter(
         structlog.stdlib.ProcessorFormatter(
-            foreign_pre_chain=[
-                structlog.contextvars.merge_contextvars,
-                structlog.stdlib.ExtraAdder(),
-                structlog.stdlib.add_log_level,
-                structlog.stdlib.add_logger_name,
-                structlog.processors.TimeStamper(fmt="iso", utc=True),
-            ],
+            foreign_pre_chain=[structlog.stdlib.ExtraAdder(), *shared_processors],
             processors=[
+                structlog.stdlib.ExtraAdder(allow=["otelTraceID", "otelSpanID"]),
+                structlog.stdlib.add_logger_name,
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                 *renderers,
             ],

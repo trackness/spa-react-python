@@ -546,6 +546,20 @@ wheels = [
 ]
 
 [[package]]
+name = "opentelemetry-instrumentation-structlog"
+version = "0.67b1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "opentelemetry-api" },
+    { name = "opentelemetry-instrumentation" },
+    { name = "opentelemetry-semantic-conventions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f7/49/c5e55be81404023a6ba0ba0f6a9fef5028237162681f42a479a871de15a5/opentelemetry_instrumentation_structlog-0.67b1.tar.gz", hash = "sha256:e0c18c8d89479d0661583447c8f656ff6ccb2ccfcf57cae3b87cc51917797287", size = 13603, upload-time = "2026-12-04T21:32:13.479Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/12/d6/f805b05ebff8d16ed9c484557fd4c2d452db889e637f97e315463de06b0d/opentelemetry_instrumentation_structlog-0.67b1-py3-none-any.whl", hash = "sha256:695bf84b85960224681549efb6b8ff38144cdebc151edb733f70c98c49a29a70", size = 11426, upload-time = "2026-12-04T21:31:35.85Z" },
+]
+
+[[package]]
 name = "opentelemetry-proto"
 version = "1.46.1"
 source = { registry = "https://pypi.org/simple" }
@@ -835,6 +849,7 @@ dependencies = [
     { name = "opentelemetry-instrumentation-httpx" },
     { name = "opentelemetry-instrumentation-logging" },
     { name = "opentelemetry-instrumentation-sqlalchemy" },
+    { name = "opentelemetry-instrumentation-structlog" },
     { name = "opentelemetry-sdk" },
     { name = "prometheus-client" },
     { name = "pydantic" },
@@ -867,6 +882,7 @@ requires-dist = [
     { name = "opentelemetry-instrumentation-httpx", specifier = ">=0.67b1" },
     { name = "opentelemetry-instrumentation-logging", specifier = ">=0.67b1" },
     { name = "opentelemetry-instrumentation-sqlalchemy", specifier = ">=0.67b1" },
+    { name = "opentelemetry-instrumentation-structlog", specifier = ">=0.67b1" },
     { name = "opentelemetry-sdk", specifier = ">=1.46.1" },
     { name = "prometheus-client", specifier = ">=0.26.0" },
     { name = "pydantic", specifier = ">=2.14.4" },

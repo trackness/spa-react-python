@@ -17,6 +17,7 @@ from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+from opentelemetry.instrumentation.structlog import StructlogInstrumentor
 from opentelemetry.instrumentation.utils import is_instrumentation_enabled
 from opentelemetry.logs import set_logger_provider
 from opentelemetry.sdk.logs import (
@@ -118,9 +119,12 @@ def add_telemetry(engines: list[Engine], http_client: httpx2.AsyncClient) -> Non
     logger_provider = LoggerProvider()
     logger_provider.add_log_record_processor(BoundFields())
     set_logger_provider(logger_provider)
+    StructlogInstrumentor().instrument()
     LoggingInstrumentor().instrument(inject_trace_context=True)
     for handler in logging.getLogger().handlers:
         if isinstance(handler, LoggingHandler):
+            # StructlogInstrumentor exports structlog's events, which wrap_for_formatter marks with `_logger`.
+            handler.addFilter(lambda record: not hasattr(record, "_logger"))
             # FastAPI exports unhandled exceptions itself. Its "logs" setting would also turn off the log exporter.
             handler.addFilter(skip_logged_exception)
             # A failed export is logged; exporting that line would fail and log again, and the server would never stop.

@@ -13,6 +13,7 @@ dependencies = [
     "opentelemetry-instrumentation-httpx>=0.67b1",
     "opentelemetry-instrumentation-logging>=0.67b1",
     "opentelemetry-instrumentation-sqlalchemy>=0.67b1",
+    "opentelemetry-instrumentation-structlog>=0.67b1",
     "opentelemetry-sdk>=1.46.1",
     "prometheus-client>=0.26.0",
     "pydantic>=2.14.4",

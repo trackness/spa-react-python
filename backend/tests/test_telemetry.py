@@ -31,7 +31,7 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
         f"{launched.url}/api/test/queries",
         headers={"traceparent": f"00-{callers_trace}-00f067aa0ba902b7-01"},
     )
-    for path in ("log", "error", "outbound"):
+    for path in ("log", "plain", "error", "outbound"):
         httpx2.get(
             f"{launched.url}/api/test/{path}",
             headers={"url": f"{launched.url}/healthz?Signature=SENTINEL"},
@@ -58,13 +58,21 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
     assert spans["GET"].trace_id == spans["GET /api/test/outbound"].trace_id
     assert str(outbound["url.full"]).endswith("/healthz?Signature=REDACTED")
 
-    logs = {record.body.string_value: record for record in otlp_receiver.log_records()}
-    created = logs["owner created"]
+    assert "{'state': 'ready'}" in [
+        record.body.string_value for record in otlp_receiver.log_records()
+    ]
+    (created,) = [
+        record
+        for record in otlp_receiver.log_records()
+        if "owner created" in record.body.string_value
+    ]
     assert otlp_receiver.attributes(created.attributes) == {
         "owner_id": 3,
+        "name": "Ann",
         "tenant": "t1",
     }
     (line,) = [line for line in stdout if line["event"] == "owner created"]
+    assert (line["name"], line["tenant"]) == ("Ann", "t1")
     assert (
         line["otelTraceID"]
         == created.trace_id.hex()

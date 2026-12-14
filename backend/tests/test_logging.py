@@ -58,11 +58,11 @@ def test_stack_info_gives_the_callers_stack(logs):
     structlog.get_logger("app.example").info("here", stack_info=True)
     logging.getLogger("library").info("there", stack_info=True)
     ours, library = logs()
-    assert 'info("here", stack_info=True)' in ours["stack_info"]
+    assert 'info("here", stack_info=True)' in ours["stack"]
     assert 'info("there", stack_info=True)' in library["stack_info"]
 
 
-def test_a_field_may_share_a_name_with_a_record_attribute(logs):
+def test_a_field_keeps_a_name_that_records_use(logs):
     structlog.get_logger("app.example").info("uploaded", filename="a.txt", size=3)
     (record,) = logs()
-    assert (record["filename_"], record["size"]) == ("a.txt", 3)
+    assert (record["filename"], record["size"]) == ("a.txt", 3)
