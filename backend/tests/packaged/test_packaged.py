@@ -1,4 +1,5 @@
 import os
+import subprocess
 import time
 import uuid
 
@@ -101,3 +102,26 @@ def test_a_backup_restores_into_a_fresh_volume(compose, up, tmp_path, restore_st
         )
     up()
     assert owner_exists(name)
+
+
+def test_a_failed_migration_starts_no_server(compose, restore_stack):
+    # As after a return to an older image, which does not know the database's revision.
+    compose(
+        "exec",
+        "-T",
+        "app",
+        "python",
+        "-c",
+        "import sqlite3; db = sqlite3.connect('/data/app.db'); db.execute(\"UPDATE alembic_version SET version_num = 'newer'\"); db.commit()",
+    )
+    failed = subprocess.run(
+        ["docker", "compose", "run", "--rm", "--no-deps", "-T", "app"],
+        stdout=subprocess.PIPE,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    compose("down", "--volumes")
+    assert failed.returncode != 0
+    assert "Can't locate revision" in failed.stdout
+    assert "Started server process" not in failed.stdout
