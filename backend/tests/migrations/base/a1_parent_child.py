@@ -21,7 +21,10 @@ def upgrade() -> None:
         "child",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column(
-            "parent_id", sa.Integer(), sa.ForeignKey("parent.id"), nullable=False
+            "parent_id",
+            sa.Integer(),
+            sa.ForeignKey("parent.id", ondelete="CASCADE"),
+            nullable=False,
         ),
     )
     op.execute("INSERT INTO parent (id, name) VALUES (1, 'parent')")

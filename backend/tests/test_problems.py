@@ -3,12 +3,9 @@ from http import HTTPStatus
 from typing import Annotated, Literal
 
 import pytest
-from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
-from starlette.staticfiles import StaticFiles
-
-from app.problems import add_problem_details
 
 router = APIRouter(prefix="/test")
 raised: list[Exception] = []
@@ -17,7 +14,7 @@ raised: list[Exception] = []
 class Cat(BaseModel):
     kind: Literal["cat"]
     name: str
-    lives: int = Field(ge=1, le=9)
+    lives: Annotated[int, Field(ge=1, le=9)]
 
 
 class Dog(BaseModel):
@@ -60,14 +57,6 @@ def read_item(
 ) -> None: ...
 
 
-@router.get("/pair")
-def read_pair() -> None: ...
-
-
-@router.post("/pair")
-def write_pair() -> None: ...
-
-
 @router.get("/boom")
 def boom() -> None:
     error = RuntimeError("secret detail")
@@ -78,16 +67,6 @@ def boom() -> None:
 @router.get("/unauthorized")
 def unauthorized() -> None:
     raise HTTPException(401, "Sign in first.", headers={"WWW-Authenticate": "Bearer"})
-
-
-@router.get("/no-allow")
-def no_allow() -> None:
-    raise HTTPException(405)
-
-
-@router.post("/no-allow-post")
-def no_allow_post() -> None:
-    raise HTTPException(405)
 
 
 @router.get("/not-modified")
@@ -105,11 +84,6 @@ def unnamed() -> None:
     raise HTTPException(499)
 
 
-@router.get("/lowercase-allow")
-def lowercase_allow() -> None:
-    raise HTTPException(405, headers={"allow": "PUT"})
-
-
 def require_token(token: Annotated[str, Body()]) -> None: ...
 
 
@@ -121,18 +95,7 @@ def guarded_action() -> None: ...
 
 
 @pytest.fixture
-def problems(app, tmp_path):
-    (tmp_path / "file.txt").write_text("x", encoding="utf-8")
-    app.mount("/static", StaticFiles(directory=tmp_path))
-    mounted = FastAPI()
-    add_problem_details(mounted)
-    mounted.get("/pair")(lambda: None)
-    mounted.post("/pair")(lambda: None)
-    app.mount("/mounted", mounted)
-
-    @app.delete("/file.txt")
-    def top_level_delete() -> None: ...
-
+def problems(app):
     app.include_router(router)
     app.include_router(guarded, dependencies=[Depends(require_token)])
     with TestClient(app, raise_server_exceptions=False) as client:
@@ -216,35 +179,22 @@ def test_path_and_query_errors_carry_their_location(problems):
     }
 
 
+def test_invalid_input_to_a_frontend_dependency_is_still_a_422(app, tmp_path):
+    def read_version(version: int) -> None: ...
+
+    (tmp_path / "index.html").touch()
+    frontend = APIRouter(dependencies=[Depends(read_version)])
+    frontend.frontend("/", directory=tmp_path)
+    app.include_router(frontend)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        body = problem_body(client.get("/", params={"version": "x"}), 422)
+    assert [(e["location"], e["pointer"]) for e in body["errors"]] == [
+        ("query", "#/version")
+    ]
+
+
 def test_unknown_path_is_a_404_problem(problems):
     assert problem_body(problems.get("/no/such/path"), 404)["detail"] == "Not Found"
-
-
-def test_405_allows_every_method_on_the_path(problems):
-    response = problems.delete("/test/pair")
-    problem_body(response, 405)
-    assert response.headers["allow"] == "GET, POST"
-
-
-@pytest.mark.parametrize(
-    ("method", "path", "allow"),
-    [
-        ("GET", "/test/no-allow", "GET"),
-        ("POST", "/test/no-allow-post", "POST"),
-        ("POST", "/static/file.txt", "GET, HEAD"),
-        ("DELETE", "/mounted/pair", "GET, POST"),
-    ],
-)
-def test_a_405_lists_what_the_resource_supports(problems, method, path, allow):
-    response = problems.request(method, path)
-    problem_body(response, 405)
-    assert response.headers["allow"] == allow
-
-
-def test_405_allow_header_is_matched_in_any_case(problems):
-    response = problems.get("/test/lowercase-allow")
-    problem_body(response, 405)
-    assert response.headers.get_list("allow") == ["GET"]
 
 
 def test_http_exception_keeps_its_detail_and_headers(problems):

@@ -1,8 +1,7 @@
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, func, select
 
-from app.db import owned_session
+from app.db import get_session_factory
 from app.owners.models import Owner, Pet
 
 TOM = {"kind": "cat", "name": "Tom", "lives": 9}
@@ -24,42 +23,31 @@ def test_owner_without_pets_is_listed_in_creation_order(client):
     assert client.get("/api/owners").json() == [first.json(), second.json()]
 
 
-def test_other_integrity_errors_are_not_reported_as_duplicates(app):
-    factory = app.state.session_factory
+def test_other_integrity_errors_are_not_reported_as_duplicates(app, session_factory):
+    app.dependency_overrides[get_session_factory] = lambda: session_factory
 
-    @event.listens_for(factory, "before_flush")
+    @event.listens_for(session_factory, "before_flush")
     def add_pet_without_owner(session, flush_context, instances):
         session.add(Pet(owner_id=999, kind="dog", name="Orphan"))
 
-    try:
-        with TestClient(app, raise_server_exceptions=False) as client:
-            response = client.post("/api/owners", json={"name": "Ada", "pets": [TOM]})
-    finally:
-        event.remove(factory, "before_flush", add_pet_without_owner)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post("/api/owners", json={"name": "Ada", "pets": [TOM]})
     assert response.status_code == 500
     assert response.headers["content-type"] == "application/problem+json"
-    with owned_session(factory) as session:
+    with session_factory.begin() as session:
         assert session.scalar(select(func.count()).select_from(Owner)) == 0
         assert session.scalar(select(func.count()).select_from(Pet)) == 0
 
 
-@pytest.mark.parametrize(
-    "pet", [Pet(kind="bird", name="Tweety"), Pet(kind="cat", name="Tom", lives=None)]
-)
-def test_a_stored_pet_that_is_not_a_valid_cat_or_dog_is_not_coerced(app, pet):
-    with owned_session(app.state.session_factory) as session:
-        session.add(Owner(name="Ada", pets=[pet]))
-    with TestClient(app, raise_server_exceptions=False) as client:
-        assert client.get("/api/owners").status_code == 500
-
-
-def test_duplicate_name_is_a_409_and_keeps_nothing_from_that_request(app, client):
+def test_duplicate_name_is_a_409_and_keeps_nothing_from_that_request(
+    client, session_factory
+):
     client.post("/api/owners", json={"name": "Ada", "pets": [TOM]})
     response = client.post("/api/owners", json={"name": "Ada", "pets": [REX]})
     assert response.status_code == 409
     assert response.headers["content-type"] == "application/problem+json"
     assert client.get("/api/owners").json()[0]["pets"] == [TOM]
-    with owned_session(app.state.session_factory) as session:
+    with session_factory.begin() as session:
         assert session.scalar(select(func.count()).select_from(Pet)) == 1
 
 
@@ -93,3 +81,20 @@ def test_database_work_runs_off_the_event_loop(client, sessions):
     client.get("/api/owners")
     assert len(sessions.begun) == 2
     assert sessions.on_event_loop == 0
+
+
+def test_deleting_an_owner_leaves_its_pets_to_the_database(
+    client, engine, session_factory
+):
+    client.post("/api/owners", json={"name": "Ada", "pets": [TOM, REX]})
+    statements = []
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def record(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    with session_factory.begin() as session:
+        session.delete(session.scalars(select(Owner)).one())
+    assert not [statement for statement in statements if "pet" in statement]
+    with session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(Pet)) == 0

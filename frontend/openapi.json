@@ -133,6 +133,23 @@
   },
   "components": {
     "schemas": {
+      "AnyPet": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Cat"
+          },
+          {
+            "$ref": "#/components/schemas/Dog"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "cat": "#/components/schemas/Cat",
+            "dog": "#/components/schemas/Dog"
+          }
+        }
+      },
       "Cat": {
         "properties": {
           "kind": {
@@ -204,21 +221,7 @@
           },
           "pets": {
             "items": {
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/Cat"
-                },
-                {
-                  "$ref": "#/components/schemas/Dog"
-                }
-              ],
-              "discriminator": {
-                "propertyName": "kind",
-                "mapping": {
-                  "cat": "#/components/schemas/Cat",
-                  "dog": "#/components/schemas/Dog"
-                }
-              }
+              "$ref": "#/components/schemas/AnyPet"
             },
             "type": "array",
             "title": "Pets"
@@ -240,21 +243,7 @@
           },
           "pets": {
             "items": {
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/Cat"
-                },
-                {
-                  "$ref": "#/components/schemas/Dog"
-                }
-              ],
-              "discriminator": {
-                "propertyName": "kind",
-                "mapping": {
-                  "cat": "#/components/schemas/Cat",
-                  "dog": "#/components/schemas/Dog"
-                }
-              }
+              "$ref": "#/components/schemas/AnyPet"
             },
             "type": "array",
             "title": "Pets"

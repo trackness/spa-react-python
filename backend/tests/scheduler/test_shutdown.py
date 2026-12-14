@@ -1,141 +1,154 @@
 import asyncio
 import threading
 import time
-from datetime import datetime
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
+import httpx2
 import pytest
+from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
 
-from app.db import owned_session
-from app.main import TELEMETRY_RESERVE
+from app.db import EngineDep, SessionFactoryDep
+from app.http_client import HttpClientDep
 from app.owners.models import Owner
-from app.scheduler.registration import add_job
+from app.scheduler.jobs import register_jobs
+from app.scheduler.lifespan import SchedulerDep
+from app.settings import get_settings
 
 
-def add_owner(session_factory: sessionmaker[Session], name: str) -> None:
-    with owned_session(session_factory) as session:
-        session.add(Owner(name=name))
+def test_runs_in_progress_finish_before_what_they_use_closes(app, session_factory):
+    started = threading.Barrier(3)
+    disposed: list[bool] = []
+    closed: list[bool] = []
+    order: list[str] = []
+
+    def job_resource() -> Iterator[None]:
+        yield
+        order.append("closed")
+
+    def register(
+        scheduler: SchedulerDep,
+        engine: EngineDep,
+        app_session_factory: SessionFactoryDep,
+        client: HttpClientDep,
+        # Unlike the others, nothing but the jobs opens this one.
+        resource: Annotated[None, Depends(job_resource, scope="lifespan")],
+    ) -> None:
+        pool = engine.pool
+
+        def write() -> None:
+            started.wait(timeout=5)
+            time.sleep(0.5)
+            with app_session_factory.begin() as session:
+                session.add(Owner(name="Finished in progress"))
+            # dispose() replaces the pool.
+            disposed.append(engine.pool is not pool)
+
+        async def call() -> None:
+            await asyncio.to_thread(started.wait, 5)
+            await asyncio.sleep(0.5)
+            closed.append(client.is_closed)
+            order.append("finished")
+
+        scheduler.add_job(write)
+        scheduler.add_job(call)
+
+    app.dependency_overrides[register_jobs] = register
+    with TestClient(app):
+        started.wait(timeout=5)
+    with session_factory() as session:
+        assert session.scalars(select(Owner.name)).all() == ["Finished in progress"]
+    assert (disposed, closed) == ([False], [False])
+    assert order == ["finished", "closed"]
 
 
-def add_owner_slowly(
-    session_factory: sessionmaker[Session], started: threading.Event, name: str
-) -> None:
-    started.set()
-    time.sleep(0.5)
-    add_owner(session_factory, name)
-
-
-async def add_owner_slowly_async(
-    session_factory: sessionmaker[Session], started: threading.Event, name: str
-) -> None:
-    started.set()
-    await asyncio.sleep(0.5)
-    await asyncio.to_thread(add_owner, session_factory, name)
-
-
-def block(started: threading.Event) -> None:
-    started.set()
-    time.sleep(2)
-
-
-async def block_async(started: threading.Event) -> None:
-    started.set()
-    await asyncio.sleep(60)
-
-
-def test_no_run_starts_once_shutdown_begins(app, wait_for):
+def test_no_run_starts_once_shutdown_begins(app):
     starts: list[float] = []
+    running = threading.Event()
 
     def busy() -> None:
         starts.append(time.monotonic())
+        running.set()
         time.sleep(0.3)
 
+    def register(scheduler: SchedulerDep) -> None:
+        scheduler.add_job(busy, "interval", seconds=0.1, max_instances=3)
+
+    app.dependency_overrides[register_jobs] = register
     with TestClient(app):
-        add_job(
-            app.state.scheduler,
-            busy,
-            "interval",
-            id="fixture-busy",
-            timezone="UTC",
-            max_instances=3,
-            misfire_grace_time=30,
-            coalesce=False,
-            trigger_args={"seconds": 0.1},
-        )
-        wait_for(lambda: len(starts) >= 2)
-    shutdown_began = (
-        app.state.shutdown_deadline - app.state.settings.shutdown_cleanup_timeout
+        assert running.wait(timeout=5)
+        stopping = time.monotonic()
+    # Runs that kept starting would do so until the limit, 15 s.
+    assert all(start < stopping + 1 for start in starts)
+
+
+def test_failed_and_missed_runs_do_not_delay_the_shutdown(app, logs):
+    def fail() -> None:
+        raise RuntimeError("job failed on purpose")
+
+    def logged(text: str) -> bool:
+        return any(text in record["event"] for record in logs())
+
+    def register(scheduler: SchedulerDep) -> None:
+        too_late = datetime.now(UTC) - timedelta(hours=1)
+        scheduler.add_job(fail)
+        scheduler.add_job(fail, "date", run_date=too_late)
+
+    app.dependency_overrides[register_jobs] = register
+    with TestClient(app):
+        waited = time.monotonic() + 5
+        while not (logged("raised an exception") and logged("was missed by")):
+            assert time.monotonic() < waited
+            time.sleep(0.02)
+        stopping = time.monotonic()
+    assert time.monotonic() - stopping < 5
+
+
+def test_a_run_over_the_limit_is_cancelled_and_cleans_up_before_the_client_closes(
+    app, settings, logs
+):
+    app.dependency_overrides[get_settings] = lambda: settings.model_copy(
+        update={"shutdown_cleanup_timeout": 1}
     )
-    assert all(start < shutdown_began for start in starts)
-
-
-@pytest.mark.parametrize(
-    "job", [add_owner_slowly, add_owner_slowly_async], ids=["def", "async-def"]
-)
-def test_a_run_in_flight_at_shutdown_completes_and_commits_before_the_deadline(
-    app, logs, job
-):
     started = threading.Event()
+    client_closed: list[bool] = []
+
+    def register(scheduler: SchedulerDep, client: HttpClientDep) -> None:
+        async def block() -> None:
+            started.set()
+            try:
+                await asyncio.sleep(60)
+            finally:
+                await asyncio.sleep(0.1)
+                client_closed.append(client.is_closed)
+
+        scheduler.add_job(block)
+
+    app.dependency_overrides[register_jobs] = register
     with TestClient(app):
-        add_job(
-            app.state.scheduler,
-            job,
-            "date",
-            id="fixture-in-flight",
-            timezone="UTC",
-            max_instances=1,
-            misfire_grace_time=30,
-            coalesce=True,
-            trigger_args={},
-            kwargs={
-                "session_factory": app.state.session_factory,
-                "started": started,
-                "name": "Finished in flight",
-            },
-        )
         assert started.wait(timeout=5)
-    assert time.monotonic() < app.state.work_deadline
-    with owned_session(app.state.session_factory) as session:
-        assert session.scalars(select(Owner.name)).all() == ["Finished in flight"]
-    (stopped,) = [record for record in logs() if record["event"] == "scheduler stopped"]
-    assert stopped["level"] == "info"
-    assert "in_flight" not in stopped
-    assert [record for record in logs() if record["level"] == "error"] == []
+        stopping = time.monotonic()
+    assert 1 <= time.monotonic() - stopping < 5
+    assert client_closed == [False]
+    (error,) = [record for record in logs() if record["level"] == "error"]
+    assert "CancelledError" in error["exception"]
 
 
-@pytest.mark.parametrize("job", [block, block_async], ids=["def", "async-def"])
-def test_a_run_longer_than_the_budget_lets_shutdown_return_at_the_deadline(
-    app, logs, job
-):
-    app.state.settings.shutdown_cleanup_timeout = (
-        int(TELEMETRY_RESERVE) + 1
-    )  # whole seconds; the work deadline falls 1 s after shutdown begins
-    started = threading.Event()
-    with TestClient(app):
-        add_job(
-            app.state.scheduler,
-            job,
-            "date",
-            id="fixture-too-long",
-            timezone="UTC",
-            max_instances=1,
-            misfire_grace_time=30,
-            coalesce=True,
-            trigger_args={},
-            kwargs={"started": started},
-        )
-        assert started.wait(timeout=5)
-        stopping = time.time()
-    (stopped,) = [record for record in logs() if record["event"] == "scheduler stopped"]
-    assert (stopped["level"], stopped["in_flight"]) == ("warning", 1)
-    assert 1 <= datetime.fromisoformat(stopped["timestamp"]).timestamp() - stopping < 2
-    assert not app.state.scheduler.running
-    records = logs()
-    errors = [
-        i
-        for i, r in enumerate(records)
-        if r["logger"] == "apscheduler.executors.default" and r["level"] == "error"
-    ]
-    assert errors[0] < [r["event"] for r in records].index("scheduler stopped")
+def test_a_failed_startup_closes_what_it_opened(app):
+    clients: list[httpx2.AsyncClient] = []
+    engines = []
+
+    def register(engine: EngineDep, client: HttpClientDep) -> None:
+        engines.append((engine, engine.pool))
+        clients.append(client)
+        raise ValueError("no such job")
+
+    app.dependency_overrides[register_jobs] = register
+    with pytest.raises(ValueError, match="no such job"), TestClient(app):
+        pass
+    ((engine, pool),) = engines
+    assert engine.pool is not pool
+    assert clients[0].is_closed

@@ -8,36 +8,11 @@
 ## API changes
 
 - After changing API routes, request or response models, or anything else that affects OpenAPI, run `task api:generate` before adapting or checking frontend consumers.
-- Review the generated changes.
 - Never edit `frontend/openapi.json`, `frontend/src/client/`, `frontend/src/routeTree.gen.ts` or `.github/workflows/actions.lock` by hand. Run `task actions:lock` after changing any `uses:`.
-- Generation neither stages nor commits files.
 
 ## Production image
 
-- Run `task image:check` before committing changes to:
-  - the image's own files: `Dockerfile`, `.dockerignore`, `compose.yaml` and `THIRD-PARTY-NOTICES`
-  - migrations
-  - dependency manifests and lockfiles: `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, `frontend/pnpm-lock.yaml` and `frontend/pnpm-workspace.yaml`
-  - `frontend/vite.config.ts` (`task check` never runs the production build)
-  - `frontend.py`, `serve.py`, `healthcheck.py`, `backup.py` and `restore.py` in `backend/app/`
-  - the packaged checks: `backend/tests/packaged/`, `frontend/e2e/packaged/` and the `image:` tasks
-- A backend path family that a browser may navigate to, as `/api/` is, belongs in `RESERVED_PREFIXES` in `backend/app/frontend.py`, so unknown paths under it return the API's 404 instead of the SPA.
-- The image writes only to `/data` and temporary files.
-- The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image (see [Deployment](README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows the API documentation in the image.
-
-## Telemetry
-
-- Log with structlog and keyword fields (`log.info("owner created", owner_id=owner.id)`); fields become OTLP attributes. Bind request-scoped fields with `structlog.contextvars.bind_contextvars`; they are cleared at the start of every request.
-- Never log credentials, tokens, cookies or form values. A new sensitive query parameter goes into both `SENSITIVE_QUERY_PARAMETERS` lists, in `backend/app/logging.py` and `frontend/src/telemetry/redact.ts`.
-- Errors caught by React or router boundaries, and errors React recovers from, are reported by `frontend/src/telemetry/report.ts`; error components must not report or log them again.
-- Add no frontend metrics SDK, metric exporter or web-vitals instrumentation.
-
-## Scheduled jobs
-
-- Follow [Adding a job](README.md#adding-a-job) and [Stopping](README.md#stopping).
-- Register jobs only with `add_job` from `app.scheduler.registration`, never the scheduler's own: only runs it wraps are waited for at shutdown.
-- Never create another scheduler or configure a persistent job store, and prefer plain `def` jobs.
-- Test jobs live in `backend/tests/scheduler/` and are registered with `add_job` on `app.state.scheduler` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
+- Run `task image:check` before committing a change to the image, `compose.yaml`, migrations, dependencies, `frontend/vite.config.ts`, the packaged checks, or, in `backend/app/`, `backup.py`, `restore.py`, `frontend.py`, the health check or how the server starts.
 
 ## Branches and pull requests
 
@@ -53,9 +28,10 @@
 
 ## Template maintenance
 
-This repository is also the template: `task init` turns it into a new application (for what it removes, see [How the template is laid out](README.md#how-the-template-is-laid-out)), and everything in a marked block is template-only.
+This repository is also the template: `task init` makes a new application from it (for what it removes, see [How the template is laid out](README.md#how-the-template-is-laid-out)), and everything in a marked block is template-only.
 
 - Run `task template:test` after any change, and `task template:verify` after a change to the application. Run `task template:verify:image` too for a change that affects the image, `compose.yaml` or the packaged checks. [Template tasks](README.md#template-tasks) describes each, and template CI runs exactly these.
+- After changing the `init` tasks' variables or preconditions, run `task init` once at a terminal with a fake `gh` first on `PATH`: the tests do not cover the prompts.
 - The application's files carry the identity `ghcr.io/trackness/spa-react-python`, `SPA React Python` and `spa-react-python`, which init replaces. Write those only for that identity, and write `trackness/spa-react-python` where a reference to the template itself must survive init.
 - Marker syntax: [How the template is laid out](README.md#how-the-template-is-laid-out). Prose that mentions the marker syntax must not itself form a whole marker line.
 <!-- <<< template -->

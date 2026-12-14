@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 class Cat(BaseModel):
     kind: Literal["cat"]
     name: str
-    lives: int = Field(ge=1, le=9)
+    lives: Annotated[int, Field(ge=1, le=9)]
 
 
 class Dog(BaseModel):
@@ -14,7 +14,8 @@ class Dog(BaseModel):
     name: str
 
 
-AnyPet = Annotated[Cat | Dog, Field(discriminator="kind")]
+# Named with `type`: the API client drops the discriminator of an unnamed union in a list.
+type AnyPet = Annotated[Cat | Dog, Field(discriminator="kind")]
 
 
 class OwnerCreate(BaseModel):

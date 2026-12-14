@@ -7,8 +7,6 @@ from pydantic import ValidationError
 
 from app.settings import Settings, get_settings
 
-DEFAULT_TRUST = "127.0.0.1,::1"
-
 
 @pytest.fixture
 def dotenv_file(tmp_path, monkeypatch):
@@ -24,63 +22,35 @@ def dotenv_file(tmp_path, monkeypatch):
 def test_defaults():
     settings = Settings()
     assert settings.database_path == Path("data/app.db")
-    assert (settings.host, settings.port, settings.log_level) == (
-        "127.0.0.1",
-        8000,
-        "INFO",
-    )
-    assert (settings.shutdown_drain_timeout, settings.shutdown_cleanup_timeout) == (
-        10,
-        15,
-    )
-    assert settings.forwarded_allow_ips == DEFAULT_TRUST
+    assert settings.log_level == "INFO"
+    assert settings.shutdown_cleanup_timeout == 15
     assert settings.static_dir is None
-
-
-@pytest.mark.parametrize(
-    "value", ["", "192.0.2.1", "*"], ids=["empty", "replacement", "wildcard"]
-)
-def test_forwarded_allow_ips_replaces_the_default(monkeypatch, value):
-    monkeypatch.setenv("FORWARDED_ALLOW_IPS", value)
-    assert Settings().forwarded_allow_ips == value
 
 
 def test_dotenv_is_read_and_feature_variables_are_ignored(
     dotenv_file, tmp_path, monkeypatch
 ):
     monkeypatch.chdir(tmp_path)
-    dotenv_file.write_text(
-        "PORT=9001\nFORWARDED_ALLOW_IPS=\nAUTH_ENABLED=true\n", encoding="utf-8"
-    )
-    assert Settings().port == 8000
-    settings = get_settings()
-    assert (settings.port, settings.forwarded_allow_ips) == (9001, "")
+    dotenv_file.write_text("LOG_LEVEL=DEBUG\nAUTH_ENABLED=true\n", encoding="utf-8")
+    assert Settings().log_level == "INFO"
+    assert get_settings().log_level == "DEBUG"
 
 
 def test_environment_wins_over_dotenv(dotenv_file, monkeypatch):
-    dotenv_file.write_text("PORT=9001\n", encoding="utf-8")
-    monkeypatch.setenv("PORT", "9002")
-    assert get_settings().port == 9002
-
-
-@pytest.mark.parametrize("value", ["", "eighty"], ids=["empty", "not-a-number"])
-def test_invalid_port_fails_validation(monkeypatch, value):
-    monkeypatch.setenv("PORT", value)
-    with pytest.raises(ValidationError, match="port"):
-        Settings()
+    dotenv_file.write_text("LOG_LEVEL=DEBUG\n", encoding="utf-8")
+    monkeypatch.setenv("LOG_LEVEL", "WARNING")
+    assert get_settings().log_level == "WARNING"
 
 
 @pytest.mark.parametrize(
     ("variable", "value"),
     [
-        ("HOST", ""),
         ("DATABASE_PATH", ""),
         ("STATIC_DIR", ""),
         ("LOG_LEVEL", ""),
         ("LOG_LEVEL", "verbose"),
-        ("PORT", "0"),
-        ("PORT", "65536"),
-        ("SHUTDOWN_DRAIN_TIMEOUT", "-1"),
+        ("SHUTDOWN_CLEANUP_TIMEOUT", ""),
+        ("SHUTDOWN_CLEANUP_TIMEOUT", "fifteen"),
         ("SHUTDOWN_CLEANUP_TIMEOUT", "-1"),
     ],
 )

@@ -1,13 +1,12 @@
 import logging
 import sys
-from collections.abc import Sequence
 from typing import TextIO
-from urllib.parse import unquote_plus
+from urllib.parse import unquote, unquote_plus
 
+import httpx2
 import structlog
 from structlog.typing import Processor
 
-HANDLER_NAME = "app"
 SENSITIVE_QUERY_PARAMETERS = frozenset(
     {
         "code",
@@ -17,6 +16,14 @@ SENSITIVE_QUERY_PARAMETERS = frozenset(
         "access_token",
         "refresh_token",
         "client_secret",
+        # The keys of signed URLs that OpenTelemetry's HTTP conventions list.
+        "AWSAccessKeyId",
+        "Signature",
+        "X-Amz-Credential",
+        "X-Amz-Security-Token",
+        "X-Amz-Signature",
+        "X-Goog-Signature",
+        "sig",
     }
 )
 
@@ -33,46 +40,33 @@ def redact_query(query: str) -> str:
 
 def redact_url(url: str) -> str:
     path, separator, query = url.partition("?")
+    if "?" in (decoded := unquote(path)):
+        # An encoded `?` leaves the parameters in the path.
+        path = redact_url(decoded)
     return path + separator + redact_query(query)
 
 
-def _redact_argument(record: logging.LogRecord, index: int) -> bool:
-    # Another record shape passes through: an exception here would reach the code that logged.
-    if isinstance(record.args, tuple) and len(record.args) > index:
-        args = list(record.args)
-        args[index] = redact_url(str(args[index]))
-        record.args = tuple(args)
+def _redact_urls(record: logging.LogRecord) -> bool:
+    record.args = tuple(
+        redact_url(str(arg)) if isinstance(arg, (str, httpx2.URL)) else arg
+        for arg in record.args or ()
+    )
     return True
 
 
-def _redact_access_path(record: logging.LogRecord) -> bool:
-    return _redact_argument(record, 2)
-
-
-def _redact_request_url(record: logging.LogRecord) -> bool:
-    return _redact_argument(record, 1)
-
-
-def configure_logging(
-    level: str,
-    stream: TextIO | None = None,
-    *,
-    processors: Sequence[Processor] = (),
-) -> None:
+def configure_logging(level: str, stream: TextIO | None = None) -> None:
+    """Render structlog's events and the records of `logging` alike, as structlog documents: https://www.structlog.org/en/stable/standard-library.html."""
     stream = stream if stream is not None else sys.stdout
-    shared = [
+    shared_processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_log_level,
-        structlog.stdlib.add_logger_name,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
-        *processors,
     ]
     structlog.configure(
         processors=[
             structlog.stdlib.filter_by_level,
-            *shared,
+            *shared_processors,
             structlog.stdlib.PositionalArgumentsFormatter(),
-            # Not in shared: a library record already carries its stack, and this would add the formatter's own frames.
             structlog.processors.StackInfoRenderer(),
             structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
         ],
@@ -85,20 +79,18 @@ def configure_logging(
         else [structlog.processors.format_exc_info, structlog.processors.JSONRenderer()]
     )
     handler = logging.StreamHandler(stream)
-    handler.set_name(HANDLER_NAME)
     handler.setFormatter(
         structlog.stdlib.ProcessorFormatter(
-            foreign_pre_chain=shared,
+            foreign_pre_chain=[structlog.stdlib.ExtraAdder(), *shared_processors],
             processors=[
+                structlog.stdlib.ExtraAdder(allow=["otelTraceID", "otelSpanID"]),
+                structlog.stdlib.add_logger_name,
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                 *renderers,
             ],
         )
     )
-    root = logging.getLogger()
-    for existing in [h for h in root.handlers if h.get_name() == HANDLER_NAME]:
-        root.removeHandler(existing)
-    root.addHandler(handler)
-    root.setLevel(level.upper())
-    logging.getLogger("uvicorn.access").addFilter(_redact_access_path)
-    logging.getLogger("httpx2").addFilter(_redact_request_url)
+    logging.basicConfig(level=level.upper(), handlers=[handler], force=True)
+    # Uvicorn logs the URLs of WebSockets on uvicorn.error.
+    for name in ("uvicorn.access", "uvicorn.error", "httpx2"):
+        logging.getLogger(name).addFilter(_redact_urls)

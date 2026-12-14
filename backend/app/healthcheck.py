@@ -1,18 +1,13 @@
-import urllib.request
-
-from app.settings import get_settings
+import os
+import sys
+from http.client import HTTPConnection
 
 
 def main() -> None:
-    url = f"http://127.0.0.1:{get_settings().port}/healthz"
-    # A proxy variable in the container's environment must not send this loopback check through the proxy.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    try:
-        with opener.open(url, timeout=5) as response:
-            healthy = response.status == 200
-    except OSError:
-        healthy = False
-    raise SystemExit(0 if healthy else 1)
+    port = os.environ.get("UVICORN_PORT") or "8000"
+    connection = HTTPConnection(f"127.0.0.1:{port}", timeout=5)
+    connection.request("GET", "/healthz")
+    sys.exit(connection.getresponse().status != 200)
 
 
 if __name__ == "__main__":

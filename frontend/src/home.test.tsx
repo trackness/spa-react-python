@@ -1,14 +1,12 @@
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { afterEach, expect, test } from "vitest";
+import { delay, passthrough } from "msw";
+import { http, HttpResponse } from "msw/http";
+import { expect } from "vitest";
 import { page } from "vitest/browser";
-import { client } from "@/client/client.gen";
 import { projectName } from "@/project";
 import { createAppRouter } from "@/router";
+import { test } from "@/test/extend";
 import { renderWithQuery, testQueryClient } from "@/test/render";
-
-afterEach(() => {
-  client.setConfig({ fetch: undefined });
-});
 
 async function openHome() {
   const queryClient = testQueryClient();
@@ -19,8 +17,10 @@ async function openHome() {
   await renderWithQuery(<RouterProvider router={router} />, queryClient);
 }
 
-test("shows the name and Connecting while /healthz is pending", async () => {
-  client.setConfig({ fetch: () => new Promise<Response>(() => {}) });
+test("shows the name and Connecting while /healthz is pending", async ({
+  network,
+}) => {
+  network.use(http.get("/healthz", () => delay("infinite")));
   await openHome();
   await expect
     .element(page.getByRole("heading", { level: 1 }))
@@ -30,17 +30,18 @@ test("shows the name and Connecting while /healthz is pending", async () => {
     .toHaveTextContent("Connecting to API…");
 });
 
-test("shows API connected once /healthz answers", async () => {
+test("shows API connected once /healthz answers", async ({ network }) => {
+  network.use(http.get("/healthz", () => passthrough()));
   await openHome();
   await expect
     .element(page.getByRole("status"))
     .toHaveTextContent("API connected");
 });
 
-test("shows the failure when the API cannot be reached", async () => {
-  client.setConfig({
-    fetch: () => Promise.reject(new TypeError("Failed to fetch")),
-  });
+test("shows the failure when the API cannot be reached", async ({
+  network,
+}) => {
+  network.use(http.get("/healthz", () => HttpResponse.error()));
   await openHome();
   await expect
     .element(page.getByRole("status"))

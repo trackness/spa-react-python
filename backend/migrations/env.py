@@ -1,117 +1,47 @@
-import sqlite3
-from functools import partial
+from typing import Any
 
 from alembic import context
-from alembic.runtime.migration import MigrationContext, RevisionStep
 from alembic.util import CommandError
-from sqlalchemy import Connection
+from sqlalchemy import event
 
 import app.owners.models  # noqa: F401
-from app.db import Base, create_engine_for
+from app.db import Base, get_engine
 from app.logging import configure_logging
 from app.settings import get_settings
 
-config = context.config
 
-
-def needs_foreign_keys_off(migration_context: MigrationContext) -> bool:
-    """Whether a revision about to run, in either direction, declares `foreign_keys_off = True`."""
-    # Only upgrade, downgrade and stamp pass destination_rev; their work function is
-    # pure and returns exactly the steps about to run.
-    if "destination_rev" not in migration_context.opts:
-        return False
-    steps = migration_context.opts["fn"](
-        migration_context.get_current_heads(), migration_context
-    )
-    return any(
-        isinstance(step, RevisionStep)
-        and getattr(step.revision.module, "foreign_keys_off", False)
-        for step in steps
-    )
-
-
-def set_foreign_keys(connection: Connection, enabled: bool) -> int:
-    """Switch SQLite foreign-key enforcement and return what it reads; the caller has ended any transaction."""
-    # On the driver connection, as SQLAlchemy would begin a transaction around the
-    # pragma, and SQLite ignores it inside one.
-    dbapi = connection.connection.driver_connection
-    assert isinstance(dbapi, sqlite3.Connection)
-    dbapi.execute("PRAGMA foreign_keys=ON" if enabled else "PRAGMA foreign_keys=OFF")
-    return dbapi.execute("PRAGMA foreign_keys").fetchone()[0]
-
-
-def migrate(connection: Connection) -> None:
-    configure = partial(
-        context.configure,
-        connection=connection,
-        target_metadata=Base.metadata,
-        render_as_batch=True,
-    )
-    configure()
-    off = needs_foreign_keys_off(context.get_context())
-    # Reading the current heads began a transaction; enforcement only changes outside one.
-    connection.rollback()
-    if not off:
-        with context.begin_transaction():
-            context.run_migrations()
-        return
-
-    # SQLite's procedure for other schema changes: enforcement off, one transaction,
-    # foreign_key_check before committing, enforcement back on in every outcome.
-    configure(transactional_ddl=True)
-    try:
-        if set_foreign_keys(connection, False) != 0:
-            raise CommandError(
-                "foreign key enforcement could not be disabled for the migration"
-            )
-        with context.begin_transaction():
-            context.run_migrations()
-            rows = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
-            if rows:
-                raise CommandError(
-                    f"PRAGMA foreign_key_check reported violations; the migration was rolled back: {rows}"
-                )
-    finally:
-        if set_foreign_keys(connection, True) != 1:
-            raise CommandError(
-                "foreign key enforcement was not restored after the migration"
-            )
-
-
-def run(connection: Connection) -> None:
-    """Migrate, then leave the connection outside a transaction in every outcome."""
-    # Alembic reads the heads, and may create the version table, in a transaction
-    # that only a migration step ends; end it here when no step did.
-    try:
-        migrate(connection)
-    except BaseException:
-        connection.rollback()
-        raise
-    connection.commit()
+def check_foreign_keys(ctx: Any, step: Any, heads: Any, run_args: Any) -> None:
+    """Fail if any row points at nothing, which rolls the migration back."""
+    rows = ctx.connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+    if rows:
+        raise CommandError(f"broken foreign keys after {step.up_revision_id}: {rows}")
 
 
 if context.is_offline_mode():
     raise CommandError(
-        "offline (--sql) mode is not supported: the SQLite foreign-key procedure "
-        "reads and sets PRAGMAs on a live connection, which a SQL script cannot do"
+        "offline (--sql) mode is not supported: SQLite batch migrations read the live schema"
     )
 
-# A caller-provided connection (Alembic's connection sharing) is used as is.
-shared_connection = config.attributes.get("connection")
-if shared_connection is not None:
-    if shared_connection.in_transaction():
-        raise CommandError(
-            "config.attributes['connection'] must not be inside a transaction: SQLite's "
-            "PRAGMA foreign_keys cannot change inside one, and env.py rolls back the "
-            "transaction it opens to read the current heads"
+settings = get_settings()
+configure_logging(settings.log_level)
+
+with get_engine(settings) as engine:
+    # Batch mode recreates a table by dropping the old one, which, with enforcement on,
+    # deletes or rejects the rows that refer to it. Only this engine has it off.
+    @event.listens_for(engine, "connect")
+    def foreign_keys_off(dbapi_connection: Any, connection_record: Any) -> None:
+        dbapi_connection.execute("PRAGMA foreign_keys=OFF")
+
+    with engine.connect() as connection:
+        context.configure(
+            connection=connection,
+            target_metadata=Base.metadata,
+            render_as_batch=True,
+            transactional_ddl=True,
+            on_version_apply=check_foreign_keys,
         )
-    run(shared_connection)
-else:
-    settings = get_settings()
-    configure_logging(settings.log_level)
-    engine = create_engine_for(settings)
-    try:
-        with engine.connect() as connection:
-            run(connection)
-    finally:
-        engine.dispose()
+        with context.begin_transaction():
+            context.run_migrations()
+            # SQLite's advice after a schema change. 0x10000 examines every table:
+            # this new connection has no query history to choose them by.
+            connection.exec_driver_sql("PRAGMA optimize=0x10002")

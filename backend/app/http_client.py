@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from typing import Annotated
 
 import httpx2
@@ -10,11 +11,14 @@ from app.problems import problem
 logger = structlog.get_logger(__name__)
 
 
-def get_http_client(request: Request) -> httpx2.AsyncClient:
-    return request.app.state.http_client
+async def get_http_client() -> AsyncIterator[httpx2.AsyncClient]:
+    async with httpx2.AsyncClient() as client:
+        yield client
 
 
-HttpClientDep = Annotated[httpx2.AsyncClient, Depends(get_http_client)]
+HttpClientDep = Annotated[
+    httpx2.AsyncClient, Depends(get_http_client, scope="lifespan")
+]
 
 
 def add_outbound_error_handlers(app: FastAPI) -> None:

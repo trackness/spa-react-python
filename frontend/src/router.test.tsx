@@ -9,7 +9,8 @@ import {
 } from "@tanstack/react-router";
 import { expect, test } from "vitest";
 import { page } from "vitest/browser";
-import { routerDefaults } from "@/router";
+import { projectName } from "@/project";
+import { createAppRouter, routerDefaults } from "@/router";
 import type { RouterContext } from "@/routes/__root";
 import { renderWithQuery, testQueryClient } from "@/test/render";
 
@@ -62,6 +63,16 @@ async function open(path: string) {
   });
   await renderWithQuery(<RouterProvider router={router} />, queryClient);
 }
+
+test("the page is titled with the project's name", async () => {
+  const queryClient = testQueryClient();
+  const history = createMemoryHistory();
+  await renderWithQuery(
+    <RouterProvider router={createAppRouter(queryClient, history)} />,
+    queryClient,
+  );
+  await expect.poll(() => document.title).toBe(projectName);
+});
 
 test("a slow navigation shows the loading status after the default delay", async () => {
   await open("/slow");

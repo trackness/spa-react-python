@@ -10,8 +10,6 @@ down_revision: str | Sequence[str] | None = "a1"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-foreign_keys_off = True
-
 
 def upgrade() -> None:
     with op.batch_alter_table("parent", recreate="always") as batch_op:

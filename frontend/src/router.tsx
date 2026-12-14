@@ -22,6 +22,9 @@ export function createAppRouter(
     context: { queryClient },
     history,
     scrollRestoration: true,
+    defaultPreload: "intent",
+    // TanStack Query decides what is fresh.
+    defaultPreloadStaleTime: 0,
     ...routerDefaults,
   });
 }

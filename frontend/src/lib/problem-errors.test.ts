@@ -1,12 +1,6 @@
-import { type AnyFormApi, FieldApi, FormApi } from "@tanstack/react-form";
+import type { AnyFormApi } from "@tanstack/react-form";
 import { describe, expect, test } from "vitest";
-import { z } from "zod";
-import {
-  formErrorsFromProblem,
-  formErrorsFromSchema,
-  GENERIC_ERROR,
-  pointerToFieldName,
-} from "./problem-errors";
+import { formErrorsFromProblem, GENERIC_ERROR } from "./problem-errors";
 
 const validation = (errors: unknown[]) => ({
   type: "about:blank",
@@ -23,40 +17,38 @@ const rendered = (...names: string[]) =>
     ),
   }) as unknown as AnyFormApi;
 
-describe("pointerToFieldName", () => {
-  test.each([
-    ["#/pets/0/lives", "pets[0].lives"],
-    ["#/name", "name"],
-    ["#/labels/a~1b~0c", "labels.a/b~c"],
-    ["#", ""],
-  ])("%s becomes %s", (pointer, name) =>
-    expect(pointerToFieldName(pointer)).toBe(name),
-  );
-});
-
 describe("formErrorsFromProblem", () => {
-  test("body errors land on their fields", () => {
+  test("every error on one field is kept", () => {
     const problem = validation([
-      {
-        detail: "Input should be less than or equal to 9",
-        pointer: "#/pets/0/lives",
-        location: "body",
-      },
+      { detail: "Too long", pointer: "#/name", location: "body" },
+      { detail: "Not a name", pointer: "#/name", location: "body" },
     ]);
-    expect(formErrorsFromProblem(problem, rendered("pets[0].lives"))).toEqual({
-      fields: {
-        "pets[0].lives": { message: "Input should be less than or equal to 9" },
-      },
+    expect(formErrorsFromProblem(problem, rendered("name"))).toEqual({
+      fields: { name: [{ message: "Too long" }, { message: "Not a name" }] },
     });
   });
 
   test("errors that name no form field become the form error", () => {
     const problem = validation([
       { detail: "JSON decode error", pointer: "#", location: "body" },
-      { detail: "Field required", pointer: "#/q", location: "query" },
+      { detail: "Field required", pointer: "#/a~1b~0c", location: "body" },
+      { detail: "Field required", pointer: "#/name", location: "query" },
+      { detail: "Field required", pointer: "#/owner_id", location: "path" },
+      { detail: "Field required", pointer: "#/x-token", location: "header" },
+      { detail: "Field required", pointer: "#/session", location: "cookie" },
     ]);
     expect(formErrorsFromProblem(problem, rendered("pets[0].lives"))).toEqual({
-      form: "JSON decode error Field required",
+      form: "JSON decode error; a/b~c: Field required; name: Field required; owner_id: Field required; x-token: Field required; session: Field required",
+      fields: {},
+    });
+  });
+
+  test("a query error never lands on a field of the same name", () => {
+    const problem = validation([
+      { detail: "Field required", pointer: "#/name", location: "query" },
+    ]);
+    expect(formErrorsFromProblem(problem, rendered("name"))).toEqual({
+      form: "name: Field required",
       fields: {},
     });
   });
@@ -75,8 +67,8 @@ describe("formErrorsFromProblem", () => {
       },
     ]);
     expect(formErrorsFromProblem(problem, rendered("pets[0].lives"))).toEqual({
-      form: "Unable to extract tag",
-      fields: { "pets[0].lives": { message: "Too many lives" } },
+      form: "pets[0]: Unable to extract tag",
+      fields: { "pets[0].lives": [{ message: "Too many lives" }] },
     });
   });
 
@@ -102,57 +94,5 @@ describe("formErrorsFromProblem", () => {
       form: GENERIC_ERROR,
       fields: {},
     });
-  });
-});
-
-describe("formErrorsFromSchema", () => {
-  const schema = z.object({
-    name: z.string().min(1, "name required"),
-    hidden: z.string().min(3, "hidden too short"),
-    other: z.string().min(1, "other required"),
-  });
-
-  function mountedForm(defaultValues: z.infer<typeof schema>) {
-    const submitted: unknown[] = [];
-    const form = new FormApi({
-      defaultValues,
-      validators: {
-        onSubmit: ({ formApi }) => formErrorsFromSchema(formApi, schema),
-        onSubmitAsync: ({ value }) => {
-          submitted.push(value);
-          return Promise.resolve(null);
-        },
-      },
-    });
-    form.mount();
-    new FieldApi({ form, name: "name" }).mount();
-    return { form, submitted };
-  }
-
-  test("valid values have no errors", () => {
-    const { form } = mountedForm({ name: "a", hidden: "long", other: "b" });
-    expect(formErrorsFromSchema(form, schema)).toBeUndefined();
-  });
-
-  test("a rendered field keeps its issues and the rest join the form error", () => {
-    const { form } = mountedForm({ name: "", hidden: "x", other: "" });
-    expect(formErrorsFromSchema(form, schema)).toEqual({
-      form: "hidden too short other required",
-      fields: { name: [expect.objectContaining({ message: "name required" })] },
-    });
-  });
-
-  test("a schema error on an unrendered field shows, and the corrected form submits", async () => {
-    const { form, submitted } = mountedForm({
-      name: "a",
-      hidden: "x",
-      other: "b",
-    });
-    await form.handleSubmit();
-    expect(form.state.errorMap.onSubmit).toBe("hidden too short");
-    expect(submitted).toHaveLength(0);
-    form.setFieldValue("hidden", "long enough");
-    await form.handleSubmit();
-    expect(submitted).toHaveLength(1);
   });
 });

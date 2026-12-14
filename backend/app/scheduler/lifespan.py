@@ -1,32 +1,62 @@
-import time
+import asyncio
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import suppress
+from typing import Annotated
 
 import structlog
-from fastapi import FastAPI
+from apscheduler.events import (
+    EVENT_JOB_ERROR,
+    EVENT_JOB_EXECUTED,
+    EVENT_JOB_MISSED,
+    EVENT_JOB_SUBMITTED,
+    JobExecutionEvent,
+    JobSubmissionEvent,
+)
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from fastapi import Depends
 
-from app.scheduler import jobs
-from app.scheduler.registration import Scheduler
+from app.settings import SettingsDep
 
 logger = structlog.get_logger(__name__)
 
 
-@asynccontextmanager
-async def scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    scheduler = Scheduler(timezone=app.state.scheduler_settings.timezone)
-    jobs.register_jobs(scheduler, app)
+def get_scheduler() -> AsyncIOScheduler:
+    return AsyncIOScheduler(timezone="UTC", job_defaults={"misfire_grace_time": 60})
+
+
+SchedulerDep = Annotated[AsyncIOScheduler, Depends(get_scheduler, scope="lifespan")]
+
+
+async def run_scheduler(
+    scheduler: SchedulerDep, settings: SettingsDep
+) -> AsyncGenerator[None]:
+    runs = 0
+
+    def count_runs(event: JobSubmissionEvent | JobExecutionEvent) -> None:
+        nonlocal runs
+        if isinstance(event, JobSubmissionEvent):
+            runs += len(event.scheduled_run_times)
+        else:
+            runs -= 1
+
+    async def wait_for_runs(timeout: float) -> None:
+        with suppress(TimeoutError):
+            async with asyncio.timeout(timeout):
+                while runs:
+                    await asyncio.sleep(0.05)
+
+    scheduler.add_listener(
+        count_runs,
+        EVENT_JOB_SUBMITTED | EVENT_JOB_EXECUTED | EVENT_JOB_ERROR | EVENT_JOB_MISSED,
+    )
     scheduler.start()
-    app.state.scheduler = scheduler
-    logger.info("scheduler started", jobs=[job.id for job in scheduler.get_jobs()])
+    logger.info("scheduler started")
     try:
         yield
     finally:
+        # AsyncIOScheduler.shutdown() cancels the runs in progress, even with wait=True.
         scheduler.pause()
-        in_flight = await scheduler.wait_for_runs(app.state.work_deadline)
-        scheduler.shutdown(wait=False)
-        # shutdown only queues the real shutdown, which cancels the runs still in flight; waiting, at most 1 s, lets them unwind so their errors are logged before this returns.
-        await scheduler.wait_for_runs(time.monotonic() + 1)
-        if in_flight:
-            logger.warning("scheduler stopped", in_flight=in_flight)
-        else:
-            logger.info("scheduler stopped")
+        await wait_for_runs(settings.shutdown_cleanup_timeout)
+        scheduler.shutdown()
+        # Time for cancelled runs to clean up and log, while what they use is still open.
+        await wait_for_runs(1)

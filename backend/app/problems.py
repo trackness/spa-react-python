@@ -1,30 +1,20 @@
 import logging
 from collections.abc import Mapping, Sequence
-from http import HTTPStatus
+from http.client import responses
 from typing import Annotated, Any, Literal
 
-import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from fastapi.routing import iter_route_contexts
+from fastapi.routing import APIRoute
 from fastapi.utils import is_body_allowed_for_status_code
 from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import models_json_schema
-from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
-from starlette.routing import Match
 
+# FastAPI, Starlette and pydantic have no RFC 9457 support.
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 _DEFS = "#/$defs/"
-# RFC 9110 section 15 names each status class; an unregistered code takes its class name.
-_STATUS_CLASSES = {
-    1: "Informational",
-    2: "Successful",
-    3: "Redirection",
-    4: "Client Error",
-    5: "Server Error",
-}
 
 
 class Problem(BaseModel):
@@ -45,11 +35,7 @@ class ValidationProblem(Problem):
 
 
 def _title(status: int) -> str:
-    return (
-        HTTPStatus(status).phrase
-        if status in HTTPStatus
-        else _STATUS_CLASSES[status // 100]
-    )
+    return responses.get(status, "Client Error" if status < 500 else "Server Error")
 
 
 def problem(
@@ -121,8 +107,10 @@ async def _validation_problem(
 ) -> JSONResponse:
     errors = exc.errors()
     body_schema: dict[str, Any] = {}
+    # Only an APIRoute has a body field; a frontend route is not in the scope at all.
+    route = request.scope.get("route")
     # shortcut: body parameters contributed by include-time dependencies, and a route body combined with them, are walked without their effective schema, so their discriminator tags are not stripped; upgrade when FastAPI exposes the effective body field publicly.
-    body_field = request.scope["route"].body_field
+    body_field = route.body_field if isinstance(route, APIRoute) else None
     if body_field and any(error["loc"][0] == "body" for error in errors):
         # The full FieldInfo keeps a discriminator declared on the parameter itself.
         info = body_field.field_info
@@ -149,41 +137,18 @@ async def _http_problem(request: Request, exc: HTTPException) -> Response:
         if isinstance(exc.detail, str) and exc.detail and exc.status_code < 500
         else None
     )
-    # Case-insensitive, so a lowercase "allow" is replaced rather than duplicated.
-    headers = MutableHeaders(headers=exc.headers)
-    if exc.status_code == 405:
-        # Starlette's Allow lists only the first matching route's methods.
-        # Inside a mount, routes match against the path left after the mount's prefix,
-        # so an unrelated route of the outermost app could match. `scope["router"]` is
-        # always the outermost app's router; a mounted app's own handler still matches
-        # its own routes.
-        methods = (
-            set()
-            if "app_root_path" in request.scope
-            and request.app.router is request.scope["router"]
-            else {
-                method
-                for route in iter_route_contexts(request.app.routes)
-                if route.matches(dict(request.scope))[0] != Match.NONE
-                for method in route.methods or ()
-            }
-        )
-        if methods:
-            headers["Allow"] = ", ".join(sorted(methods))
-        elif "Allow" not in headers:
-            # Neither a mount nor the frontend reports methods; GET, HEAD is what they serve.
-            headers["Allow"] = "GET, HEAD"
-    return problem(exc.status_code, detail, headers)
+    return problem(exc.status_code, detail, exc.headers)
 
 
 async def _unexpected_problem(request: Request, exc: Exception) -> JSONResponse:
-    structlog.get_logger(__name__).error("unhandled exception", exc_info=exc)
     # Exceptions cannot be weakly referenced, so the mark is an attribute.
     exc.problem_logged = True  # ty: ignore[missing-attribute]
+    # Not structlog: skip_logged_exception sees only `logging`'s records, and FastAPI exports the exception itself.
+    logging.getLogger(__name__).error("unhandled exception", exc_info=exc)
     return problem(500)
 
 
-def _skip_logged_exception(record: logging.LogRecord) -> bool:
+def skip_logged_exception(record: logging.LogRecord) -> bool:
     # Starlette re-raises after the 500 handler, and Uvicorn would log the traceback again.
     return not (
         record.exc_info and getattr(record.exc_info[1], "problem_logged", False)
@@ -194,7 +159,7 @@ def add_problem_details(app: FastAPI) -> None:
     app.exception_handler(RequestValidationError)(_validation_problem)
     app.exception_handler(HTTPException)(_http_problem)
     app.exception_handler(Exception)(_unexpected_problem)
-    logging.getLogger("uvicorn.error").addFilter(_skip_logged_exception)
+    logging.getLogger("uvicorn.error").addFilter(skip_logged_exception)
     build_openapi = app.openapi
     problems = models_json_schema(
         [(Problem, "serialization"), (ValidationProblem, "serialization")],

@@ -1,42 +1,38 @@
-from zoneinfo import ZoneInfo
+import threading
+from datetime import UTC, datetime, timedelta
 
-import pytest
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 
-from app.main import create_app
-from app.scheduler.settings import SchedulerSettings
-
-
-def test_the_lifespan_runs_one_scheduler_that_stops_with_it(app, logs):
-    with TestClient(app):
-        scheduler = app.state.scheduler
-        assert isinstance(scheduler, AsyncIOScheduler)
-        assert scheduler.running
-        assert scheduler.get_jobs() == []  # the baseline declares no job
-    assert not scheduler.running
-    events = [
-        (record["event"], record.get("jobs"))
-        for record in logs()
-        if record["logger"] == "app.scheduler.lifespan"
-    ]
-    assert events == [("scheduler started", []), ("scheduler stopped", None)]
+from app.scheduler.jobs import register_jobs
+from app.scheduler.lifespan import SchedulerDep
 
 
-def test_the_scheduler_zone_defaults_to_utc_and_follows_scheduler_timezone(
-    settings, monkeypatch
+def test_the_registered_jobs_run_on_one_scheduler_that_stops_with_the_application(
+    app, logs
 ):
-    assert SchedulerSettings().timezone == ZoneInfo("UTC")
-    monkeypatch.setenv("SCHEDULER_TIMEZONE", "Europe/London")
-    app = create_app(settings)
+    ran = threading.Event()
+    schedulers = []
+
+    def register(scheduler: SchedulerDep) -> None:
+        schedulers.append(scheduler)
+        scheduler.add_job(ran.set)
+
+    app.dependency_overrides[register_jobs] = register
     with TestClient(app):
-        assert app.state.scheduler.timezone == ZoneInfo("Europe/London")
-    app.state.engine.dispose()
-    app.state.read_engine.dispose()
+        assert ran.wait(timeout=5)
+        (scheduler,) = schedulers
+        assert scheduler.running
+    assert not scheduler.running
+    assert [r["event"] for r in logs()].count("scheduler started") == 1
 
 
-def test_an_unknown_zone_stops_create_app(settings, monkeypatch):
-    monkeypatch.setenv("SCHEDULER_TIMEZONE", "Europe/Londn")
-    with pytest.raises(ValidationError, match="timezone"):
-        create_app(settings)
+def test_a_run_a_few_seconds_late_still_happens(app):
+    ran = threading.Event()
+
+    def register(scheduler: SchedulerDep) -> None:
+        late = datetime.now(UTC) - timedelta(seconds=5)
+        scheduler.add_job(ran.set, "date", run_date=late)
+
+    app.dependency_overrides[register_jobs] = register
+    with TestClient(app):
+        assert ran.wait(timeout=5)

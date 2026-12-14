@@ -11,7 +11,18 @@
     "PostToolUse": [
       {
         "matcher": "Edit|Write",
-        "hooks": [{ "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/workflows-changed.sh" }]
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Edit(/.github/**)",
+            "command": "task --dir \"$CLAUDE_PROJECT_DIR\" actions:lock check:workflows >&2 || exit 2"
+          },
+          {
+            "type": "command",
+            "if": "Write(/.github/**)",
+            "command": "task --dir \"$CLAUDE_PROJECT_DIR\" actions:lock check:workflows >&2 || exit 2"
+          }
+        ]
       }
     ]
   }

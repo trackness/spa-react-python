@@ -1,12 +1,5 @@
-dist
-coverage
-test-results
-.tanstack
-.vitest
 src/client
 src/routeTree.gen.ts
 openapi.json
 pnpm-lock.yaml
 src/project.ts
-index.html
-playwright-report

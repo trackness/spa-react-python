@@ -10,12 +10,12 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Any
 
 import httpx2
 import pytest
@@ -35,24 +35,20 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from app.db import create_engine_for
+from app.db import get_engine, get_session_factory
 from app.logging import configure_logging
 from app.main import create_app
-from app.settings import Settings
+from app.settings import Settings, get_settings
 
 BACKEND = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(autouse=True)
 def isolated_environment(monkeypatch):
-    for name, field in Settings.model_fields.items():
-        monkeypatch.delenv(str(field.validation_alias or name).upper(), raising=False)
-    for name in [
-        name for name in os.environ if name.startswith(("OTEL_", "FRONTEND_OTEL_"))
-    ]:
-        monkeypatch.delenv(name)
-    for name in [name for name in os.environ if name.startswith("SCHEDULER_")]:
-        monkeypatch.delenv(name)
+    settings = {name.upper() for name in Settings.model_fields}
+    for name in list(os.environ):
+        if name in settings or name.startswith(("OTEL_", "FRONTEND_OTEL_", "UVICORN_")):
+            monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)
@@ -68,31 +64,40 @@ def restored_logging():
 
 
 @pytest.fixture
-def settings(tmp_path):
-    return Settings(database_path=tmp_path / "app.db")
+def settings(tmp_path, monkeypatch):
+    # Off a developer's backend/.env.
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "app.db"))
+    get_settings.cache_clear()
+    yield get_settings()
+    get_settings.cache_clear()
 
 
 @pytest.fixture
 def alembic_config(settings):
-    engine = create_engine_for(settings)
-    with engine.connect() as connection:
-        config = Config(toml_file=BACKEND / "pyproject.toml")
-        config.attributes["connection"] = connection
-        yield config
-    engine.dispose()
+    return Config(toml_file=BACKEND / "pyproject.toml")
 
 
 @pytest.fixture
-def app(settings, alembic_config):
+def app(alembic_config):
     command.upgrade(alembic_config, "head")
-    app = create_app(settings)
-    yield app
-    app.state.engine.dispose()
-    app.state.read_engine.dispose()
+    return create_app()
 
 
 @pytest.fixture
-def sessions(app, monkeypatch):
+def engine(app, settings):
+    """An engine of the test's own, on the application's database."""
+    with get_engine(settings) as engine:
+        yield engine
+
+
+@pytest.fixture
+def session_factory(engine):
+    return get_session_factory(engine)
+
+
+@pytest.fixture
+def sessions(monkeypatch):
     seen = SimpleNamespace(begun=[], closed=[], on_event_loop=0)
 
     def record_begin(session, transaction, connection):
@@ -101,8 +106,7 @@ def sessions(app, monkeypatch):
             asyncio.get_running_loop()
             seen.on_event_loop += 1
 
-    for factory in (app.state.session_factory, app.state.read_session_factory):
-        event.listen(factory, "after_begin", record_begin)
+    event.listen(Session, "after_begin", record_begin)
 
     close = Session.close
 
@@ -112,13 +116,14 @@ def sessions(app, monkeypatch):
 
     # SQLAlchemy has no session close event.
     monkeypatch.setattr(Session, "close", record_close)
-    return seen
+    yield seen
+    event.remove(Session, "after_begin", record_begin)
 
 
 @pytest.fixture
-def logs(app):
+def logs(app, settings):
     stream = io.StringIO()
-    configure_logging(app.state.settings.log_level, stream)
+    configure_logging(settings.log_level, stream)
     return lambda: [json.loads(line) for line in stream.getvalue().splitlines()]
 
 
@@ -129,7 +134,7 @@ def client(app):
 
 
 @pytest.fixture
-def launcher_env(tmp_path) -> Callable[..., dict[str, str]]:
+def server_env(tmp_path) -> Callable[..., dict[str, str]]:
     # PYTHON_DOTENV_DISABLED keeps every started process off a developer's backend/.env.
     def build(**overrides: str) -> dict[str, str]:
         return {
@@ -143,13 +148,13 @@ def launcher_env(tmp_path) -> Callable[..., dict[str, str]]:
 
 
 @pytest.fixture
-def run_module() -> Callable[..., subprocess.CompletedProcess[bytes]]:
+def run_module(server_env) -> Callable[..., subprocess.CompletedProcess[bytes]]:
     def run(
-        module: str, env: Mapping[str, str], stdin: bytes = b""
+        module: str, stdin: bytes = b"", **env: str
     ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [sys.executable, "-m", module],
-            env={**env, "PYTHON_DOTENV_DISABLED": "1"},
+            env=server_env(**env),
             input=stdin,
             capture_output=True,
             timeout=60,
@@ -160,7 +165,7 @@ def run_module() -> Callable[..., subprocess.CompletedProcess[bytes]]:
 
 
 @dataclass
-class Launched:
+class Server:
     url: str
     process: subprocess.Popen[bytes]
     log: Path
@@ -172,50 +177,65 @@ class Launched:
 
 
 @pytest.fixture
-def launcher(launcher_env, tmp_path):
-    started: list[Launched] = []
+def start_server(server_env, tmp_path):
+    started: list[Server] = []
 
-    def start(*args: str, host: str = "127.0.0.1", **env: str) -> Launched:
-        family = socket.AF_INET6 if ":" in host else socket.AF_INET
-        with socket.socket(family) as probe:
-            probe.bind((host, 0))
-            port = probe.getsockname()[1]
-        log = tmp_path / f"launcher-{len(started)}.log"
-        with log.open("wb") as sink:
+    def start(
+        *args: str,
+        app: str = "app.main:create_app",
+        **env: str,
+    ) -> Server:
+        log = tmp_path / f"server-{len(started)}.log"
+        # Uvicorn gets the open socket: another process could take a port that is only chosen here.
+        with (
+            socket.create_server(("127.0.0.1", 0)) as listener,
+            log.open("wb") as sink,
+        ):
+            port = listener.getsockname()[1]
             process = subprocess.Popen(
-                [sys.executable, "-m", "app.launcher", *args],
-                cwd=tmp_path,
-                env=launcher_env(HOST=host, PORT=str(port), **env),
+                [
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    app,
+                    "--factory",
+                    "--reset-contextvars",
+                    "--log-config",
+                    "log_config.json",
+                    "--fd",
+                    str(listener.fileno()),
+                    *args,
+                ],
+                cwd=BACKEND,
+                env=server_env(**env),
+                pass_fds=[listener.fileno()],
                 stdout=sink,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
-        launched = Launched(
-            f"http://{f'[{host}]' if ':' in host else host}:{port}", process, log
-        )
-        started.append(launched)
+        server = Server(f"http://127.0.0.1:{port}", process, log)
+        started.append(server)
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             assert process.poll() is None, log.read_text()
             with contextlib.suppress(httpx2.TransportError):
-                if httpx2.get(f"{launched.url}/healthz").status_code == 200:
-                    return launched
+                if httpx2.get(f"{server.url}/healthz").status_code == 200:
+                    return server
             time.sleep(0.1)
-        pytest.fail(f"launcher did not answer within 20 seconds:\n{log.read_text()}")
+        pytest.fail(f"the server did not answer within 20 seconds:\n{log.read_text()}")
 
     yield start
-    for launched in started:
+    for server in started:
         # The group includes the --reload worker, which outlives a killed reloader.
         # macOS reports a group left with only an unreaped zombie as EPERM.
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(launched.process.pid, signal.SIGKILL)
-        launched.process.wait()
+            os.killpg(server.process.pid, signal.SIGKILL)
+        server.process.wait()
 
 
 @dataclass
 class OtlpRequest:
     path: str
-    headers: dict[str, str]
     message: Any
 
 
@@ -237,35 +257,20 @@ class OtlpReceiver:
                 receiver.requests.append(
                     OtlpRequest(
                         self.path,
-                        {name.lower(): value for name, value in self.headers.items()},
                         OTLP_REQUESTS[self.path].FromString(body),
                     )
                 )
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-protobuf")
-                self.send_header("Content-Length", "0")
                 self.end_headers()
 
-            def log_message(self, format: str, *args: Any) -> None:
-                pass
-
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self._server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self._server.server_port}"
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
     def shutdown(self) -> None:
         self._server.shutdown()
         self._server.server_close()
-
-    def env(self, *signals: Literal["traces", "metrics", "logs"]) -> dict[str, str]:
-        return {
-            f"OTEL_EXPORTER_OTLP_{signal.upper()}_ENDPOINT": f"{self.url}/v1/{signal}"
-            for signal in signals
-        }
-
-    def paths(self) -> set[str]:
-        return {request.path for request in self.requests}
 
     def spans(self) -> list[Any]:
         return [
@@ -277,9 +282,9 @@ class OtlpReceiver:
             for span in scope.spans
         ]
 
-    def log_records(self) -> list[tuple[str, Any]]:
+    def log_records(self) -> list[Any]:
         return [
-            (scope.scope.name, record)
+            record
             for request in self.requests
             if request.path == "/v1/logs"
             for resource in request.message.resource_logs
@@ -310,12 +315,3 @@ def otlp_receiver():
     receiver = OtlpReceiver()
     yield receiver
     receiver.shutdown()
-
-
-@pytest.fixture
-def black_hole():
-    # Listening without accepting leaves a client connected and waiting for an answer.
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen(64)
-        yield f"http://127.0.0.1:{listener.getsockname()[1]}"
