@@ -322,7 +322,7 @@ The launcher runs exactly one Uvicorn process, because the OpenTelemetry Prometh
 
 The container always writes JSON lines to stdout; read them with `docker compose logs app` (`-f` to follow). A line written during a request carries its trace as `otelTraceID` and `otelSpanID`, which are `0` elsewhere.
 
-Over OTLP the same records arrive with their fields as attributes. An unhandled exception arrives twice in its trace: as FastAPI's own record and as the application's `unhandled exception`. If you also collect the container's output into the same backend, every record is stored twice: choose one.
+Over OTLP the same records arrive with their fields as attributes. An unhandled exception is the one difference: FastAPI exports its own record of it, `Unhandled exception in FastAPI request`, and the application's `unhandled exception` line, with the same trace, stays on stdout. If you also collect the container's output into the same backend, every record is stored twice: choose one.
 
 ### Sensitive data
 

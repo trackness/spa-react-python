@@ -4,6 +4,7 @@ FastAPI records requests and adds an OTLP exporter for each signal that the stan
 variables name an endpoint for. This adds what it leaves to the application.
 """
 
+import logging
 import os
 
 import httpx2
@@ -13,6 +14,7 @@ from opentelemetry.context import Context
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
 from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.trace import Span, SpanProcessor, TracerProvider
@@ -20,6 +22,7 @@ from prometheus_client import make_asgi_app
 from sqlalchemy import Engine
 
 from app.logging import redact_query, redact_url
+from app.problems import skip_logged_exception
 from app.project import PROJECT_SLUG
 
 URL_ATTRIBUTES = {
@@ -62,5 +65,9 @@ def add_telemetry(
     app.mount("/metrics", make_asgi_app())
 
     LoggingInstrumentor().instrument(inject_trace_context=True)
+    # FastAPI exports unhandled exceptions itself. Its "logs" setting would also turn off the log exporter.
+    for handler in logging.getLogger().handlers:
+        if isinstance(handler, LoggingHandler):
+            handler.addFilter(skip_logged_exception)
     SQLAlchemyInstrumentor().instrument(engines=engines)
     HTTPX2ClientInstrumentor.instrument_client(http_client)

@@ -54,9 +54,16 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
         == created.trace_id.hex()
         == spans["GET /api/test/log"].trace_id.hex()
     )
-    failure = logs["unhandled exception"]
+    (failure,) = [
+        record
+        for _, record in otlp_receiver.log_records()
+        if otlp_receiver.attributes(record.attributes).get("exception.message")
+        == "boom"
+    ]
     assert failure.trace_id == spans["GET /api/test/error"].trace_id
-    assert otlp_receiver.attributes(failure.attributes)["exception.message"] == "boom"
+    (line,) = [line for line in stdout if "boom" in line.get("exception", "")]
+    assert line["event"] == "unhandled exception"
+    assert line["otelTraceID"] == failure.trace_id.hex()
 
     assert {"http.server.request.duration", "db.client.connection.count"} <= (
         otlp_receiver.metric_names()

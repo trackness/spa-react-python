@@ -177,13 +177,13 @@ async def _http_problem(request: Request, exc: HTTPException) -> Response:
 
 
 async def _unexpected_problem(request: Request, exc: Exception) -> JSONResponse:
-    structlog.get_logger(__name__).error("unhandled exception", exc_info=exc)
     # Exceptions cannot be weakly referenced, so the mark is an attribute.
     exc.problem_logged = True  # ty: ignore[missing-attribute]
+    structlog.get_logger(__name__).error("unhandled exception", exc_info=exc)
     return problem(500)
 
 
-def _skip_logged_exception(record: logging.LogRecord) -> bool:
+def skip_logged_exception(record: logging.LogRecord) -> bool:
     # Starlette re-raises after the 500 handler, and Uvicorn would log the traceback again.
     return not (
         record.exc_info and getattr(record.exc_info[1], "problem_logged", False)
@@ -194,7 +194,7 @@ def add_problem_details(app: FastAPI) -> None:
     app.exception_handler(RequestValidationError)(_validation_problem)
     app.exception_handler(HTTPException)(_http_problem)
     app.exception_handler(Exception)(_unexpected_problem)
-    logging.getLogger("uvicorn.error").addFilter(_skip_logged_exception)
+    logging.getLogger("uvicorn.error").addFilter(skip_logged_exception)
     build_openapi = app.openapi
     problems = models_json_schema(
         [(Problem, "serialization"), (ValidationProblem, "serialization")],
