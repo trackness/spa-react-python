@@ -320,11 +320,11 @@ The launcher runs exactly one Uvicorn process, because the OpenTelemetry Prometh
 
 The container always writes JSON lines to stdout; read them with `docker compose logs app` (`-f` to follow). A line written during a request carries its trace as `otelTraceID` and `otelSpanID`, which are `0` elsewhere.
 
-Over OTLP the same records arrive with their fields as attributes, with two differences. FastAPI exports its own record of an unhandled exception, `Unhandled exception in FastAPI request`, and the application's `unhandled exception` line, with the same trace and bound fields, stays on stdout. A failed export is reported on stdout only. If you also collect the container's output into the same backend, every record is stored twice: choose one.
+Over OTLP the same records arrive with their fields as attributes, with two differences. FastAPI exports its own record of an unhandled exception in an HTTP request, `Unhandled exception in FastAPI request`, and the application's `unhandled exception` line, with the same trace and bound fields, stays on stdout. Fields bound inside a `def` handler are on neither: it runs in a thread with its own copy of the context. A failed export is reported on stdout only. If you also collect the container's output into the same backend, every record is stored twice: choose one.
 
 ### Sensitive data
 
-Sign-in parameters (`code`, `state`, tokens and `client_secret`) and the keys of signed URLs are redacted from the URLs in spans, the access log, WebSocket connections included, and the log of outbound requests before they leave the application. The list is `SENSITIVE_QUERY_PARAMETERS` in `backend/app/logging.py`. For anything else, OpenTelemetry's [guidance](https://opentelemetry.io/docs/security/handling-sensitive-data/) is not to collect it, or to redact it in a Collector. For example, to redact an `email` parameter:
+Sign-in parameters (`code`, `state`, tokens and `client_secret`) and the keys of signed URLs are redacted from the URLs in spans, the access log, WebSocket connections included, and the log of outbound requests before they leave the application. The list is `SENSITIVE_QUERY_PARAMETERS` in `backend/app/logging.py`. Exception messages are not redacted, and httpx2's `raise_for_status()` puts the full URL in its message. For anything else, OpenTelemetry's [guidance](https://opentelemetry.io/docs/security/handling-sensitive-data/) is not to collect it, or to redact it in a Collector. For example, to redact an `email` parameter:
 
 ```yaml
 processors:
