@@ -40,7 +40,8 @@ async def write_plain_log() -> None:
 
 
 @router.get("/error")
-def error() -> None:
+async def error() -> None:
+    structlog.contextvars.bind_contextvars(tenant="t1")
     raise ValueError("boom")
 
 

@@ -23,8 +23,8 @@ def settings(settings, tmp_path):
 
 @pytest.mark.parametrize(
     "path",
-    ["/", "/nested/route", "/owners/ada.lovelace"],
-    ids=["root", "nested", "dotted"],
+    ["/", "/nested/route", "/owners/ada.lovelace", "/assets/gone"],
+    ids=["root", "nested", "dotted", "under-assets"],
 )
 def test_navigations_get_the_entry_html_with_no_cache(client, path):
     response = client.get(path, headers=HTML)

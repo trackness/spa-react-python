@@ -25,7 +25,6 @@ The repository is the application. The template is layered on top of it in two w
 - [Task](https://taskfile.dev/)
 - [uv](https://docs.astral.sh/uv/)
 - The GitHub CLI, [gh](https://cli.github.com/), signed in.
-- [jq](https://jqlang.org/), only for `task template:test`.
 
 ## Path 1: from a clone of the template
 
@@ -56,7 +55,6 @@ Before writing anything, init refuses to run, and changes nothing, if the workin
 - through `gh`, posts the ruleset in `.github/required-checks.json` (see [Required checks](#required-checks)); GitHub Free allows this only for a public repository; for a private one, init says so and carries on;
 - through `gh`, posts the policy in `.github/lockfile-policy.json`, so workflows run only with their actions locked in `.github/workflows/actions.lock`;
 - through `gh`, turns on Dependabot alerts and security updates, private repository or not;
-- closes the open Dependabot pull requests that touch `initializer/`, and no others, because their directory is gone;
 - commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
 
 When a `gh` or `git` step fails, init says which one and prints the commands that finish the job, then carries on with the steps that do not depend on it. A refusal before writing leaves the tree as it was. A run that fails while writing stops with an error and leaves what it wrote, with `initializer/` already removed: `git reset --hard && git clean -fd` undoes the partial write, and `task init` can then run again.
@@ -302,7 +300,7 @@ These are OpenTelemetry's standard variables, read by its libraries: see its [ex
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | The base URL for every signal; `/v1/traces`, `/v1/metrics` and `/v1/logs` are appended. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, and the same for `METRICS` and `LOGS`, is the full URL for one signal. |
 | `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | `otlp` | `none` stops the export of that signal. Use no other value. |
 | `OTEL_SERVICE_NAME` | `spa-react-python` | The backend's service name; the browser's is the same with `-web` added, so a trace shows which side each span ran on. A `service.name` in `OTEL_RESOURCE_ATTRIBUTES` works too. |
-| `OTEL_EXPORTER_OTLP_TIMEOUT` | `3` | Seconds one export may take. A Collector that accepts connections and never answers delays a stop by several times this. If that outlasts `stop_grace_period`, Docker kills the container, and only unsent telemetry is lost. |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | `3` | Seconds one export may take. A Collector that is down, or accepts connections and never answers, delays a stop by several times this. If that outlasts `stop_grace_period`, Docker kills the container, and only unsent telemetry is lost. |
 | `OTEL_SEMCONV_STABILITY_OPT_IN` | `http,database` | Gives spans OpenTelemetry's current attribute names, such as `db.query.text`. |
 
 **Do not set `OTEL_METRICS_EXPORTER=prometheus`.** `/metrics` is always on and needs no variable. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, any value but `otlp` or `none` stops the export of traces and logs as well. So does a protocol other than `http/protobuf`, or an endpoint without `http://` or `https://`. The application starts all the same and logs `FastAPI automatic telemetry configuration failed` with the reason.
@@ -322,11 +320,11 @@ The launcher runs exactly one Uvicorn process, because the OpenTelemetry Prometh
 
 The container always writes JSON lines to stdout; read them with `docker compose logs app` (`-f` to follow). A line written during a request carries its trace as `otelTraceID` and `otelSpanID`, which are `0` elsewhere.
 
-Over OTLP the same records arrive with their fields as attributes. An unhandled exception is the one difference: FastAPI exports its own record of it, `Unhandled exception in FastAPI request`, and the application's `unhandled exception` line, with the same trace, stays on stdout. If you also collect the container's output into the same backend, every record is stored twice: choose one.
+Over OTLP the same records arrive with their fields as attributes, with two differences. FastAPI exports its own record of an unhandled exception, `Unhandled exception in FastAPI request`, and the application's `unhandled exception` line, with the same trace and bound fields, stays on stdout. A failed export is reported on stdout only. If you also collect the container's output into the same backend, every record is stored twice: choose one.
 
 ### Sensitive data
 
-Sign-in parameters (`code`, `state`, tokens and `client_secret`) and the keys of signed URLs are redacted from the URLs in spans, the access log and the log of outbound requests before they leave the application. The list is `SENSITIVE_QUERY_PARAMETERS` in `backend/app/logging.py`. For anything else, OpenTelemetry's [guidance](https://opentelemetry.io/docs/security/handling-sensitive-data/) is not to collect it, or to redact it in a Collector. For example, to redact an `email` parameter:
+Sign-in parameters (`code`, `state`, tokens and `client_secret`) and the keys of signed URLs are redacted from the URLs in spans, the access log, WebSocket connections included, and the log of outbound requests before they leave the application. The list is `SENSITIVE_QUERY_PARAMETERS` in `backend/app/logging.py`. For anything else, OpenTelemetry's [guidance](https://opentelemetry.io/docs/security/handling-sensitive-data/) is not to collect it, or to redact it in a Collector. For example, to redact an `email` parameter:
 
 ```yaml
 processors:
@@ -444,7 +442,7 @@ When GitHub refuses the merge, for example because of a conflict with `main` or 
 
 The job merges only the head commit that was checked. A commit that someone with write access pushes onto that branch merges with the update once the checks pass, with no review, so push such a fix as a separate pull request if it should be reviewed.
 
-If a check fails for a reason that has nothing to do with the update, re-run the failed jobs, and the `auto-merge` job runs after them. Otherwise the pull request waits until Dependabot next rebases it.
+If a check, or the merge itself, fails for a reason that has nothing to do with the update, re-run the failed jobs, and the `auto-merge` job runs after them. Otherwise the pull request waits until Dependabot next rebases it.
 
 ### Required checks
 

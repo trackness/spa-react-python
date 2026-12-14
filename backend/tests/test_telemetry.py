@@ -61,6 +61,7 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
         == "boom"
     ]
     assert failure.trace_id == spans["GET /api/test/error"].trace_id
+    assert otlp_receiver.attributes(failure.attributes)["tenant"] == "t1"
     (line,) = [line for line in stdout if "boom" in line.get("exception", "")]
     assert line["event"] == "unhandled exception"
     assert line["otelTraceID"] == failure.trace_id.hex()
@@ -113,12 +114,20 @@ def test_sign_in_parameters_never_leave_the_application(
     )
     secrets = "code=SENTINEL&state=SENTINEL&AWSAccessKeyId=SENTINEL&keep=1"
     httpx2.get(f"{launched.url}/healthz?{secrets}")
-    httpx2.get(f"{launched.url}/healthz%3Faccess_token=ENCODED")
+    httpx2.get(f"{launched.url}/healthz%3Faccess_token=SENTINEL")
+    handshake = {
+        "Connection": "Upgrade",
+        "Upgrade": "websocket",
+        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+        "Sec-WebSocket-Version": "13",
+    }
+    refused = httpx2.get(f"{launched.url}/ws?{secrets}", headers=handshake)
+    assert refused.status_code == 403
     httpx2.get(
         f"{launched.url}/api/test/outbound",
         headers={"url": f"{launched.url}/healthz?{secrets}"},
     )
-    launched.stop()
+    stdout = launched.stop()
     attributes = [
         otlp_receiver.attributes(span.attributes) for span in otlp_receiver.spans()
     ]
@@ -135,3 +144,15 @@ def test_sign_in_parameters_never_leave_the_application(
         for request in otlp_receiver.requests
         if b"SENTINEL" in request.message.SerializeToString()
     ]
+    assert [line for line in stdout if '"WebSocket /ws?' in line["event"]]
+    assert not [line for line in stdout if "SENTINEL" in str(line)]
+
+
+def test_the_server_stops_when_nothing_listens_at_the_endpoint(telemetry_app):
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))
+        launched = telemetry_app(
+            OTEL_EXPORTER_OTLP_ENDPOINT=f"http://127.0.0.1:{closed.getsockname()[1]}"
+        )
+        stdout = launched.stop()
+    assert [line for line in stdout if "opentelemetry.exporter" in line["logger"]]

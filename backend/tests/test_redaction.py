@@ -34,7 +34,16 @@ def test_redact_url_keeps_the_path_and_the_order():
         redact_url("/auth/callback?state=s&code=c&next=/")
         == "/auth/callback?state=REDACTED&code=REDACTED&next=/"
     )
-    assert redact_url("https://idp.test/token") == "https://idp.test/token"
+    assert redact_url("https://idp.test/a%20token") == "https://idp.test/a%20token"
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["/x%3Fcode=abc&keep=1", "/x%3fcode%3Dabc%26keep%3D1", "/x%3Fcode=abc?keep=1"],
+)
+def test_redact_url_finds_parameters_after_an_encoded_question_mark(url):
+    assert redact_url(url).startswith("/x?code=REDACTED")
+    assert redact_url(url).endswith("keep=1")
 
 
 def test_the_access_log_through_the_launcher_redacts_code_and_state(launcher):

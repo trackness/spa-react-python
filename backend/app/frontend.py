@@ -13,7 +13,9 @@ def not_reserved(request: Request) -> None:
 
 def revalidate(request: Request, response: Response) -> None:
     """Have browsers check for a new build on every load; only Vite's hashed files under /assets/ never change."""
-    if not request.url.path.startswith("/assets/"):
+    # A navigation gets the entry HTML under /assets/ too.
+    navigation = "text/html" in request.headers.get("accept", "")
+    if navigation or not request.url.path.startswith("/assets/"):
         response.headers["Cache-Control"] = "no-cache"
 
 

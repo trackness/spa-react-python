@@ -28,8 +28,8 @@ def isolated_git(monkeypatch, tmp_path_factory):
 
 
 # logs its arguments on one line, then the --input file's contents; FAKE_GH_STDERR and FAKE_GH_STATUS set how it answers,
-# and FAKE_GH_FAIL_ON (such as "pr close") fails only that subcommand, with FAKE_GH_STDERR;
-# `api user` prints FAKE_GH_LOGIN, `pr list` prints the numbers in FAKE_GH_PRS, and `repo create <o>/<r> ...` prints the
+# and FAKE_GH_FAIL_ON (such as "repo create") fails only that subcommand, with FAKE_GH_STDERR;
+# `api user` prints FAKE_GH_LOGIN, and `repo create <o>/<r> ...` prints the
 # repository's URL, clones FAKE_GH_TEMPLATE_CLONE_SOURCE into ./<r> with origin https://github.com/<o>/<r>.git and,
 # if FAKE_GH_REMOTE (a local bare repository) is set, that as its push URL; the read-back of
 # `api repos/<o>/<r>/automated-security-fixes` prints FAKE_GH_SECURITY_UPDATES, true by default
@@ -38,7 +38,6 @@ printf '%s\n' "$*" >> {log}
 case "$1 $2" in "$FAKE_GH_FAIL_ON") printf '%s' "$FAKE_GH_STDERR" >&2; exit 1 ;; esac
 case "$1 $2" in
   "api user") printf '%s\n' "$FAKE_GH_LOGIN" ;;
-  "pr list") printf '%s\n' $FAKE_GH_PRS ;;
   "api repos/"*"/automated-security-fixes") printf '%s\n' "${{FAKE_GH_SECURITY_UPDATES:-true}}" ;;
   "repo create")
     printf 'https://github.com/%s\n' "$3"

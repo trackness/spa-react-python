@@ -186,23 +186,21 @@ def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
     return redact(said or f"{command[0]} exited with status {result.returncode}"), result.stdout.decode(errors="replace")
 
 
-def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[str] | None:
-    """Run steps in cwd in order and return what each printed; at the first failure say which and why, print it, the steps after it and later, and return None."""
+def run_steps(cwd: Path, steps: Sequence[Sequence[str]]) -> list[str] | None:
+    """Run steps in cwd in order and return what each printed; at the first failure say which and why, print it and the steps after it, and return None."""
     outputs = []
     for index, command in enumerate(steps):
         reason, output = attempt(cwd, command)
         if reason is not None:
-            print(f"`{shlex.join(command)}` failed ({reason}); to finish, run these in {cwd}, in order:", *map(shlex.join, steps[index:]), *later, sep="\n")
+            print(f"`{shlex.join(command)}` failed ({reason}); to finish, run these in {cwd}, in order:", *map(shlex.join, steps[index:]), sep="\n")
             return None
         outputs.append(output)
     return outputs
 
 
 def publish_in_place(root: Path, owner: str, repo: str) -> None:
-    """Require the checks and the lockfile, turn on Dependabot alerts and security updates, close the Dependabot pull requests for initializer/, then commit and push what init changed; a failure stops only the steps that depend on it."""
+    """Require the checks and the lockfile, turn on Dependabot alerts and security updates, then commit and push what init changed; a failure stops only the steps that depend on it."""
     full = f"{owner}/{repo}"
-    initializer_prs = '.[] | select(any(.files[].path; startswith("initializer/"))) | .number'
-    listing = ["gh", "pr", "list", "--repo", full, "--author", "app/dependabot", "--state", "open", "--json", "number,files", "--jq", initializer_prs]
     # posts the ruleset requiring the project's checks on the default branch
     if run_steps(root, [["gh", "api", f"repos/{full}/rulesets", "--input", ".github/required-checks.json"]]) is not None:
         print("The default branch now requires the project's checks to pass before a merge, and repository admins can bypass that.")
@@ -213,11 +211,6 @@ def publish_in_place(root: Path, owner: str, repo: str) -> None:
     enabled = run_steps(root, [["gh", "api", "-X", "PUT", f"repos/{full}/vulnerability-alerts"], turn_on, ["gh", "api", f"repos/{full}/automated-security-fixes", "--jq", ".enabled"]])
     if enabled is not None:
         print("Dependabot alerts and security updates are on." if enabled[2].strip() == "true" else f"Dependabot security updates still read as off; turn them on with `{shlex.join(turn_on)}`.")
-    # their directory is gone after init; every other Dependabot pull request is a real update for the application, and Dependabot rebases it
-    listed = run_steps(root, [listing], f"gh pr close <number> --repo {full}  # each number it printed")
-    closed = [number for number in (listed[0].split() if listed else []) if run_steps(root, [["gh", "pr", "close", number, "--repo", full]]) is not None]
-    if closed:
-        print(f"Closed the Dependabot pull requests for initializer/ {', '.join(f'#{number}' for number in closed)}.")
     # the tree was clean before init, so everything it stages is what init changed
     if run_steps(root, [["git", "add", "-A"], ["git", "commit", "-m", "feat: initial application"], ["git", "push", "-u", "origin", "HEAD"]]) is not None:
         print("Committed the initialization and pushed it to origin.")

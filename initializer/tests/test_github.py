@@ -2,7 +2,6 @@ import io
 import os
 import shlex
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -16,8 +15,6 @@ FULL = f"{EXAMPLE_OWNER}/{EXAMPLE_REPO}"  # the owner and repository parse_origi
 RULESET = f"api repos/{FULL}/rulesets --input .github/required-checks.json"
 POLICY = f"api repos/{FULL}/actions/policies --input .github/lockfile-policy.json"
 DEPENDABOT = f"api -X PUT repos/{FULL}/vulnerability-alerts\napi -X PUT repos/{FULL}/automated-security-fixes\napi repos/{FULL}/automated-security-fixes --jq .enabled\n"
-INITIALIZER_PRS = '.[] | select(any(.files[].path; startswith("initializer/"))) | .number'
-LISTING = f"pr list --repo {FULL} --author app/dependabot --state open --json number,files --jq {INITIALIZER_PRS}"
 
 
 def bare(path: Path) -> Path:
@@ -43,38 +40,15 @@ def clone_of_github(checkout: Path, tmp_path: Path, log: Path) -> Path:
     return remote
 
 
-def test_the_listing_selects_only_the_pull_requests_that_touch_initializer():
-    # gh evaluates --jq itself, so the fake cannot; jq runs the same filter over what gh pr list --json number,files returns
-    prs = '[{"number": 3, "files": [{"path": "initializer/uv.lock"}]}, {"number": 5, "files": [{"path": "backend/uv.lock"}, {"path": "frontend/package.json"}]}, {"number": 7, "files": [{"path": "backend/uv.lock"}, {"path": "initializer/pyproject.toml"}]}]'
-    assert subprocess.run(["jq", INITIALIZER_PRS], input=prs, capture_output=True, text=True, check=True).stdout == "3\n7\n"
-
-
-def test_in_place_closes_the_initializer_dependabot_pull_requests_then_commits_and_pushes(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
+def test_in_place_sets_up_the_repository_then_commits_and_pushes(make_checkout, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
     expected = initialized(checkout, derive(EXAMPLE_OWNER, EXAMPLE_REPO))
-    monkeypatch.setenv("FAKE_GH_PRS", "3 7")  # what the listing prints: the pull requests that touch initializer/
     assert main([], root=checkout) == 0
-    assert "Closed the Dependabot pull requests for initializer/ #3, #7." in capsys.readouterr().out
     log = fake_gh.read_text(encoding="utf-8")
-    assert log.startswith(f"{RULESET}\n")
-    assert log.endswith(f"\n{LISTING}\npr close 3 --repo {FULL}\npr close 7 --repo {FULL}\npush\n")
+    assert log.startswith(f"{RULESET}\n") and log.endswith(f"\n{DEPENDABOT}push\n")
     assert git(remote, "log", "--format=%s", "main") == "feat: initial application\nchore: copy template checkout\n"
     assert pushed(remote, tmp_path) == expected
-
-
-def test_in_place_a_failed_close_says_why_and_carries_on(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
-    checkout = make_checkout(APP_ORIGIN)
-    remote = clone_of_github(checkout, tmp_path, fake_gh)
-    monkeypatch.setenv("FAKE_GH_PRS", "3 7")
-    monkeypatch.setenv("FAKE_GH_FAIL_ON", "pr close")
-    monkeypatch.setenv("FAKE_GH_STDERR", "GraphQL: Resource not accessible by integration (closePullRequest)\n")
-    assert main([], root=checkout) == 0
-    assert fake_gh.read_text(encoding="utf-8").endswith(f"\npr close 3 --repo {FULL}\npr close 7 --repo {FULL}\npush\n")
-    assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
-    out = capsys.readouterr().out
-    assert "Resource not accessible by integration" in out
-    assert f"gh pr close 3 --repo {FULL}" in out and f"gh pr close 7 --repo {FULL}" in out
 
 
 def test_in_place_leaves_files_init_did_not_write_out_of_the_commit(make_checkout, fake_gh, tmp_path):
@@ -103,7 +77,7 @@ def test_in_place_commits_a_written_file_that_the_person_s_own_excludes_match(ma
 def test_in_place_turns_on_dependabot_alerts_and_security_updates(make_checkout, capsys, fake_gh, tmp_path):
     clone_of_github(checkout := make_checkout(APP_ORIGIN), tmp_path, fake_gh)
     assert main([], root=checkout) == 0
-    assert f"\n{DEPENDABOT}{LISTING}\n" in fake_gh.read_text(encoding="utf-8")
+    assert f"\n{DEPENDABOT}" in fake_gh.read_text(encoding="utf-8")
     assert "Dependabot alerts and security updates are on." in capsys.readouterr().out
 
 
@@ -138,14 +112,13 @@ def test_in_place_a_refused_policy_still_turns_on_dependabot(make_checkout, monk
 def test_in_place_a_refused_ruleset_still_commits_and_pushes(make_checkout, monkeypatch, capsys, fake_gh, tmp_path):
     checkout = make_checkout(APP_ORIGIN)
     remote = clone_of_github(checkout, tmp_path, fake_gh)
-    monkeypatch.setenv("FAKE_GH_STATUS", "1")  # every gh call fails, so the pull requests are not listed either
+    monkeypatch.setenv("FAKE_GH_STATUS", "1")  # every gh call fails
     monkeypatch.setenv("FAKE_GH_STDERR", "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n")
-    monkeypatch.setenv("FAKE_GH_PRS", "3")
     assert main([], root=checkout) == 0
     assert git(remote, "log", "-1", "--format=%s", "main") == "feat: initial application\n"
-    assert fake_gh.read_text(encoding="utf-8").endswith(f"\n{LISTING}\npush\n")
+    assert fake_gh.read_text(encoding="utf-8").endswith("\npush\n")
     out = capsys.readouterr().out
-    assert f"`gh {RULESET}` failed" in out and f"`gh pr list --repo {FULL}" in out and out.count("(HTTP 403)") == 4  # the ruleset's, the policy's, Dependabot's and the list's
+    assert f"`gh {RULESET}` failed" in out and out.count("(HTTP 403)") == 3  # the ruleset's, the policy's and Dependabot's
     assert f"`gh {POLICY}` failed" in out
     assert f"`gh api -X PUT repos/{FULL}/vulnerability-alerts` failed" in out
     assert "pushed" in out

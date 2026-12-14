@@ -120,13 +120,6 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Another merge landing at the same moment makes GitHub answer "Base branch was modified"; a short wait clears it.
-          for _ in 1 2 3; do
-            if gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA"; then
-              gh workflow run release.yml
-              gh workflow run ci.yml
-              exit 0
-            fi
-            sleep 10
-          done
-          exit 1
+          gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA"
+          gh workflow run release.yml
+          gh workflow run ci.yml

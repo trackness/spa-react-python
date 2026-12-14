@@ -1,8 +1,9 @@
 import logging
 import sys
 from typing import TextIO
-from urllib.parse import unquote_plus
+from urllib.parse import unquote, unquote_plus
 
+import httpx2
 import structlog
 from structlog.typing import EventDict, WrappedLogger
 
@@ -39,24 +40,19 @@ def redact_query(query: str) -> str:
 
 def redact_url(url: str) -> str:
     path, separator, query = url.partition("?")
+    if "?" in (decoded := unquote(path)):
+        # An encoded `?` leaves the parameters in the path.
+        path = redact_url(decoded)
     return path + separator + redact_query(query)
 
 
-def _redact_argument(record: logging.LogRecord, index: int) -> bool:
-    # Another record shape passes through: an exception here would reach the code that logged.
-    if isinstance(record.args, tuple) and len(record.args) > index:
-        args = list(record.args)
-        args[index] = redact_url(str(args[index]))
-        record.args = tuple(args)
+def _redact_urls(record: logging.LogRecord) -> bool:
+    if isinstance(record.args, tuple):
+        record.args = tuple(
+            redact_url(str(arg)) if isinstance(arg, (str, httpx2.URL)) else arg
+            for arg in record.args
+        )
     return True
-
-
-def _redact_access_path(record: logging.LogRecord) -> bool:
-    return _redact_argument(record, 2)
-
-
-def _redact_request_url(record: logging.LogRecord) -> bool:
-    return _redact_argument(record, 1)
 
 
 # `exc_info` and `stack_info` are arguments of every logging call, not fields.
@@ -112,5 +108,6 @@ def configure_logging(level: str, stream: TextIO | None = None) -> None:
         )
     )
     logging.basicConfig(level=level.upper(), handlers=[handler], force=True)
-    logging.getLogger("uvicorn.access").addFilter(_redact_access_path)
-    logging.getLogger("httpx2").addFilter(_redact_request_url)
+    # Uvicorn logs the URLs of WebSockets on uvicorn.error.
+    for name in ("uvicorn.access", "uvicorn.error", "httpx2"):
+        logging.getLogger(name).addFilter(_redact_urls)

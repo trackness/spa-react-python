@@ -11,6 +11,7 @@ RUN npm install -g --allow-scripts=pnpm "pnpm@$(node -p "require('./package.json
 # A full install, which also installs the Node.js that devEngines.runtime declares; the build runs on it.
 RUN --mount=type=cache,id=pnpm,target=/var/cache/pnpm pnpm install --store-dir /var/cache/pnpm --frozen-lockfile
 COPY --link frontend/ ./
+# Vite lists only the packages in JavaScript chunks; these three reach the build through CSS.
 RUN pnpm run build && cat \
     node_modules/@fontsource-variable/geist/LICENSE \
     node_modules/tailwindcss/LICENSE \

@@ -6,8 +6,10 @@ variables name an endpoint for. This adds what it leaves to the application.
 
 import logging
 import os
+from collections.abc import MutableMapping
 
 import httpx2
+import structlog
 from fastapi import FastAPI
 from opentelemetry import metrics, trace
 from opentelemetry.context import Context
@@ -16,6 +18,13 @@ from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+from opentelemetry.instrumentation.utils import is_instrumentation_enabled
+from opentelemetry.logs import set_logger_provider
+from opentelemetry.sdk.logs import (
+    LoggerProvider,
+    LogRecordProcessor,
+    ReadWriteLogRecord,
+)
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.trace import Span, SpanProcessor, TracerProvider
 from prometheus_client import make_asgi_app
@@ -43,6 +52,22 @@ class UrlRedactor(SpanProcessor):
                 span.set_attribute(name, redact(str(value)))
 
 
+class BoundFields(LogRecordProcessor):
+    """Add the fields bound with contextvars to the records of FastAPI and other libraries, as on stdout."""
+
+    def on_emit(self, log_record: ReadWriteLogRecord) -> None:
+        attributes = log_record.log_record.attributes
+        if isinstance(attributes, MutableMapping):
+            for name, value in structlog.contextvars.get_contextvars().items():
+                attributes.setdefault(name, value)
+
+    def shutdown(self, timeout_millis: float = 30_000, **_: object) -> None:
+        pass
+
+    def force_flush(self, timeout_millis: int = 30_000) -> bool:
+        return True
+
+
 def add_telemetry(
     app: FastAPI, engines: list[Engine], http_client: httpx2.AsyncClient
 ) -> None:
@@ -64,10 +89,15 @@ def add_telemetry(
     metrics.set_meter_provider(MeterProvider(metric_readers=[PrometheusMetricReader()]))
     app.mount("/metrics", make_asgi_app())
 
+    logger_provider = LoggerProvider()
+    logger_provider.add_log_record_processor(BoundFields())
+    set_logger_provider(logger_provider)
     LoggingInstrumentor().instrument(inject_trace_context=True)
-    # FastAPI exports unhandled exceptions itself. Its "logs" setting would also turn off the log exporter.
     for handler in logging.getLogger().handlers:
         if isinstance(handler, LoggingHandler):
+            # FastAPI exports unhandled exceptions itself. Its "logs" setting would also turn off the log exporter.
             handler.addFilter(skip_logged_exception)
+            # A failed export is logged; exporting that line would fail and log again, and the server would never stop.
+            handler.addFilter(lambda record: is_instrumentation_enabled())
     SQLAlchemyInstrumentor().instrument(engines=engines)
     HTTPX2ClientInstrumentor.instrument_client(http_client)
