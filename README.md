@@ -163,9 +163,9 @@ On a stop signal the server stops accepting requests and waits up to `SHUTDOWN_D
 
 ## Reverse proxy
 
-Behind a reverse proxy, Uvicorn takes the client address and scheme from `X-Forwarded-For` and `X-Forwarded-Proto`, but only from sources listed in `FORWARDED_ALLOW_IPS`. The default trusts loopback (`127.0.0.0/8`, `::1`), the RFC 1918 networks (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) and IPv6 unique-local addresses (`fc00::/7`), which covers a proxy on the same host or Docker network.
+Behind a reverse proxy, Uvicorn takes the client address and scheme from `X-Forwarded-For` and `X-Forwarded-Proto`, but only from sources listed in `FORWARDED_ALLOW_IPS`. The default trusts loopback only (`127.0.0.1`, `::1`), as Uvicorn's own does. A proxy that reaches the application from any other address, which includes one in another container and usually one on the Docker host, is ignored until you name it: set `FORWARDED_ALLOW_IPS` in the deployment's `.env` to its address or network, for example `FORWARDED_ALLOW_IPS=172.18.0.0/16`.
 
-Any caller in an allowed network can supply forwarded information, and so claim any client address or scheme. Narrow the list to the proxy's own addresses when other hosts share those networks.
+Any caller in an allowed network can supply forwarded information, and so claim any client address or scheme. Name the proxy's own address where other hosts share its network.
 
 The value replaces the whole default: a comma-separated list of addresses and CIDR ranges trusts only those, `*` trusts every source, and an empty value (`FORWARDED_ALLOW_IPS=`) trusts none.
 
@@ -262,7 +262,7 @@ If you keep the database in a host directory instead of the named volume (see Da
 
 ### Behind a reverse proxy
 
-Point your reverse proxy at `http://<docker-host>:<HOST_PORT>`. You supply the host, domain, DNS and HTTPS. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the loopback mapping from [Running it](#running-it), a proxy on the same host uses `http://127.0.0.1:<HOST_PORT>`.
+Point your reverse proxy at `http://<docker-host>:<HOST_PORT>`. You supply the host, domain, DNS and HTTPS. Set `FORWARDED_ALLOW_IPS` to the proxy's address, or redirects use `http` and logs show the proxy as the client. See [Reverse proxy](#reverse-proxy) for the forwarded headers. With the loopback mapping from [Running it](#running-it), a proxy on the same host uses `http://127.0.0.1:<HOST_PORT>`.
 
 ## Publishing
 

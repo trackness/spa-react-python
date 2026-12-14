@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from app.settings import Settings, get_settings
 
-DEFAULT_TRUST = "127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
+DEFAULT_TRUST = "127.0.0.1,::1"
 
 
 @pytest.fixture
