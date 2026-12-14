@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,16 +44,14 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(autouse=True)
 def isolated_environment(monkeypatch):
-    for name in Settings.model_fields:
-        monkeypatch.delenv(name.upper(), raising=False)
-    for name in [
-        name for name in os.environ if name.startswith(("OTEL_", "FRONTEND_OTEL_"))
-    ]:
-        monkeypatch.delenv(name)
+    settings = {name.upper() for name in Settings.model_fields}
+    for name in list(os.environ):
+        if name in settings or name.startswith(
+            ("OTEL_", "FRONTEND_OTEL_", "SCHEDULER_")
+        ):
+            monkeypatch.delenv(name)
     # Any free port, so that no test needs the default one.
     monkeypatch.setenv("OTEL_EXPORTER_PROMETHEUS_PORT", "0")
-    for name in [name for name in os.environ if name.startswith("SCHEDULER_")]:
-        monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)
@@ -141,13 +139,13 @@ def launcher_env(tmp_path) -> Callable[..., dict[str, str]]:
 
 
 @pytest.fixture
-def run_module() -> Callable[..., subprocess.CompletedProcess[bytes]]:
+def run_module(launcher_env) -> Callable[..., subprocess.CompletedProcess[bytes]]:
     def run(
-        module: str, env: Mapping[str, str], stdin: bytes = b""
+        module: str, stdin: bytes = b"", **env: str
     ) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run(
             [sys.executable, "-m", module],
-            env={**env, "PYTHON_DOTENV_DISABLED": "1"},
+            env=launcher_env(**env),
             input=stdin,
             capture_output=True,
             timeout=60,
@@ -240,14 +238,9 @@ class OtlpReceiver:
                 )
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-protobuf")
-                self.send_header("Content-Length", "0")
                 self.end_headers()
 
-            def log_message(self, format: str, *args: Any) -> None:
-                pass
-
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self._server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self._server.server_port}"
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
@@ -265,9 +258,9 @@ class OtlpReceiver:
             for span in scope.spans
         ]
 
-    def log_records(self) -> list[tuple[str, Any]]:
+    def log_records(self) -> list[Any]:
         return [
-            (scope.scope.name, record)
+            record
             for request in self.requests
             if request.path == "/v1/logs"
             for resource in request.message.resource_logs

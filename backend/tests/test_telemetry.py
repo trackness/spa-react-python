@@ -54,9 +54,7 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
     assert spans["GET"].trace_id == spans["GET /api/test/outbound"].trace_id
     assert str(outbound["url.full"]).endswith("/healthz?Signature=REDACTED")
 
-    logs = {
-        record.body.string_value: record for _, record in otlp_receiver.log_records()
-    }
+    logs = {record.body.string_value: record for record in otlp_receiver.log_records()}
     created = logs["owner created"]
     assert otlp_receiver.attributes(created.attributes) == {
         "owner_id": 3,
@@ -70,7 +68,7 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
     )
     (failure,) = [
         record
-        for _, record in otlp_receiver.log_records()
+        for record in otlp_receiver.log_records()
         if otlp_receiver.attributes(record.attributes).get("exception.message")
         == "boom"
     ]

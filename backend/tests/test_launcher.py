@@ -1,6 +1,3 @@
-import subprocess
-import sys
-
 import httpx2
 
 LOG_KEYS = {"event", "level", "logger", "timestamp"}
@@ -23,18 +20,10 @@ def test_server_log_lines_share_the_application_shape(launcher):
     assert all(LOG_KEYS <= record.keys() for record in records)
 
 
-def test_invalid_setting_stops_the_launcher_before_serving(launcher_env, tmp_path):
-    result = subprocess.run(
-        [sys.executable, "-m", "app.launcher"],
-        cwd=tmp_path,
-        env=launcher_env(PORT="eighty"),
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+def test_invalid_setting_stops_the_launcher_before_serving(run_module):
+    result = run_module("app.launcher", PORT="eighty")
     assert result.returncode != 0
-    assert "port" in result.stderr
+    assert b"port" in result.stderr
 
 
 def test_one_process_serves_whatever_web_concurrency_says(launcher):
