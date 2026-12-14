@@ -1,7 +1,7 @@
 // A test-only fixture for the nested validation contract tests.
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
-import type { OwnerCreate } from "@/client";
+import type { OwnerCreate } from "@/client/types.gen";
 import { createOwnerMutation } from "@/client/@tanstack/react-query.gen";
 import { zOwnerCreate } from "@/client/zod.gen";
 import { Button } from "@/components/ui/button";
