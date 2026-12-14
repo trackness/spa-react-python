@@ -22,7 +22,7 @@ async def scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None]:
         yield
     finally:
         scheduler.pause()
-        in_flight = await scheduler.wait_for_runs(app.state.work_deadline)
+        in_flight = await scheduler.wait_for_runs(app.state.shutdown_deadline)
         scheduler.shutdown(wait=False)
         # shutdown only queues the real shutdown, which cancels the runs still in flight; waiting, at most 1 s, lets them unwind so their errors are logged before this returns.
         await scheduler.wait_for_runs(time.monotonic() + 1)

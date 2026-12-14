@@ -1,13 +1,11 @@
 import logging
 import sys
-from collections.abc import Sequence
 from typing import TextIO
 from urllib.parse import unquote_plus
 
 import structlog
-from structlog.typing import Processor
+from structlog.typing import EventDict, WrappedLogger
 
-HANDLER_NAME = "app"
 SENSITIVE_QUERY_PARAMETERS = frozenset(
     {
         "code",
@@ -17,6 +15,14 @@ SENSITIVE_QUERY_PARAMETERS = frozenset(
         "access_token",
         "refresh_token",
         "client_secret",
+        # The keys of signed URLs that OpenTelemetry's HTTP conventions list.
+        "AWSAccessKeyId",
+        "Signature",
+        "X-Amz-Credential",
+        "X-Amz-Security-Token",
+        "X-Amz-Signature",
+        "X-Goog-Signature",
+        "sig",
     }
 )
 
@@ -53,28 +59,33 @@ def _redact_request_url(record: logging.LogRecord) -> bool:
     return _redact_argument(record, 1)
 
 
-def configure_logging(
-    level: str,
-    stream: TextIO | None = None,
-    *,
-    processors: Sequence[Processor] = (),
-) -> None:
+# `exc_info` and `stack_info` are arguments of every logging call, not fields.
+RECORD_ATTRIBUTES = {*vars(logging.makeLogRecord({})), "message", "asctime"} - {
+    "exc_info",
+    "stack_info",
+}
+
+
+def rename_record_attributes(
+    _: WrappedLogger, __: str, event_dict: EventDict
+) -> EventDict:
+    """Let a field be called `name` or `filename`, as `name_`: `logging` raises KeyError for one its records already have."""
+    return {
+        f"{key}_" if key in RECORD_ATTRIBUTES else key: value
+        for key, value in event_dict.items()
+    }
+
+
+def configure_logging(level: str, stream: TextIO | None = None) -> None:
+    """Pass structlog's events to `logging` as ordinary records, so every handler, OpenTelemetry's included, sees one kind."""
     stream = stream if stream is not None else sys.stdout
-    shared = [
-        structlog.contextvars.merge_contextvars,
-        structlog.stdlib.add_log_level,
-        structlog.stdlib.add_logger_name,
-        structlog.processors.TimeStamper(fmt="iso", utc=True),
-        *processors,
-    ]
     structlog.configure(
         processors=[
             structlog.stdlib.filter_by_level,
-            *shared,
+            structlog.contextvars.merge_contextvars,
             structlog.stdlib.PositionalArgumentsFormatter(),
-            # Not in shared: a library record already carries its stack, and this would add the formatter's own frames.
-            structlog.processors.StackInfoRenderer(),
-            structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
+            rename_record_attributes,
+            structlog.stdlib.render_to_log_kwargs,
         ],
         logger_factory=structlog.stdlib.LoggerFactory(),
         wrapper_class=structlog.stdlib.BoundLogger,
@@ -85,20 +96,21 @@ def configure_logging(
         else [structlog.processors.format_exc_info, structlog.processors.JSONRenderer()]
     )
     handler = logging.StreamHandler(stream)
-    handler.set_name(HANDLER_NAME)
     handler.setFormatter(
         structlog.stdlib.ProcessorFormatter(
-            foreign_pre_chain=shared,
+            foreign_pre_chain=[
+                structlog.contextvars.merge_contextvars,
+                structlog.stdlib.ExtraAdder(),
+                structlog.stdlib.add_log_level,
+                structlog.stdlib.add_logger_name,
+                structlog.processors.TimeStamper(fmt="iso", utc=True),
+            ],
             processors=[
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                 *renderers,
             ],
         )
     )
-    root = logging.getLogger()
-    for existing in [h for h in root.handlers if h.get_name() == HANDLER_NAME]:
-        root.removeHandler(existing)
-    root.addHandler(handler)
-    root.setLevel(level.upper())
+    logging.basicConfig(level=level.upper(), handlers=[handler], force=True)
     logging.getLogger("uvicorn.access").addFilter(_redact_access_path)
     logging.getLogger("httpx2").addFilter(_redact_request_url)

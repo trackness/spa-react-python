@@ -9,7 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import owned_session
-from app.main import TELEMETRY_RESERVE
 from app.owners.models import Owner
 from app.scheduler.registration import add_job
 
@@ -96,7 +95,7 @@ def test_a_run_in_flight_at_shutdown_completes_and_commits_before_the_deadline(
             },
         )
         assert started.wait(timeout=5)
-    assert time.monotonic() < app.state.work_deadline
+    assert time.monotonic() < app.state.shutdown_deadline
     with owned_session(app.state.session_factory) as session:
         assert session.scalars(select(Owner.name)).all() == ["Finished in flight"]
     (stopped,) = [record for record in logs() if record["event"] == "scheduler stopped"]
@@ -109,9 +108,7 @@ def test_a_run_in_flight_at_shutdown_completes_and_commits_before_the_deadline(
 def test_a_run_longer_than_the_budget_lets_shutdown_return_at_the_deadline(
     app, logs, job
 ):
-    app.state.settings.shutdown_cleanup_timeout = (
-        int(TELEMETRY_RESERVE) + 1
-    )  # whole seconds; the work deadline falls 1 s after shutdown begins
+    app.state.settings.shutdown_cleanup_timeout = 1
     started = threading.Event()
     with TestClient(app):
         add_job(

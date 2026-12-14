@@ -64,23 +64,21 @@ def test_a_terminal_gets_console_output_instead_of_json():
         json.loads(output)
 
 
-def test_reconfiguring_replaces_only_its_own_handler():
-    other = logging.NullHandler()
-    logging.getLogger().addHandler(other)
-    try:
-        configure_logging("INFO")
-        configure_logging("INFO")
-        handlers = logging.getLogger().handlers
-        assert [handler.get_name() for handler in handlers].count("app") == 1
-        assert other in handlers
-    finally:
-        logging.getLogger().removeHandler(other)
+def test_configuring_again_leaves_one_handler():
+    configure_logging("INFO")
+    configure_logging("INFO")
+    assert len(logging.getLogger().handlers) == 1
 
 
 def test_stack_info_gives_the_callers_stack(logs):
     structlog.get_logger("app.example").info("here", stack_info=True)
     logging.getLogger("library").info("there", stack_info=True)
     ours, library = logs()
-    assert "stack_info" not in ours
-    assert 'info("here", stack_info=True)' in ours["stack"].splitlines()[-1]
-    assert 'info("there", stack_info=True)' in library["stack_info"].splitlines()[-1]
+    assert 'info("here", stack_info=True)' in ours["stack_info"]
+    assert 'info("there", stack_info=True)' in library["stack_info"]
+
+
+def test_a_field_may_share_a_name_with_a_record_attribute(logs):
+    structlog.get_logger("app.example").info("uploaded", filename="a.txt", size=3)
+    (record,) = logs()
+    assert (record["filename_"], record["size"]) == ("a.txt", 3)

@@ -8,7 +8,7 @@ A template for a React single-page application and a FastAPI backend, served fro
 - **Backend:** a FastAPI application with settings, structured logging, one launcher, Problem Details errors, SQLite through SQLAlchemy and Alembic, an `owners` example, a shared outbound client and `GET /healthz`.
 - **Frontend:** a React SPA that talks to FastAPI only through a client generated from the backend's OpenAPI schema, with type, lint, format, unit, browser and contract checks, and `task dev` for local development.
 - **Production image and Compose deployment:** one non-root container image that serves the SPA and the API from one origin, migrates its SQLite database on a named volume before serving, recovers on its own, stops within its budget and can be backed up and restored. `compose.yaml` runs it from a download, and `task image:check` checks the image itself.
-- **Observability:** traces, metrics and logs exported to your own OpenTelemetry backend (or Prometheus metrics) only when the standard `OTEL_*` variables say so. Every log line carries its trace, and authentication parameters never reach logs or telemetry. The browser sends its own logs and traces to a destination configured at run time.
+- **Observability:** Prometheus metrics at `/metrics`, and traces, metrics and logs exported to your own OpenTelemetry backend once the standard `OTEL_*` variables name it. Every log line written during a request carries its trace, and authentication parameters in URLs never reach logs or telemetry. The browser sends its own logs and traces to a destination configured at run time.
 - **Scheduled jobs:** an APScheduler `AsyncIOScheduler` inside the single Uvicorn process, started and stopped by the lifespan. Every job is registered through one helper that requires an explicit timezone, overlap, missed-run and coalescing policy, and job failures land in the structured logs.
 - **CI, release and dependency automation:** GitHub Actions checks every change, and the image, on Linux on amd64. Each merge to `main` publishes the tested image as `ghcr.io/<owner>/<repo>:latest` with provenance and an SPDX SBOM, and Dependabot's updates merge themselves only after every check passes.
 
@@ -158,7 +158,7 @@ A change takes effect only when the server starts, so restart the launcher (`tas
 
 ### Shutdown budget
 
-On a stop signal the server stops accepting requests and waits up to `SHUTDOWN_DRAIN_TIMEOUT` seconds for in-flight requests, then gives application cleanup up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds, of which the last 5 are kept for flushing telemetry. The budget is their sum, 25 seconds by default; work still running when it is spent may be interrupted.
+On a stop signal the server stops accepting requests and waits up to `SHUTDOWN_DRAIN_TIMEOUT` seconds for in-flight requests, then gives application cleanup up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds. The budget is their sum, 25 seconds by default; work still running when it is spent may be interrupted. Telemetry not yet exported is sent last.
 
 `compose.yaml` sets `stop_grace_period: 30s`, which exceeds the default 25-second budget. Docker kills anything still running after 30 seconds. If you raise either timeout so that their sum reaches 30 seconds, raise `stop_grace_period` above it.
 
@@ -200,7 +200,7 @@ An outbound call that fails, and that the application lets propagate, returns 50
 
 The application ships as one image, `ghcr.io/trackness/spa-react-python:latest`, run by one Compose service, `app`, on one Docker host. Reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
 
-On the published port, FastAPI answers the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, with a 404 for unknown paths there. It also answers `/healthz`, `/runtime-config.js`, `/metrics` and the paths under it when Prometheus metrics are on (see [Metrics](#metrics)), and `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation. Every other path goes to the SPA.
+On the published port, FastAPI answers the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, with a 404 for unknown paths there. It also answers `/healthz`, `/runtime-config.js`, `/metrics` and the paths under it (see [Metrics](#metrics)), and `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation. Every other path goes to the SPA.
 
 ### Running it
 
@@ -286,46 +286,60 @@ Package visibility is a one-time setting. Public Container registry packages can
 
 ## Telemetry
 
-Nothing is exported until it is configured, and no collector ships with the application: point it at your own OpenTelemetry Collector or any OTLP-compatible backend. Telemetry uses the standard `OTEL_*` variables plus two `FRONTEND_OTEL_*` ones, read like every other setting (see [Configuration](#configuration)). A timeout that is not a number stops startup and names the variable. A mistyped backend endpoint, such as one without its `http://`, does not: the application starts and logs an error at each export. An unknown exporter name is ignored with a warning. An endpoint variable without a signal name (`OTEL_EXPORTER_OTLP_ENDPOINT`) applies to traces, metrics and logs alike, and each signal's own variable overrides it for that signal.
+The backend uses [FastAPI's own OpenTelemetry support](https://fastapi.tiangolo.com/advanced/opentelemetry/), and `backend/app/telemetry.py` adds database queries, outbound requests, logs and Prometheus metrics to it. It needs no configuration: until a variable names a destination, nothing is sent anywhere, the log goes to stdout and Prometheus can scrape `/metrics`.
 
-### Traces
+To export traces, metrics and logs, point the application at an OpenTelemetry Collector or any backend that accepts OTLP over HTTP:
+
+```
+OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example.com:4318
+OTEL_EXPORTER_OTLP_HEADERS=authorization=Bearer%20<token>
+```
+
+These are OpenTelemetry's standard variables, read by its libraries: see its [exporter](https://opentelemetry.io/docs/languages/sdk-configuration/otlp-exporter/) and [general](https://opentelemetry.io/docs/languages/sdk-configuration/general/) settings for the rest. The ones most often needed, with this application's defaults:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OTEL_TRACES_EXPORTER` | `otlp` | `otlp` exports traces; `none` turns them off. Traces need an endpoint: `otlp` alone does nothing. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | The collector's base URL, for example `https://collector.example.com:4318`; `/v1/traces` is appended. |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | unset | The full URL for traces, used as is. |
-| `OTEL_EXPORTER_OTLP_HEADERS` or `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | unset | Authentication: `name=value` pairs separated by commas, with URL-encoded values, for example `authorization=Bearer%20<token>`. |
-| `OTEL_EXPORTER_OTLP_TIMEOUT` or `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | `5` | The export timeout in seconds, as the Python SDK reads it, not milliseconds. |
-| `OTEL_SERVICE_NAME` | `spa-react-python` | The service name on every signal, browser telemetry included, taken from this variable, else from a `service.name` in `OTEL_RESOURCE_ATTRIBUTES`. The other attributes there apply to the backend's signals. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | The base URL for every signal; `/v1/traces`, `/v1/metrics` and `/v1/logs` are appended. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, and the same for `METRICS` and `LOGS`, is the full URL for one signal. |
+| `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | `otlp` | `none` stops the export of that signal. Use no other value. |
+| `OTEL_SERVICE_NAME` | `spa-react-python` | The backend's service name; the browser's is the same with `-web` added, so a trace shows which side each span ran on. A `service.name` in `OTEL_RESOURCE_ATTRIBUTES` works too. |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | `3` | Seconds one export may take. A Collector that accepts connections and never answers delays a stop by several times this. If that outlasts `stop_grace_period`, Docker kills the container, and only unsent telemetry is lost. |
+| `OTEL_SEMCONV_STABILITY_OPT_IN` | `http,database` | Gives spans OpenTelemetry's current attribute names, such as `db.query.text`. |
 
-The protocol is OTLP over HTTP with protobuf. To verify receipt, send a request (`curl http://<host>:<HOST_PORT>/healthz`), find its access line in `docker compose logs app`, copy its `trace_id`, and search for that trace in the backend.
+**Do not set `OTEL_METRICS_EXPORTER=prometheus`.** `/metrics` is always on and needs no variable. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, any value but `otlp` or `none` stops the export of traces and logs as well. So does a protocol other than `http/protobuf`, or an endpoint without `http://` or `https://`. The application starts all the same and logs `FastAPI automatic telemetry configuration failed` with the reason.
+
+To verify, request `/healthz`, copy `otelTraceID` from its line in `docker compose logs app`, and search for that trace in your backend. Requests to `/metrics` are left out of traces and request metrics.
 
 ### Metrics
 
-OTLP: set `OTEL_METRICS_EXPORTER=otlp` (the default) and the endpoint, headers and timeout variables, in their `_METRICS_` forms for this signal only (`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_HEADERS`, `OTEL_EXPORTER_OTLP_METRICS_TIMEOUT`). Metrics are exported every 60 seconds; `OTEL_METRIC_EXPORT_INTERVAL`, in milliseconds, changes that.
+Prometheus can get the same metrics by either route. Choose one, or every series arrives twice:
 
-Prometheus: set `OTEL_METRICS_EXPORTER=prometheus`, or `otlp,prometheus` for both, and scrape `http://<host>:<HOST_PORT>/metrics`, Prometheus's default path. The application redirects it to `/metrics/`, and Prometheus follows the redirect because its `follow_redirects` defaults to `true`. The scraper needs network access to the published `HOST_PORT`. To keep `/metrics/` private, do not route it through the public reverse proxy, or publish the port on `127.0.0.1` only (see Running it).
+- Scrape: add `<host>:<HOST_PORT>` as a target. Prometheus's default path, `/metrics`, redirects to `/metrics/`, and Prometheus follows it. `/metrics` needs no login, so do not route it through a public reverse proxy; see [Running it](#running-it) to publish the port locally only.
+- Push: export to a Collector, or straight to Prometheus started with [`--web.enable-otlp-receiver`](https://prometheus.io/docs/guides/opentelemetry/) by setting `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://<prometheus>:9090/api/v1/otlp/v1/metrics`. Metrics are pushed every 60 seconds.
 
-The OpenTelemetry Prometheus exporter does not support multiprocessing, so the launcher runs exactly one Uvicorn process. Do not add workers.
-
-With both delivery methods on and pointed at the same backend, every series arrives twice: send them to different backends, or turn one off.
-
-To verify receipt, `curl http://<host>:<HOST_PORT>/metrics/` lists `http_server_request_duration_seconds_count`, and the OTLP backend shows `http.server.request.duration`.
+The launcher runs exactly one Uvicorn process, because the OpenTelemetry Prometheus exporter does not support several. Do not add workers.
 
 ### Logs
 
-The container always writes JSON lines to stdout; read them with `docker compose logs app` (`-f` to follow). A line written during a request carries `trace_id`, `span_id` and `trace_flags`.
+The container always writes JSON lines to stdout; read them with `docker compose logs app` (`-f` to follow). A line written during a request carries its trace as `otelTraceID` and `otelSpanID`, which are `0` elsewhere.
 
-To export them over OTLP as well, set `OTEL_LOGS_EXPORTER=otlp` (the default) and the endpoint, headers and timeout variables, in their `_LOGS_` forms for this signal only (`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_HEADERS`, `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT`). Application, Uvicorn and library records are exported once each, structlog fields become attributes, exceptions carry `exception.type`, `exception.message` and `exception.stacktrace`, and a stack requested with `stack_info=True` is `code.stacktrace`. OpenTelemetry's own error messages stay on stdout.
+Over OTLP the same records arrive with their fields as attributes. An unhandled exception arrives twice in its trace: as FastAPI's own record and as the application's `unhandled exception`. If you also collect the container's output into the same backend, every record is stored twice: choose one.
 
-Collecting the container's output (a Docker logging driver or an agent) and exporting OTLP logs into the same backend stores every event twice. Choose one, or deduplicate in the pipeline.
+### Sensitive data
 
-To verify receipt, make a request and find its records in the backend by the trace ID from `docker compose logs app`.
+Sign-in parameters (`code`, `state`, tokens and `client_secret`) and the keys of signed URLs are redacted from the URLs in spans, the access log and the log of outbound requests before they leave the application. The list is `SENSITIVE_QUERY_PARAMETERS` in `backend/app/logging.py`. For anything else, OpenTelemetry's [guidance](https://opentelemetry.io/docs/security/handling-sensitive-data/) is not to collect it, or to redact it in a Collector. For example, to redact an `email` parameter:
+
+```yaml
+processors:
+  transform:
+    trace_statements:
+      - replace_pattern(span.attributes["url.query"], "((?:^|&)email=)[^&]*", "$${1}REDACTED")
+```
+
+Add `transform` to the `processors` of the Collector's traces pipeline. Exception messages and stack traces are exported as they are.
 
 ### Browser telemetry
 
-`FRONTEND_OTEL_LOGS_ENDPOINT` and `FRONTEND_OTEL_TRACES_ENDPOINT` each turn on one signal, independently. Each is the full OTLP/HTTP URL of the receiver, which must be an absolute `http` or `https` URL or startup stops and names the variable, for example `https://otel.example.com/v1/traces`: the browser posts to exactly the URL it is given and appends no `/v1/logs` or `/v1/traces`, so a bare origin such as `https://otel.example.com` exports nowhere useful. The browser gets these two values and the service name from `/runtime-config.js`, which is served with `Cache-Control: no-cache`, so a change takes effect on the next page load, with no rebuild.
+`FRONTEND_OTEL_LOGS_ENDPOINT` and `FRONTEND_OTEL_TRACES_ENDPOINT` each turn on one signal, independently. Each is the full OTLP/HTTP URL of the receiver, which must be an absolute `http` or `https` URL or startup stops and names the variable, for example `https://otel.example.com/v1/traces`: the browser posts to exactly the URL it is given and appends no `/v1/logs` or `/v1/traces`, so a bare origin such as `https://otel.example.com` exports nowhere useful. The browser gets these two values and its service name from `/runtime-config.js`, which is served with `Cache-Control: no-cache`, so a change takes effect on the next page load, with no rebuild.
 
 - Reachability: the receiver must be reachable from users' browsers, not only from the Docker host.
 - CORS: the receiver must allow the application's origin for `POST` with a `Content-Type` header; browsers send a preflight `OPTIONS` request first.
@@ -336,7 +350,7 @@ To verify receipt, open the page and watch the browser's network panel for `POST
 
 ### Updating telemetry dependencies
 
-The OpenTelemetry Python logs support is still evolving: the logging handler lives in `opentelemetry-instrumentation-logging`. The SDK and the instrumentation packages are released together, so update them together. Read the opentelemetry-python and opentelemetry-python-contrib release notes before updating, then run `task check`, which includes the telemetry tests in `backend/tests/telemetry/`, and `task image:check`.
+The OpenTelemetry SDK and instrumentation packages are released together, so update them together, then run `task check` and `task image:check`.
 
 The browser packages are pre-1.0, so any minor release may break them. They arrive in the frontend's single npm Dependabot group, where `task check` (the browser tests) and `task image:check` gate them. Keep `@opentelemetry/api` inside the browser packages' peer range (1.10 today).
 

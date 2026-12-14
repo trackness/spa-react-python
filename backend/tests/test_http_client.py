@@ -62,16 +62,15 @@ def test_shared_client_keeps_default_timeouts_and_closes_with_the_lifespan(app):
     assert shared.is_closed
 
 
-def test_shutdown_records_the_cleanup_deadlines(app):
+def test_shutdown_records_the_cleanup_deadline(app):
     with TestClient(app):
         before = time.monotonic()
     after = time.monotonic()
     cleanup = app.state.settings.shutdown_cleanup_timeout
     assert before + cleanup <= app.state.shutdown_deadline <= after + cleanup
-    assert app.state.shutdown_deadline - app.state.work_deadline == pytest.approx(5)
 
 
-def test_deadlines_are_recorded_when_the_serving_phase_fails(app):
+def test_the_deadline_is_recorded_when_the_serving_phase_fails(app):
     async def serve_and_fail() -> None:
         async with app.router.lifespan_context(app):
             raise RuntimeError("serving failed")
@@ -82,11 +81,10 @@ def test_deadlines_are_recorded_when_the_serving_phase_fails(app):
     after = time.monotonic()
     cleanup = app.state.settings.shutdown_cleanup_timeout
     assert before + cleanup <= app.state.shutdown_deadline <= after + cleanup
-    assert app.state.shutdown_deadline - app.state.work_deadline == pytest.approx(5)
     assert app.state.http_client.is_closed
 
 
-def test_deadlines_are_recorded_when_startup_fails(app):
+def test_the_deadline_is_recorded_when_startup_fails(app):
     class FailsToStart:
         async def __aenter__(self) -> None:
             raise RuntimeError("client failed to start")
@@ -105,4 +103,3 @@ def test_deadlines_are_recorded_when_startup_fails(app):
     after = time.monotonic()
     cleanup = app.state.settings.shutdown_cleanup_timeout
     assert before + cleanup <= app.state.shutdown_deadline <= after + cleanup
-    assert app.state.shutdown_deadline - app.state.work_deadline == pytest.approx(5)

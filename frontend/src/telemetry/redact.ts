@@ -7,6 +7,14 @@ export const SENSITIVE_QUERY_PARAMETERS: ReadonlySet<string> = new Set([
   "access_token",
   "refresh_token",
   "client_secret",
+  // The keys of signed URLs that OpenTelemetry's HTTP conventions list.
+  "AWSAccessKeyId",
+  "Signature",
+  "X-Amz-Credential",
+  "X-Amz-Security-Token",
+  "X-Amz-Signature",
+  "X-Goog-Signature",
+  "sig",
 ]);
 
 function sensitive(key: string): boolean {

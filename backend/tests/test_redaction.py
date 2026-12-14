@@ -15,6 +15,10 @@ from app.logging import redact_query, redact_url
             "session_state=s&id_token=i&access_token=a&refresh_token=r&client_secret=c",
             "session_state=REDACTED&id_token=REDACTED&access_token=REDACTED&refresh_token=REDACTED&client_secret=REDACTED",
         ),
+        (
+            "AWSAccessKeyId=a&Signature=b&sig=c&X-Goog-Signature=d&X-Amz-Signature=e&X-Amz-Credential=f&X-Amz-Security-Token=g",
+            "AWSAccessKeyId=REDACTED&Signature=REDACTED&sig=REDACTED&X-Goog-Signature=REDACTED&X-Amz-Signature=REDACTED&X-Amz-Credential=REDACTED&X-Amz-Security-Token=REDACTED",
+        ),
         ("co%64e=abc", "co%64e=REDACTED"),
         ("code", "code"),
         ("codes=1&mode=dark", "codes=1&mode=dark"),

@@ -10,12 +10,12 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Any
 
 import httpx2
 import pytest
@@ -171,7 +171,12 @@ class Launched:
 def launcher(launcher_env, tmp_path):
     started: list[Launched] = []
 
-    def start(*args: str, host: str = "127.0.0.1", **env: str) -> Launched:
+    def start(
+        *args: str,
+        program: Sequence[str] = ("-m", "app.launcher"),
+        host: str = "127.0.0.1",
+        **env: str,
+    ) -> Launched:
         family = socket.AF_INET6 if ":" in host else socket.AF_INET
         with socket.socket(family) as probe:
             probe.bind((host, 0))
@@ -179,7 +184,7 @@ def launcher(launcher_env, tmp_path):
         log = tmp_path / f"launcher-{len(started)}.log"
         with log.open("wb") as sink:
             process = subprocess.Popen(
-                [sys.executable, "-m", "app.launcher", *args],
+                [sys.executable, *program, *args],
                 cwd=tmp_path,
                 env=launcher_env(HOST=host, PORT=str(port), **env),
                 stdout=sink,
@@ -211,7 +216,6 @@ def launcher(launcher_env, tmp_path):
 @dataclass
 class OtlpRequest:
     path: str
-    headers: dict[str, str]
     message: Any
 
 
@@ -233,7 +237,6 @@ class OtlpReceiver:
                 receiver.requests.append(
                     OtlpRequest(
                         self.path,
-                        {name.lower(): value for name, value in self.headers.items()},
                         OTLP_REQUESTS[self.path].FromString(body),
                     )
                 )
@@ -253,15 +256,6 @@ class OtlpReceiver:
     def shutdown(self) -> None:
         self._server.shutdown()
         self._server.server_close()
-
-    def env(self, *signals: Literal["traces", "metrics", "logs"]) -> dict[str, str]:
-        return {
-            f"OTEL_EXPORTER_OTLP_{signal.upper()}_ENDPOINT": f"{self.url}/v1/{signal}"
-            for signal in signals
-        }
-
-    def paths(self) -> set[str]:
-        return {request.path for request in self.requests}
 
     def spans(self) -> list[Any]:
         return [
@@ -306,12 +300,3 @@ def otlp_receiver():
     receiver = OtlpReceiver()
     yield receiver
     receiver.shutdown()
-
-
-@pytest.fixture
-def black_hole():
-    # Listening without accepting leaves a client connected and waiting for an answer.
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen(64)
-        yield f"http://127.0.0.1:{listener.getsockname()[1]}"

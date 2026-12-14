@@ -27,6 +27,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         forwarded_allow_ips=settings.forwarded_allow_ips,
         timeout_graceful_shutdown=settings.shutdown_drain_timeout,
         log_config=None,
+        # Without it, requests pipelined on one connection inherit the fields the one before bound.
+        reset_contextvars=True,
         reload=args.reload,
         reload_dirs=[str(Path(__file__).parent)] if args.reload else None,
     )

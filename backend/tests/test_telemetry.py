@@ -1,0 +1,130 @@
+import socket
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx2
+import pytest
+
+from app.project import PROJECT_SLUG
+
+
+@pytest.fixture
+def telemetry_app(launcher):
+    return lambda **env: launcher(
+        program=[str(Path(__file__).with_name("telemetry_app.py"))], **env
+    )
+
+
+def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
+    launched = telemetry_app(OTEL_EXPORTER_OTLP_ENDPOINT=otlp_receiver.url)
+    for path in ("queries", "log", "error", "outbound"):
+        httpx2.get(
+            f"{launched.url}/api/test/{path}",
+            headers={"url": f"{launched.url}/healthz?Signature=SENTINEL"},
+        )
+    scraped = httpx2.get(f"{launched.url}/metrics", follow_redirects=True).text
+    stdout = launched.stop()
+
+    spans = {span.name: span for span in otlp_receiver.spans()}
+    queries = [
+        span
+        for span in otlp_receiver.spans()
+        if otlp_receiver.attributes(span.attributes).get("db.query.text")
+        in ("select 1", "select 2")
+    ]
+    assert [span.trace_id for span in queries] == [
+        spans["GET /api/test/queries"].trace_id
+    ] * 2
+    outbound = otlp_receiver.attributes(spans["GET"].attributes)
+    assert spans["GET"].trace_id == spans["GET /api/test/outbound"].trace_id
+    assert str(outbound["url.full"]).endswith("/healthz?Signature=REDACTED")
+    assert not any("metrics" in name for name in spans)
+
+    logs = {
+        record.body.string_value: record for _, record in otlp_receiver.log_records()
+    }
+    created = logs["owner created"]
+    assert otlp_receiver.attributes(created.attributes) == {
+        "owner_id": 3,
+        "tenant": "t1",
+    }
+    (line,) = [line for line in stdout if line["event"] == "owner created"]
+    assert (
+        line["otelTraceID"]
+        == created.trace_id.hex()
+        == spans["GET /api/test/log"].trace_id.hex()
+    )
+    failure = logs["unhandled exception"]
+    assert failure.trace_id == spans["GET /api/test/error"].trace_id
+    assert otlp_receiver.attributes(failure.attributes)["exception.message"] == "boom"
+
+    assert {"http.server.request.duration", "db.client.connection.count"} <= (
+        otlp_receiver.metric_names()
+    )
+    assert "http_server_request_duration_seconds_count" in scraped
+    resource = otlp_receiver.requests[0].message.resource_spans[0].resource
+    assert otlp_receiver.attributes(resource.attributes)["service.name"] == PROJECT_SLUG
+
+
+def test_without_a_destination_log_lines_still_carry_their_trace(telemetry_app):
+    launched = telemetry_app()
+    httpx2.get(f"{launched.url}/api/test/log")
+    httpx2.get(f"{launched.url}/api/test/plain")
+    stdout = launched.stop()
+    first, second = (
+        line["otelTraceID"]
+        for line in stdout
+        if line["event"] in ("owner created", "plain")
+    )
+    assert len(first) == len(second) == 32
+    assert first != second
+    assert not [line for line in stdout if line["level"] in ("warning", "error")]
+
+
+def test_bound_fields_stay_with_their_request_on_a_pipelined_connection(telemetry_app):
+    launched = telemetry_app()
+    server = urlsplit(launched.url)
+    with socket.create_connection((server.hostname, server.port)) as connection:
+        connection.sendall(
+            b"GET /api/test/log HTTP/1.1\r\nHost: test\r\n\r\n"
+            b"GET /api/test/plain HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n"
+        )
+        while connection.recv(4096):
+            pass
+    lines = {line["event"]: line for line in launched.stop()}
+    assert lines["owner created"]["tenant"] == "t1"
+    assert "tenant" not in lines["plain"]
+
+
+@pytest.mark.parametrize("conventions", ["http,database", "http/dup"])
+def test_sign_in_parameters_never_leave_the_application(
+    telemetry_app, otlp_receiver, conventions
+):
+    launched = telemetry_app(
+        OTEL_EXPORTER_OTLP_ENDPOINT=otlp_receiver.url,
+        OTEL_SEMCONV_STABILITY_OPT_IN=conventions,
+    )
+    secrets = "code=SENTINEL&state=SENTINEL&AWSAccessKeyId=SENTINEL&keep=1"
+    httpx2.get(f"{launched.url}/healthz?{secrets}")
+    httpx2.get(f"{launched.url}/healthz%3Faccess_token=ENCODED")
+    httpx2.get(
+        f"{launched.url}/api/test/outbound",
+        headers={"url": f"{launched.url}/healthz?{secrets}"},
+    )
+    launched.stop()
+    attributes = [
+        otlp_receiver.attributes(span.attributes) for span in otlp_receiver.spans()
+    ]
+    redacted = "code=REDACTED&state=REDACTED&AWSAccessKeyId=REDACTED&keep=1"
+    assert redacted in [span.get("url.query") for span in attributes]
+    assert "/healthz?access_token=REDACTED" in [
+        span.get("url.path") for span in attributes
+    ]
+    assert f"{launched.url}/healthz?{redacted}" in [
+        span.get("url.full") for span in attributes
+    ]
+    assert not [
+        request.path
+        for request in otlp_receiver.requests
+        if b"SENTINEL" in request.message.SerializeToString()
+    ]
