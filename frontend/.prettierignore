@@ -3,4 +3,3 @@ src/routeTree.gen.ts
 openapi.json
 pnpm-lock.yaml
 src/project.ts
-index.html
