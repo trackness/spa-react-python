@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig, mergeConfig } from "vitest/config";
@@ -17,6 +18,10 @@ function freePort(): Promise<number> {
 // src/test/backend.ts starts the backend the contract tests call here.
 const apiBaseUrl = `http://127.0.0.1:${await freePort()}`;
 const otlpReceiverUrl = `http://127.0.0.1:${await freePort()}`;
+
+// Overlapping runs rebuild a shared optimizer cache under each other and fail, so each process gets its own, removed on exit.
+const cacheDir = `node_modules/.vite/browser-${process.pid}`;
+process.on("exit", () => rmSync(cacheDir, { recursive: true, force: true }));
 
 export default defineConfig((configEnv) =>
   mergeConfig(
@@ -44,8 +49,7 @@ export default defineConfig((configEnv) =>
           {
             // strictPort: false lets a second run take the next browser API port; the dev server keeps strictPort.
             server: { proxy: backendProxy(apiBaseUrl), strictPort: false },
-            // A cached optimizer state goes stale when a test adds an import, and Vite then reloads the page mid-run.
-            optimizeDeps: { force: true },
+            cacheDir,
             test: {
               name: "browser",
               include: ["src/**/*.test.tsx"],
