@@ -95,7 +95,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - On Linux, Chromium also needs system libraries: run `pnpm --dir frontend exec playwright install-deps chromium` once (it asks for `sudo`).
 - pnpm asks before a dependency may run build scripts or provide agent skills. The answers are in `frontend/pnpm-workspace.yaml`. When pnpm reports packages awaiting approval, answer with `pnpm approve` in `frontend/` and commit the file. The same file's `trustPolicy` refuses a release with weaker proof of origin than the package's earlier ones, and its `overrides` replace two vulnerable versions that Hey API pins.
 - `task dev` runs setup first, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
-- Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api/`, `/healthz` and `/runtime-config.js` to the backend's `UVICORN_PORT`, so the browser always uses origin-relative URLs. To run the backend on another port, set it in the environment: `UVICORN_PORT=8001 task dev`.
+- Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api/`, `/healthz` and `/runtime-config.js` to the backend's `UVICORN_PORT`, so the browser always uses origin-relative URLs. To run the backend on another port, set it in the environment (`UVICORN_PORT=8001 task dev`), not in `backend/.env`, which Vite does not read.
 - Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the [shutdown budget](#shutdown-budget). A second Ctrl-C forces an immediate exit and skips that cleanup.
 
 ## Checks
@@ -115,9 +115,9 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 
 ## Configuration
 
-The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`, which the backend loads into its own environment at startup without overriding a variable already set, so a variable set in the environment wins over the file. Uvicorn reads [its own settings](https://uvicorn.dev/settings/), the `UVICORN_*` variables and `FORWARDED_ALLOW_IPS`, before that file is loaded, so they go only in the environment.
+The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`; a variable set in the environment wins over the file. `task dev` loads the file for every setting. If you start `uvicorn` by hand, the application still loads it, but too late for [Uvicorn's own settings](https://uvicorn.dev/settings/), the `UVICORN_*` variables and `FORWARDED_ALLOW_IPS`.
 
-An invalid value in this table stops startup with an error, except in `FORWARDED_ALLOW_IPS`, which is not checked. So does an empty one, except in Uvicorn's settings: an empty `UVICORN_*` variable counts as unset, which for `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` means no limit, and for `FORWARDED_ALLOW_IPS` see [Reverse proxy](#reverse-proxy).
+An invalid value in this table stops startup with an error, except in `FORWARDED_ALLOW_IPS`, which is not checked. So does an empty one, except in Uvicorn's settings: an empty `UVICORN_*` variable counts as unset, which in the container means no limit for `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN`, and for `FORWARDED_ALLOW_IPS` see [Reverse proxy](#reverse-proxy).
 
 | Variable | Default | Purpose |
 |---|---|---|
