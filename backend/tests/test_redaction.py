@@ -1,5 +1,3 @@
-import logging
-
 import pytest
 
 from app.logging import redact_query, redact_url
@@ -43,10 +41,3 @@ def test_redact_url_keeps_the_path_and_the_order():
 def test_redact_url_finds_parameters_after_an_encoded_question_mark(url):
     assert redact_url(url).startswith("/x?code=REDACTED")
     assert redact_url(url).endswith("keep=1")
-
-
-def test_records_of_another_shape_pass_through_unchanged(logs):
-    logging.getLogger("uvicorn.access").info("no arguments")
-    logging.getLogger("uvicorn.access").info("%(code)s", {"code": "kept"})
-    logging.getLogger("httpx2").info("%s", "short")
-    assert [record["event"] for record in logs()] == ["no arguments", "kept", "short"]

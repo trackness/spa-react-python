@@ -10,7 +10,6 @@ from collections.abc import MutableMapping
 
 import httpx2
 import structlog
-from fastapi import FastAPI
 from opentelemetry import metrics, trace
 from opentelemetry.context import Context
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
@@ -98,9 +97,7 @@ def start_metrics_server(settings: PrometheusSettings) -> None:
         )
 
 
-def add_telemetry(
-    app: FastAPI, engines: list[Engine], http_client: httpx2.AsyncClient
-) -> None:
+def add_telemetry(engines: list[Engine], http_client: httpx2.AsyncClient) -> None:
     # First in the list, so a service.name there wins, and OTEL_SERVICE_NAME wins over both.
     attributes = os.environ.get("OTEL_RESOURCE_ATTRIBUTES")
     os.environ["OTEL_RESOURCE_ATTRIBUTES"] = ",".join(

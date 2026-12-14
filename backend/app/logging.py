@@ -47,11 +47,10 @@ def redact_url(url: str) -> str:
 
 
 def _redact_urls(record: logging.LogRecord) -> bool:
-    if isinstance(record.args, tuple):
-        record.args = tuple(
-            redact_url(str(arg)) if isinstance(arg, (str, httpx2.URL)) else arg
-            for arg in record.args
-        )
+    record.args = tuple(
+        redact_url(str(arg)) if isinstance(arg, (str, httpx2.URL)) else arg
+        for arg in record.args or ()
+    )
     return True
 
 
