@@ -14,8 +14,7 @@ export function backendProxy(target: string) {
   };
 }
 
-// The backend's PORT, from the environment only: the backend alone loads backend/.env, into its own process.
-const PORT = process.env.PORT || "8000";
+const PORT = process.env.UVICORN_PORT || "8000";
 
 export default defineConfig({
   plugins: [

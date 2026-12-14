@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import time
@@ -25,6 +26,16 @@ def test_the_application_and_its_migrations_run_as_the_dedicated_user(compose):
         compose("exec", "-T", "app", "stat", "-c", "%u:%g", "/data/app.db").strip()
         == "10001:10001"
     )
+
+
+def test_one_process_serves_whatever_web_concurrency_says(compose):
+    # compose.check.yaml sets it to 2. Every extra process would start its own scheduler and run every job again.
+    events = [
+        json.loads(line)["event"]
+        for line in compose("logs", "--no-log-prefix", "app").splitlines()
+    ]
+    running = [event for event in events if event.startswith("Uvicorn running on")]
+    assert events.count("scheduler started") == len(running) > 0
 
 
 def test_metrics_are_served_only_inside_the_docker_network(compose, inspect):
@@ -56,7 +67,7 @@ def test_an_intentional_stop_finishes_within_the_shutdown_budget(
             "app",
             "python",
             "-c",
-            "from app.settings import get_settings; s = get_settings(); print(s.shutdown_drain_timeout + s.shutdown_cleanup_timeout)",
+            "import os; from app.settings import get_settings; print(int(os.environ['UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN']) + get_settings().shutdown_cleanup_timeout)",
         )
     )
     restarts = int(inspect("{{.RestartCount}}"))

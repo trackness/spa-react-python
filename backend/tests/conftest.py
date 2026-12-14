@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -46,7 +46,9 @@ BACKEND = Path(__file__).resolve().parents[1]
 def isolated_environment(monkeypatch):
     settings = {name.upper() for name in Settings.model_fields}
     for name in list(os.environ):
-        if name in settings or name.startswith(("OTEL_", "FRONTEND_OTEL_")):
+        if name in settings or name.startswith(
+            ("OTEL_", "FRONTEND_OTEL_", "UVICORN_")
+        ):
             monkeypatch.delenv(name)
     # Any free port, so that no test needs the default one.
     monkeypatch.setenv("OTEL_EXPORTER_PROMETHEUS_PORT", "0")
@@ -171,7 +173,7 @@ def launcher(launcher_env, tmp_path):
 
     def start(
         *args: str,
-        program: Sequence[str] = ("-m", "app.launcher"),
+        app: str = "app.main:create_app",
         **env: str,
     ) -> Launched:
         with socket.socket() as probe:
@@ -180,9 +182,19 @@ def launcher(launcher_env, tmp_path):
         log = tmp_path / f"launcher-{len(started)}.log"
         with log.open("wb") as sink:
             process = subprocess.Popen(
-                [sys.executable, *program, *args],
-                cwd=tmp_path,
-                env=launcher_env(HOST="127.0.0.1", PORT=str(port), **env),
+                [
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    app,
+                    "--factory",
+                    "--reset-contextvars",
+                    "--log-config",
+                    "log_config.json",
+                    *args,
+                ],
+                cwd=BACKEND,
+                env=launcher_env(UVICORN_PORT=str(port), **env),
                 stdout=sink,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,

@@ -40,7 +40,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-# Measures the launcher, which the tests run only as a separate process.
+# Measures what the tests run only as a separate process, such as the health check.
 patch = ["subprocess"]
 
 [dependency-groups]

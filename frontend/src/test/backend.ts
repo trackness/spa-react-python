@@ -44,8 +44,9 @@ export default async function setup(project: TestProject) {
         ([name]) => !/^(FRONTEND_)?OTEL_/.test(name),
       ),
     ),
-    HOST: "127.0.0.1",
-    PORT: new URL(url).port,
+    UVICORN_HOST: "127.0.0.1",
+    UVICORN_PORT: new URL(url).port,
+    UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN: "10",
     DATABASE_PATH: path.join(dataDir, "app.db"),
     PYTHON_DOTENV_DISABLED: "1",
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${project.getProvidedContext().otlpReceiverUrl}/v1/traces`,
@@ -86,12 +87,16 @@ export default async function setup(project: TestProject) {
       );
     }
 
-    server = spawn("uv", ["run", "python", "-m", "app.launcher"], {
-      cwd,
-      env,
-      stdio: "inherit",
-      detached: true,
-    });
+    server = spawn(
+      "uv",
+      ["run", "uvicorn", "app.main:create_app", "--factory"],
+      {
+        cwd,
+        env,
+        stdio: "inherit",
+        detached: true,
+      },
+    );
     // The teardown or the exit hook stops it; it alone must not keep Vitest running.
     server.unref();
     backend.group = server.pid;

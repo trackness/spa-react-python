@@ -1,6 +1,5 @@
 import json
 import socket
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx2
@@ -13,7 +12,7 @@ from app.telemetry import PrometheusSettings
 @pytest.fixture
 def telemetry_app(launcher):
     return lambda **env: launcher(
-        program=[str(Path(__file__).with_name("telemetry_app.py"))], **env
+        app="tests.telemetry_app:create_app_with_routes", **env
     )
 
 
