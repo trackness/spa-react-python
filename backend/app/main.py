@@ -12,7 +12,7 @@ from app.runtime_config import router as runtime_config_router
 from app.scheduler.jobs import register_jobs
 from app.scheduler.lifespan import run_scheduler
 from app.settings import get_settings
-from app.telemetry import add_telemetry, instrument_clients, start_metrics_server
+from app.telemetry import add_telemetry, instrument_clients
 
 
 def create_app() -> FastAPI:
@@ -27,7 +27,6 @@ def create_app() -> FastAPI:
         dependencies=[
             # First, so that a bad value stops the start before any job runs.
             Depends(get_frontend_telemetry_settings, scope="lifespan"),
-            Depends(start_metrics_server, scope="lifespan"),
             Depends(instrument_clients, scope="lifespan"),
             # In this order, so that runs finish before what the jobs use closes.
             Depends(register_jobs, scope="lifespan"),

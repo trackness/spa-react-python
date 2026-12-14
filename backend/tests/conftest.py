@@ -49,8 +49,6 @@ def isolated_environment(monkeypatch):
     for name in list(os.environ):
         if name in settings or name.startswith(("OTEL_", "FRONTEND_OTEL_", "UVICORN_")):
             monkeypatch.delenv(name)
-    # Any free port, so that no test needs the default one.
-    monkeypatch.setenv("OTEL_EXPORTER_PROMETHEUS_PORT", "0")
 
 
 @pytest.fixture(autouse=True)

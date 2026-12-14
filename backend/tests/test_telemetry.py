@@ -1,4 +1,3 @@
-import json
 import socket
 from urllib.parse import urlsplit
 
@@ -6,7 +5,6 @@ import httpx2
 import pytest
 
 from app.project import PROJECT_SLUG
-from app.telemetry import PrometheusSettings
 
 
 @pytest.fixture
@@ -14,13 +12,6 @@ def telemetry_app(start_server):
     return lambda **env: start_server(
         app="tests.telemetry_app:create_app_with_routes", **env
     )
-
-
-def test_an_empty_address_means_the_default(monkeypatch):
-    monkeypatch.setenv("OTEL_EXPORTER_PROMETHEUS_HOST", "")
-    monkeypatch.setenv("OTEL_EXPORTER_PROMETHEUS_PORT", "")
-    settings = PrometheusSettings()
-    assert (settings.host, settings.port) == ("localhost", 9464)
 
 
 def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
@@ -35,13 +26,6 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
             f"{server.url}/api/test/{path}",
             headers={"url": f"{server.url}/healthz?Signature=SENTINEL"},
         )
-    (started,) = [
-        line
-        for line in map(json.loads, server.log.read_text().splitlines())
-        if line["event"] == "metrics server started"
-    ]
-    scraped = httpx2.get(f"http://localhost:{started['port']}/metrics").text
-    assert httpx2.get(f"{server.url}/metrics").status_code == 404
     stdout = server.stop()
 
     spans = {span.name: span for span in otlp_receiver.spans()}
@@ -92,23 +76,9 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
     assert {"http.server.request.duration", "db.client.connection.count"} <= (
         otlp_receiver.metric_names()
     )
-    assert "http_server_request_duration_seconds_count" in scraped
     traces = next(r for r in otlp_receiver.requests if r.path == "/v1/traces")
     resource = traces.message.resource_spans[0].resource
     assert otlp_receiver.attributes(resource.attributes)["service.name"] == PROJECT_SLUG
-
-
-def test_the_application_runs_without_metrics_when_their_port_is_taken(start_server):
-    with socket.create_server(("127.0.0.1", 0)) as taken:
-        port = taken.getsockname()[1]
-        # It returns once the application answers.
-        server = start_server(
-            OTEL_EXPORTER_PROMETHEUS_HOST="127.0.0.1",
-            OTEL_EXPORTER_PROMETHEUS_PORT=str(port),
-        )
-        stdout = server.stop()
-    (warning,) = [line for line in stdout if line["level"] == "warning"]
-    assert (warning["event"], warning["port"]) == ("metrics server not started", port)
 
 
 def test_without_a_destination_log_lines_still_carry_their_trace(telemetry_app):
