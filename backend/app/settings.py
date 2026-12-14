@@ -4,20 +4,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings
 
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
 class Settings(BaseSettings):
-    # Ignored, an empty HOST would leave a container healthy but unreachable.
-    model_config = SettingsConfigDict(env_ignore_empty=False)
-
     database_path: Path = Path("data/app.db")
-    host: str = Field("127.0.0.1", min_length=1)
-    port: int = Field(8000, ge=1, le=65535)
     log_level: str = "INFO"
-    shutdown_drain_timeout: int = Field(10, ge=0)
     shutdown_cleanup_timeout: int = Field(15, ge=0)
     static_dir: Path | None = None
 

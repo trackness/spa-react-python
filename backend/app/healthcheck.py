@@ -1,11 +1,11 @@
+import os
 import sys
 from http.client import HTTPConnection
 
-from app.settings import get_settings
-
 
 def main() -> None:
-    connection = HTTPConnection("127.0.0.1", get_settings().port, timeout=5)
+    port = os.environ.get("UVICORN_PORT") or "8000"
+    connection = HTTPConnection(f"127.0.0.1:{port}", timeout=5)
     connection.request("GET", "/healthz")
     sys.exit(connection.getresponse().status != 200)
 
