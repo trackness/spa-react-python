@@ -37,7 +37,7 @@ tasks:
   test:
     desc: Run the backend tests with coverage
     cmds:
-      - uv run pytest -m "not workflow and not packaged"
+      - uv run pytest
 
   migrations:check:
     desc: Migrate a temporary database to head and fail if the models have changes no revision covers
