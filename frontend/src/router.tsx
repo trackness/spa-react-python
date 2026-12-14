@@ -21,6 +21,7 @@ export function createAppRouter(
     routeTree,
     context: { queryClient },
     history,
+    scrollRestoration: true,
     ...routerDefaults,
   });
 }
