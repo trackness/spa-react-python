@@ -60,7 +60,7 @@ describe("formErrorsFromProblem", () => {
       { detail: "Field required", pointer: "#/session", location: "cookie" },
     ]);
     expect(formErrorsFromProblem(problem, rendered("pets[0].lives"))).toEqual({
-      form: "JSON decode error name: Field required name: Field required owner_id: Field required x-token: Field required session: Field required",
+      form: "JSON decode error; name: Field required; name: Field required; owner_id: Field required; x-token: Field required; session: Field required",
       fields: {},
     });
   });
@@ -151,7 +151,7 @@ describe("formErrorsFromSchema", () => {
   test("a rendered field keeps its issues and the rest join the form error", () => {
     const { form } = mountedForm({ name: "", hidden: "x", other: "" });
     expect(formErrorsFromSchema(form, schema)).toEqual({
-      form: "hidden: hidden too short other: other required",
+      form: "hidden: hidden too short; other: other required",
       fields: { name: [expect.objectContaining({ message: "name required" })] },
     });
   });

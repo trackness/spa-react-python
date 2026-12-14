@@ -51,7 +51,7 @@ export function formErrorsFromProblem(
         fields.push([name, { message: detail }]);
       else other.push(formMessage(name, detail));
     }
-    const form = other.length > 0 ? { form: other.join(" ") } : {};
+    const form = other.length > 0 ? { form: other.join("; ") } : {};
     return { ...form, fields: Object.fromEntries(fields) };
   }
   const problem = zProblem.safeParse(error);
@@ -76,6 +76,6 @@ export function formErrorsFromSchema(
         ...fieldIssues.map((issue) => formMessage(name, issue.message)),
       );
   }
-  const form = other.length > 0 ? { form: other.join(" ") } : {};
+  const form = other.length > 0 ? { form: other.join("; ") } : {};
   return { ...form, fields };
 }
