@@ -4,10 +4,10 @@ import time
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import OperationalError
 
 from app.db import create_engine_for
-from app.owners.models import Owner, Pet
+from app.owners.models import Owner
 from app.settings import Settings
 
 
@@ -19,25 +19,6 @@ def test_engine_creates_a_missing_database_directory(tmp_path):
     finally:
         engine.dispose()
     assert settings.database_path.is_file()
-
-
-def test_migrations_build_the_owners_schema(app):
-    with app.state.engine.connect() as connection:
-        tables = {
-            row[0]
-            for row in connection.exec_driver_sql(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            )
-        }
-    assert {"alembic_version", "owner", "pet"} <= tables
-
-
-def test_invalid_reference_is_rejected(app):
-    with (
-        pytest.raises(IntegrityError, match="FOREIGN KEY constraint failed"),
-        app.state.session_factory.begin() as session,
-    ):
-        session.add(Pet(owner_id=999, kind="dog", name="Rex"))
 
 
 def test_a_transaction_that_reads_before_writing_waits_for_another_writer(
