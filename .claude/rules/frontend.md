@@ -12,6 +12,7 @@ paths:
 - Nontrivial forms use TanStack Form with shadcn's `Field` components, as `frontend/src/test/pets-form.tsx` does.
 - FastAPI stays the authority on a form's values.
 - A form's `onSubmit` validator is `({ formApi }) => formErrorsFromSchema(formApi, <schema>)`, from `@/lib/problem-errors`, with a generated `z*` schema and any form-only rules composed locally.
+- A rule that compares two rendered fields, such as a confirmed password, goes on the field that shows its error, as an `onChange` validator with `onChangeListenTo` ([linked fields](https://tanstack.com/form/latest/docs/framework/react/guides/linked-fields)): an error that `onSubmit` puts on a field clears only when that field changes, so correcting the other one leaves the form locked.
 - A form sends its request in `onSubmitAsync`, because only validators can put the server's errors on fields.
 - `onSubmitAsync` returns `null` on success and `formErrorsFromProblem(error, formApi)` on failure.
 - A form's `onSubmit` holds only what follows success, such as navigation.

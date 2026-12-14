@@ -37,7 +37,7 @@
 - Follow [Adding a job](README.md#adding-a-job) and [Stopping](README.md#stopping).
 - Register jobs only with `add_job` from `app.scheduler.registration`, never the scheduler's own: only runs it wraps are waited for at shutdown.
 - Never create another scheduler or configure a persistent job store, and prefer plain `def` jobs.
-- Test jobs live in `backend/tests/scheduler/` and are registered with `add_job` on `app.state.scheduler` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
+- Test jobs live in `backend/tests/scheduler/` and are registered by passing `app.state.scheduler` to that `add_job` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
 
 ## Branches and pull requests
 
