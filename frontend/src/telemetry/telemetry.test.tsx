@@ -16,7 +16,8 @@ import { page } from "vitest/browser";
 import { routerDefaults } from "@/router";
 import type { RouterContext } from "@/routes/__root";
 import { testQueryClient } from "@/test/render";
-import { productionErrorHandlers, startTelemetry } from "./start";
+import { productionErrorHandlers } from "./report";
+import { startTelemetry } from "./start";
 
 type Received = {
   path: string;

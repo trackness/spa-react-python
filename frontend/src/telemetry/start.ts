@@ -1,8 +1,6 @@
 import { ErrorsInstrumentation } from "@opentelemetry/browser-instrumentation/experimental/errors";
 import { FetchInstrumentation } from "@opentelemetry/browser-instrumentation/experimental/fetch";
 import { startBrowserSdk } from "@opentelemetry/browser-sdk";
-import { isNotFound } from "@tanstack/react-router";
-import type { RootOptions } from "react-dom/client";
 import { redactUrl } from "./redact";
 
 type TelemetryConfig = {
@@ -32,16 +30,5 @@ export function startTelemetry(config: TelemetryConfig | undefined) {
     ],
   });
 }
-
-// ErrorsInstrumentation records what reaches reportError, where React already sends uncaught errors.
-export const productionErrorHandlers: RootOptions = {
-  onCaughtError(error) {
-    if (!isNotFound(error)) reportError(error);
-  },
-  // React wraps some recoverable errors; the original is in `cause`.
-  onRecoverableError(error) {
-    reportError(error instanceof Error && error.cause ? error.cause : error);
-  },
-};
 
 startTelemetry(window.__RUNTIME_CONFIG__?.telemetry);
