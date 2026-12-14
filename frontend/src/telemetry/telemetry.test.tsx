@@ -9,6 +9,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, inject, test, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -130,6 +131,20 @@ const missing = createRoute({
 
 const routeTree = root.addChildren([failing, missing]);
 
+function render(node: ReactNode): () => void {
+  const container = document.body.appendChild(document.createElement("div"));
+  const reactRoot = createRoot(container, {
+    onCaughtError: reportCaughtError,
+    onUncaughtError: reportCaughtError,
+    onRecoverableError: reportRecoverableError,
+  });
+  reactRoot.render(node);
+  return () => {
+    reactRoot.unmount();
+    container.remove();
+  };
+}
+
 function mount(path: string): () => void {
   const queryClient = testQueryClient();
   const router = createRouter({
@@ -138,21 +153,11 @@ function mount(path: string): () => void {
     history: createMemoryHistory({ initialEntries: [path] }),
     ...routerDefaults,
   });
-  const container = document.body.appendChild(document.createElement("div"));
-  const reactRoot = createRoot(container, {
-    onCaughtError: reportCaughtError,
-    onUncaughtError: reportCaughtError,
-    onRecoverableError: reportRecoverableError,
-  });
-  reactRoot.render(
+  return render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return () => {
-    reactRoot.unmount();
-    container.remove();
-  };
 }
 
 test("without a destination nothing starts, nothing is exported and the console still works", async () => {
@@ -281,23 +286,16 @@ test("a notFound() thrown by a route component gives no record", async () => {
 
 test("an error React recovers from gives one record of the original error", async () => {
   handle = initTelemetry(config);
-  vi.spyOn(console, "error");
+  const errors = vi.spyOn(console, "error");
   let calls = 0;
   function FlakyOnce() {
     calls += 1;
     if (calls === 1) throw new Error("first render failed");
     return <p>Recovered</p>;
   }
-  const container = document.body.appendChild(document.createElement("div"));
-  const reactRoot = createRoot(container, {
-    onCaughtError: reportCaughtError,
-    onUncaughtError: reportCaughtError,
-    onRecoverableError: reportRecoverableError,
-  });
-  reactRoot.render(<FlakyOnce />);
+  const unmount = render(<FlakyOnce />);
   await expect.element(page.getByText("Recovered")).toBeVisible();
-  reactRoot.unmount();
-  container.remove();
+  unmount();
   await stop();
   const records = logRecords(await received());
   expect(records).toHaveLength(1);
@@ -305,6 +303,9 @@ test("an error React recovers from gives one record of the original error", asyn
     "exception.message": "first render failed",
   });
   expect(attributes(records[0])["react.component_stack"]).toBeDefined();
+  expect(errors).toHaveBeenCalledExactlyOnceWith(
+    new Error("first render failed"),
+  );
 });
 
 test("a failing receiver leaves the application and the console working", async () => {
