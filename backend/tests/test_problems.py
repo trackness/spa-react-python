@@ -128,10 +128,11 @@ def problems(app, tmp_path):
     add_problem_details(mounted)
     mounted.get("/pair")(lambda: None)
     mounted.post("/pair")(lambda: None)
+    mounted.mount("/static", StaticFiles(directory=tmp_path))
     app.mount("/mounted", mounted)
 
-    @app.delete("/file.txt")
-    def top_level_delete() -> None: ...
+    for unrelated in (app, mounted):
+        unrelated.delete("/file.txt")(lambda: None)
 
     app.include_router(router)
     app.include_router(guarded, dependencies=[Depends(require_token)])
@@ -233,6 +234,7 @@ def test_405_allows_every_method_on_the_path(problems):
         ("POST", "/test/no-allow-post", "POST"),
         ("POST", "/static/file.txt", "GET, HEAD"),
         ("DELETE", "/mounted/pair", "GET, POST"),
+        ("POST", "/mounted/static/file.txt", "GET, HEAD"),
     ],
 )
 def test_a_405_lists_what_the_resource_supports(problems, method, path, allow):
