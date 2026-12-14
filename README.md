@@ -135,7 +135,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 
 ## Configuration
 
-The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`, which the backend loads into its own environment at startup without overriding a variable already set, so a variable set in the environment wins over the file. An invalid value, an empty one included, stops startup with an error naming the setting. Only the `OTEL_EXPORTER_PROMETHEUS_*` and `FRONTEND_OTEL_*` variables treat an empty value as unset.
+The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`, which the backend loads into its own environment at startup without overriding a variable already set, so a variable set in the environment wins over the file. An invalid value stops startup with an error naming the setting. So does an empty one, except for `FORWARDED_ALLOW_IPS` (see [Reverse proxy](#reverse-proxy)) and the `OTEL_*` and `FRONTEND_OTEL_*` variables, where empty means unset.
 
 | Variable | Default | Purpose |
 |---|---|---|
