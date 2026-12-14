@@ -1,6 +1,7 @@
 from typing import Literal
 
 import structlog
+from opentelemetry.sdk.resources import OTELResourceDetector
 from pydantic import AnyHttpUrl, Field, PrivateAttr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -16,6 +17,11 @@ KNOWN_EXPORTERS: dict[Signal, set[str]] = {
     "logs": {"otlp"},
 }
 DEFAULT_TIMEOUT_SECONDS = 5.0
+
+
+def resource_service_name() -> str:
+    detected = OTELResourceDetector().detect().attributes.get("service.name")
+    return str(detected) if detected else PROJECT_SLUG
 
 
 class TelemetrySettings(BaseSettings):
@@ -45,7 +51,9 @@ class TelemetrySettings(BaseSettings):
     logs_timeout: float | None = Field(
         None, validation_alias="OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"
     )
-    service_name: str = Field(PROJECT_SLUG, validation_alias="OTEL_SERVICE_NAME")
+    service_name: str = Field(
+        default_factory=resource_service_name, validation_alias="OTEL_SERVICE_NAME"
+    )
     frontend_logs_endpoint: AnyHttpUrl | None = Field(
         None, validation_alias="FRONTEND_OTEL_LOGS_ENDPOINT"
     )

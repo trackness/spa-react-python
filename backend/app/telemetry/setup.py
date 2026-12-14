@@ -1,4 +1,5 @@
 import logging
+import os
 import threading
 import time
 from collections.abc import Generator, Sequence
@@ -10,17 +11,16 @@ import httpx2
 import structlog
 from fastapi import FastAPI
 from opentelemetry import trace
-from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor, RequestInfo
-from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -36,7 +36,7 @@ from app.telemetry.settings import TelemetrySettings
 
 logger = structlog.get_logger(__name__)
 
-URL_ATTRIBUTES = ("http.url", "url.full", "http.target")
+URL_ATTRIBUTES = ("http.url", "url.full", "url.path", "http.target")
 
 
 @dataclass
@@ -77,6 +77,8 @@ def setup_telemetry(
     engines: list[Engine],
     http_client: httpx2.AsyncClient,
 ) -> None:
+    # The instrumentations read this once, at the first instrument call.
+    os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http")
     resource = Resource.create({"service.name": settings.service_name})
     # The lifespan owns a bounded shutdown; the SDK's atexit one waits 30 s per processor.
     tracer_provider = TracerProvider(resource=resource, shutdown_on_exit=False)
@@ -156,7 +158,7 @@ def shutdown_providers(
                     timeout_millis=max(deadline - time.monotonic(), 0) * 1000
                 )
             else:
-                provider.shutdown()  # flushes; takes no timeout, so the join below bounds it
+                provider.shutdown()  # flushes; the join below bounds it
         except Exception:
             logger.exception("telemetry shutdown failed")
 
@@ -176,18 +178,10 @@ def shutdown_providers(
 def telemetry_lifespan(app: FastAPI) -> Generator[None]:
     telemetry: Telemetry = app.state.telemetry
     # A process-wide singleton, so it is paired with the one running application, not create_app.
-    # skip_dep_check goes once a release declares support for SQLAlchemy 2.1.
     SQLAlchemyInstrumentor().instrument(
         engines=telemetry.engines,
         tracer_provider=telemetry.tracer_provider,
         meter_provider=telemetry.meter_provider,
-        skip_dep_check=True,
-    )
-    # Without enable_log_auto_instrumentation=False it adds a second root handler for the global provider.
-    LoggingInstrumentor().instrument(
-        tracer_provider=telemetry.tracer_provider,
-        inject_trace_context=True,
-        enable_log_auto_instrumentation=False,
     )
     root = logging.getLogger()
     if telemetry.log_handler is not None:
@@ -198,7 +192,6 @@ def telemetry_lifespan(app: FastAPI) -> Generator[None]:
         try:
             if telemetry.log_handler is not None:
                 root.removeHandler(telemetry.log_handler)
-            LoggingInstrumentor().uninstrument()
             SQLAlchemyInstrumentor().uninstrument()
             HTTPX2ClientInstrumentor.uninstrument_client(telemetry.http_client)
             # Rebuilds the middleware stack, so an application middleware can raise here.

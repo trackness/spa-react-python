@@ -6,12 +6,8 @@ from opentelemetry import trace
 from opentelemetry.instrumentation.utils import is_instrumentation_enabled
 from structlog.typing import EventDict, WrappedLogger
 
-# The OTLP record carries the trace natively; structlog's own keys are not fields.
+# structlog's own keys are not fields.
 DROPPED_ATTRIBUTES = (
-    "otelTraceID",
-    "otelSpanID",
-    "otelTraceSampled",
-    "otelServiceName",
     "_logger",
     "_name",
 )
@@ -38,7 +34,7 @@ def add_trace_context(
     if context.is_valid:
         event_dict["trace_id"] = format(context.trace_id, "032x")
         event_dict["span_id"] = format(context.span_id, "016x")
-        # The W3C flags byte; the instrumentation's otelTraceSampled is only a boolean.
+        # The W3C flags byte.
         event_dict["trace_flags"] = format(context.trace_flags, "02x")
     return event_dict
 

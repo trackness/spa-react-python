@@ -54,7 +54,7 @@ def test_a_request_trace_covers_fastapi_sqlalchemy_and_httpx2(
         span
         for span in spans
         if span.kind == Span.SPAN_KIND_CLIENT
-        and "http.url" in otlp_receiver.attributes(span.attributes)
+        and "url.full" in otlp_receiver.attributes(span.attributes)
     ]
     # A statement's span is named with its operation and the database file: "select <path>".
     names = {span.name for span in spans}
@@ -102,19 +102,39 @@ def test_span_urls_never_carry_sensitive_parameters(
             params={"code": "SENTINEL-CODE", "state": "SENTINEL-STATE", "keep": "yes"},
         )
     spans = otlp_receiver.spans()
-    urls = [
-        otlp_receiver.attributes(span.attributes).get("http.url")
-        for span in spans
-        if span.kind in (Span.SPAN_KIND_SERVER, Span.SPAN_KIND_CLIENT)
+    attributes = [otlp_receiver.attributes(span.attributes) for span in spans]
+    assert not any("http.url" in attrs for attrs in attributes)
+    (server,) = [span for span in spans if span.kind == Span.SPAN_KIND_SERVER]
+    assert (
+        otlp_receiver.attributes(server.attributes)["url.query"]
+        == "code=REDACTED&state=REDACTED&keep=yes"
+    )
+    assert any(
+        str(attrs.get("url.full")).endswith(
+            "/token?code=REDACTED&client_secret=REDACTED&keep=1"
+        )
+        for attrs in attributes
+    )
+    assert not any(
+        b"SENTINEL" in request.message.SerializeToString()
+        for request in otlp_receiver.requests
+    )
+
+
+def test_an_encoded_query_in_the_path_is_redacted_and_other_paths_are_not(
+    telemetry_apps, otlp_receiver
+):
+    app = telemetry_apps.build(router, **otlp_receiver.env("traces"))
+    with TestClient(app) as client:
+        client.get("/nope%3Faccess_token=SENTINEL-PATH")
+        client.get("/caf%C3%A9/a%20b%25")
+    paths = [
+        otlp_receiver.attributes(span.attributes).get("url.path")
+        for span in otlp_receiver.spans()
+        if span.kind == Span.SPAN_KIND_SERVER
     ]
-    assert any(
-        str(url).endswith("/test/traced?code=REDACTED&state=REDACTED&keep=yes")
-        for url in urls
-    )
-    assert any(
-        str(url).endswith("/token?code=REDACTED&client_secret=REDACTED&keep=1")
-        for url in urls
-    )
+    assert "/nope?access_token=REDACTED" in paths
+    assert "/café/a b%" in paths
     assert not any(
         b"SENTINEL" in request.message.SerializeToString()
         for request in otlp_receiver.requests

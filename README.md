@@ -294,7 +294,7 @@ Nothing is exported until it is configured, and no collector ships with the appl
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | unset | The full URL for traces, used as is. |
 | `OTEL_EXPORTER_OTLP_HEADERS` or `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | unset | Authentication: `name=value` pairs separated by commas, with URL-encoded values, for example `authorization=Bearer%20<token>`. |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` or `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | `5` | The export timeout in seconds, as the Python SDK reads it, not milliseconds. |
-| `OTEL_SERVICE_NAME` | `spa-react-python` | The service name on every signal, browser telemetry included, taken from this variable only: a `service.name` in `OTEL_RESOURCE_ATTRIBUTES` is not used, though the other attributes there still apply to the backend's signals. |
+| `OTEL_SERVICE_NAME` | `spa-react-python` | The service name on every signal, browser telemetry included, taken from this variable, else from a `service.name` in `OTEL_RESOURCE_ATTRIBUTES`. The other attributes there apply to the backend's signals. |
 
 The protocol is OTLP over HTTP with protobuf. To verify receipt, send a request (`curl http://<host>:<HOST_PORT>/healthz`), find its access line in `docker compose logs app`, copy its `trace_id`, and search for that trace in the backend.
 
@@ -308,7 +308,7 @@ The OpenTelemetry Prometheus exporter does not support multiprocessing, so the l
 
 With both delivery methods on and pointed at the same backend, every series arrives twice: send them to different backends, or turn one off.
 
-To verify receipt, `curl http://<host>:<HOST_PORT>/metrics/` lists `http_server_duration_milliseconds_count`, and the OTLP backend shows `http.server.duration`.
+To verify receipt, `curl http://<host>:<HOST_PORT>/metrics/` lists `http_server_request_duration_seconds_count`, and the OTLP backend shows `http.server.request.duration`.
 
 ### Logs
 
@@ -333,7 +333,7 @@ To verify receipt, open the page and watch the browser's network panel for `POST
 
 ### Updating telemetry dependencies
 
-The OpenTelemetry Python logs support is still evolving: its SDK classes live under `opentelemetry.sdk._logs`, and the logging handler has moved to `opentelemetry-instrumentation-logging`. Read the opentelemetry-python and opentelemetry-python-contrib release notes before updating, then run `task check`, which includes the telemetry tests in `backend/tests/telemetry/`, and `task image:check`. When a release of `opentelemetry-instrumentation-sqlalchemy` declares support for the SQLAlchemy in use, remove `skip_dep_check=True` from `backend/app/telemetry/setup.py`.
+The OpenTelemetry Python logs support is still evolving: the logging handler lives in `opentelemetry-instrumentation-logging`. The SDK and the instrumentation packages are released together, so update them together. Read the opentelemetry-python and opentelemetry-python-contrib release notes before updating, then run `task check`, which includes the telemetry tests in `backend/tests/telemetry/`, and `task image:check`.
 
 The browser packages are pre-1.0, so any minor release may break them. They arrive in the frontend's single npm Dependabot group, where `task check` (the browser tests) and `task image:check` gate them. Keep `@opentelemetry/api` inside the browser packages' peer range (1.10 today).
 

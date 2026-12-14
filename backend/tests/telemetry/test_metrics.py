@@ -8,7 +8,7 @@ def test_otlp_metrics_arrive(telemetry_apps, otlp_receiver):
     assert otlp_receiver.paths() == {"/v1/metrics"}
     assert {
         "http.server.active_requests",
-        "http.server.duration",
+        "http.server.request.duration",
     } <= otlp_receiver.metric_names()
 
 
@@ -23,6 +23,7 @@ def test_prometheus_serves_the_same_instruments(telemetry_apps, otlp_receiver):
     assert scrape.status_code == 200
     assert scrape.headers["content-type"].startswith("text/plain")
     assert "http_server_active_requests" in scrape.text
+    assert "http_server_request_duration_seconds_count" in scrape.text
     assert "http.server.active_requests" in otlp_receiver.metric_names()
     assert redirect.status_code == 307
     assert redirect.headers["location"].endswith("/metrics/")
