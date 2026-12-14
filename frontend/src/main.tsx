@@ -6,7 +6,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import { createAppRouter } from "./router";
-import { reportCaughtError } from "./telemetry/report";
+import { reportCaughtError, reportRecoverableError } from "./telemetry/report";
 
 const queryClient = new QueryClient();
 const router = createAppRouter(queryClient);
@@ -14,6 +14,7 @@ const router = createAppRouter(queryClient);
 createRoot(document.getElementById("root")!, {
   onCaughtError: reportCaughtError,
   onUncaughtError: reportCaughtError,
+  onRecoverableError: reportRecoverableError,
 }).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
