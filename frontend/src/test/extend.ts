@@ -1,6 +1,8 @@
 import { network } from "virtual:msw";
 import { test as testBase } from "vitest";
 
+network.configure({ onUnhandledFrame: "error" });
+
 export const test = testBase.extend(
   "network",
   { auto: true },

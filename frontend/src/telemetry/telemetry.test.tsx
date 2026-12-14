@@ -155,7 +155,8 @@ test.for([
   },
 ])(
   "with only an address for $signal the other signal is sent nowhere",
-  async ({ oneSignal, messages, spanCount }, { exported }) => {
+  async ({ oneSignal, messages, spanCount }, { network, exported }) => {
+    network.use(http.get("/healthz", () => passthrough()));
     sdk = startTelemetry(oneSignal);
     await request("/healthz");
     reportError(new Error("only one"));

@@ -1,5 +1,5 @@
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { delay } from "msw";
+import { delay, passthrough } from "msw";
 import { http, HttpResponse } from "msw/http";
 import { expect } from "vitest";
 import { page } from "vitest/browser";
@@ -30,7 +30,8 @@ test("shows the name and Connecting while /healthz is pending", async ({
     .toHaveTextContent("Connecting to API…");
 });
 
-test("shows API connected once /healthz answers", async () => {
+test("shows API connected once /healthz answers", async ({ network }) => {
+  network.use(http.get("/healthz", () => passthrough()));
   await openHome();
   await expect
     .element(page.getByRole("status"))
