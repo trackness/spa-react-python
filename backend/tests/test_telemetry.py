@@ -86,7 +86,8 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
         otlp_receiver.metric_names()
     )
     assert "http_server_request_duration_seconds_count" in scraped
-    resource = otlp_receiver.requests[0].message.resource_spans[0].resource
+    traces = next(r for r in otlp_receiver.requests if r.path == "/v1/traces")
+    resource = traces.message.resource_spans[0].resource
     assert otlp_receiver.attributes(resource.attributes)["service.name"] == PROJECT_SLUG
 
 
