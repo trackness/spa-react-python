@@ -26,6 +26,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         port=settings.port,
         timeout_graceful_shutdown=settings.shutdown_drain_timeout,
         log_config=None,
+        # Uvicorn would read WEB_CONCURRENCY, and every worker would start its own scheduler.
+        workers=1,
         # Without it, requests pipelined on one connection inherit the fields the one before bound.
         reset_contextvars=True,
         reload=args.reload,

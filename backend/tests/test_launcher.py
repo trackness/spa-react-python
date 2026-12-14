@@ -35,3 +35,9 @@ def test_invalid_setting_stops_the_launcher_before_serving(launcher_env, tmp_pat
     )
     assert result.returncode != 0
     assert "port" in result.stderr
+
+
+def test_one_process_serves_whatever_web_concurrency_says(launcher):
+    # Every extra process would start its own scheduler and run every job again.
+    launched = launcher(WEB_CONCURRENCY="2")
+    assert not [r for r in launched.stop() if "parent process" in r["event"]]
