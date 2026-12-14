@@ -17,7 +17,6 @@ function freePort(): Promise<number> {
 
 // src/test/backend.ts starts the backend the contract tests call here.
 const apiBaseUrl = `http://127.0.0.1:${await freePort()}`;
-const otlpReceiverUrl = `http://127.0.0.1:${await freePort()}`;
 
 // Overlapping runs rebuild a shared optimizer cache under each other and fail, so each process gets its own, removed on exit.
 const cacheDir = `node_modules/.vite/browser-${process.pid}`;
@@ -49,8 +48,8 @@ export default mergeConfig(
           test: {
             name: "browser",
             include: ["src/**/*.test.tsx"],
-            provide: { apiBaseUrl, otlpReceiverUrl },
-            globalSetup: ["src/test/backend.ts", "src/test/otlp-receiver.ts"],
+            provide: { apiBaseUrl },
+            globalSetup: ["src/test/backend.ts"],
             browser: {
               enabled: true,
               headless: true,

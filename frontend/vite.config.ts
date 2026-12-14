@@ -2,6 +2,7 @@ import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
+import { msw } from "msw/vite";
 import { defineConfig } from "vite";
 
 // The paths FastAPI serves; a feature adds its own path here.
@@ -21,6 +22,7 @@ export default defineConfig({
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
     tailwindcss(),
+    msw(),
   ],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "./src") } },
   build: { license: true },

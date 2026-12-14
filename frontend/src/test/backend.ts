@@ -14,19 +14,14 @@ declare module "vitest" {
 export default async function setup(project: TestProject) {
   const url = project.getProvidedContext().apiBaseUrl;
   const dataDir = mkdtempSync(path.join(tmpdir(), "backend-"));
-  // A developer's exported OTEL_* variables must not reach the test backend, as the backend's own pytest suite also ensures.
   const env = {
-    ...Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([name]) => !/^(FRONTEND_)?OTEL_/.test(name),
-      ),
-    ),
+    ...process.env,
     UVICORN_HOST: "127.0.0.1",
     UVICORN_PORT: new URL(url).port,
     DATABASE_PATH: path.join(dataDir, "app.db"),
     PYTHON_DOTENV_DISABLED: "1",
-    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${project.getProvidedContext().otlpReceiverUrl}/v1/traces`,
-    OTEL_BSP_SCHEDULE_DELAY: "100",
+    // Whatever OTEL_* variables a developer has exported, nothing leaves the test backend.
+    OTEL_SDK_DISABLED: "true",
   };
   const server = spawn(
     "uv run alembic upgrade head && uv run uvicorn app.main:create_app --factory",
