@@ -28,7 +28,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - run: task setup
-      - run: task check:workflows # zizmor's online audits; a step of its own, so task check, which runs the dependencies' code, never gets the token
+      # zizmor's online audits get the token here, not in task check, which runs the dependencies' code and stays the same command as on a developer's machine (offline zizmor).
+      - run: task check:workflows
         env:
           GH_TOKEN: ${{ github.token }}
       - run: pnpm --dir frontend exec playwright install-deps chromium
