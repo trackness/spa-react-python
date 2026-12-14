@@ -12,5 +12,10 @@ services:
     volumes:
       - data:/data
     stop_grace_period: 30s
+    cap_drop:
+      - ALL
+    # Docker's default driver never rotates the log.
+    logging:
+      driver: local
 volumes:
   data:
