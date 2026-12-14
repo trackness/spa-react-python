@@ -75,9 +75,11 @@ class BoundFields(LogRecordProcessor):
 class PrometheusSettings(BaseSettings):
     """OpenTelemetry's variables for the address metrics are served on, which PrometheusMetricReader leaves to its caller."""
 
-    model_config = SettingsConfigDict(env_prefix="OTEL_EXPORTER_PROMETHEUS_")
+    model_config = SettingsConfigDict(
+        env_prefix="OTEL_EXPORTER_PROMETHEUS_", env_ignore_empty=True
+    )
 
-    host: str = Field("localhost", min_length=1)
+    host: str = "localhost"
     port: int = Field(9464, ge=0, le=65535)
 
 

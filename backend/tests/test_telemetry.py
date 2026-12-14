@@ -7,6 +7,7 @@ import httpx2
 import pytest
 
 from app.project import PROJECT_SLUG
+from app.telemetry import PrometheusSettings
 
 
 @pytest.fixture
@@ -14,6 +15,13 @@ def telemetry_app(launcher):
     return lambda **env: launcher(
         program=[str(Path(__file__).with_name("telemetry_app.py"))], **env
     )
+
+
+def test_an_empty_address_means_the_default(monkeypatch):
+    monkeypatch.setenv("OTEL_EXPORTER_PROMETHEUS_HOST", "")
+    monkeypatch.setenv("OTEL_EXPORTER_PROMETHEUS_PORT", "")
+    settings = PrometheusSettings()
+    assert (settings.host, settings.port) == ("localhost", 9464)
 
 
 def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
