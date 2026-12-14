@@ -18,7 +18,11 @@ export function FormErrors() {
           <FieldError
             errors={Object.entries(onDynamic ?? {})
               .filter(([name]) => !fieldInfo[name]?.instance)
-              .flatMap(([, issues]) => issues)}
+              .flatMap(([name, issues]) =>
+                issues.map(({ message }) => ({
+                  message: name ? `${name}: ${message}` : message,
+                })),
+              )}
           />
           <FieldError>{onSubmit}</FieldError>
         </>

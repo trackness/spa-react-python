@@ -5,7 +5,7 @@ paths:
 
 # Backend
 
-- Request bodies that accept one of several shapes use a discriminated union (`Annotated[A | B, Field(discriminator="kind")]`), so validation errors point at the field and not at a union branch.
+- Request bodies that accept one of several shapes use a discriminated union, named with `type` (`type AnyPet = Annotated[A | B, Field(discriminator="kind")]`), so validation errors, the generated schema's included, point at the field and not at a union branch.
 - Every route declares its error statuses with `error_responses(...)` from `app.problems`.
 - Database-backed endpoints are plain `def` handlers that take `SessionDep`.
 - The handler or service that writes owns the transaction with `with session.begin():`.

@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw/http";
 import { expect, vi } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { test } from "@/test/extend";
 import { PetsForm } from "@/test/pets-form";
 import { renderWithQuery } from "@/test/render";
@@ -56,7 +56,7 @@ test("two server errors on one field both show until it changes", async ({
   await expect.element(lives).toHaveAccessibleDescription(/Too many lives/);
 });
 
-test("a client error shows once, at its field or else at form level", async () => {
+test("a client error shows once, at its field", async () => {
   await renderWithQuery(<PetsForm clientValidation name="Ada" />);
   const lives = page.getByLabelText("Lives");
   const alerts = () =>
@@ -68,7 +68,12 @@ test("a client error shows once, at its field or else at form level", async () =
   await page.getByRole("button", { name: "Save" }).click();
   await expect.element(lives).toHaveAccessibleDescription(/Too big/);
   expect(alerts()).toEqual(["Too big: expected number to be <=9"]);
-  // The generated union reports a cleared number on pets[0], which no field renders.
   await lives.fill("");
-  await expect.poll(alerts).toEqual(["Invalid input"]);
+  await expect
+    .poll(alerts)
+    .toEqual(["Invalid input: expected number, received NaN"]);
+  await expect.element(lives).toHaveAttribute("aria-invalid", "true");
+  await lives.clear();
+  await userEvent.type(lives, "-2");
+  await expect.element(lives).toHaveValue(-2);
 });

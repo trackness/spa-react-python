@@ -162,3 +162,40 @@ test("the submit button keeps focus and sends nothing more while a request runs"
   expect(respond).toHaveBeenCalledOnce();
   await expect.element(submit).not.toHaveAttribute("data-disabled");
 });
+
+test("the schema's errors on fields the form does not render show at form level, each with its field's name", async () => {
+  const defaultValues: OwnerCreate = {
+    name: "Ada",
+    pets: [
+      { kind: "cat", name: "Tom", lives: 10 },
+      { kind: "cat", name: "Kit", lives: 10 },
+    ],
+  };
+  function SubmitOnly() {
+    const form = useAppForm({
+      defaultValues,
+      validationLogic: revalidateLogic(),
+      validators: { onDynamic: zOwnerCreate },
+    });
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void form.handleSubmit();
+        }}
+      >
+        <form.AppForm>
+          <form.FormErrors />
+          <form.SubmitButton label="Add cats" />
+        </form.AppForm>
+      </form>
+    );
+  }
+  await renderWithQuery(<SubmitOnly />);
+  await submit.click();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent(
+      "pets[0].lives: Too big: expected number to be <=9pets[1].lives: Too big: expected number to be <=9",
+    );
+});

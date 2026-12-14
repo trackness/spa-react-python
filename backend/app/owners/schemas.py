@@ -14,7 +14,8 @@ class Dog(BaseModel):
     name: str
 
 
-AnyPet = Annotated[Cat | Dog, Field(discriminator="kind")]
+# Named with `type`: the API client drops the discriminator of an unnamed union in a list.
+type AnyPet = Annotated[Cat | Dog, Field(discriminator="kind")]
 
 
 class OwnerCreate(BaseModel):

@@ -4,6 +4,12 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type AnyPet = ({
+    kind: 'cat';
+} & Cat) | ({
+    kind: 'dog';
+} & Dog);
+
 /**
  * Cat
  */
@@ -61,7 +67,7 @@ export type Owner = {
     /**
      * Pets
      */
-    pets: Array<Cat | Dog>;
+    pets: Array<AnyPet>;
 };
 
 /**
@@ -75,7 +81,7 @@ export type OwnerCreate = {
     /**
      * Pets
      */
-    pets: Array<Cat | Dog>;
+    pets: Array<AnyPet>;
 };
 
 /**

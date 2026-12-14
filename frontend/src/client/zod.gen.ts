@@ -19,6 +19,11 @@ export const zDog = z.object({
     name: z.string()
 });
 
+export const zAnyPet = z.discriminatedUnion('kind', [
+    zCat,
+    zDog
+]);
+
 /**
  * Health
  */
@@ -32,7 +37,7 @@ export const zHealth = z.object({
 export const zOwner = z.object({
     id: z.int(),
     name: z.string(),
-    pets: z.array(z.union([zCat, zDog]))
+    pets: z.array(zAnyPet)
 });
 
 /**
@@ -40,7 +45,7 @@ export const zOwner = z.object({
  */
 export const zOwnerCreate = z.object({
     name: z.string(),
-    pets: z.array(z.union([zCat, zDog]))
+    pets: z.array(zAnyPet)
 });
 
 /**
