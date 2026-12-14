@@ -46,9 +46,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 def isolated_environment(monkeypatch):
     settings = {name.upper() for name in Settings.model_fields}
     for name in list(os.environ):
-        if name in settings or name.startswith(
-            ("OTEL_", "FRONTEND_OTEL_", "SCHEDULER_")
-        ):
+        if name in settings or name.startswith(("OTEL_", "FRONTEND_OTEL_")):
             monkeypatch.delenv(name)
     # Any free port, so that no test needs the default one.
     monkeypatch.setenv("OTEL_EXPORTER_PROMETHEUS_PORT", "0")
