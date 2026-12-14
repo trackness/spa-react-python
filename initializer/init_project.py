@@ -71,8 +71,8 @@ def _origin_error(url: str) -> InitError:
     return InitError(
         f"origin: cannot determine a GitHub owner and repository from {redact(url)!r}. "
         "Set origin to one of https://github.com/<owner>/<repo>, git@github.com:<owner>/<repo>, "
-        "ssh://git@github.com/<owner>/<repo> or ssh://git@ssh.github.com:443/<owner>/<repo>; an SSH host alias for github.com also works, "
-        "for example with `git remote set-url origin <url>`."
+        "ssh://git@github.com/<owner>/<repo> or ssh://git@ssh.github.com:443/<owner>/<repo>, "
+        "for example with `git remote set-url origin <url>`. An SSH host alias for github.com also works."
     )
 
 
@@ -180,7 +180,7 @@ VISIBILITY = ("public", "private")
 
 
 def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
-    """Run one gh or git step in cwd with stdin closed; return why it failed (None if it did not) and what it printed."""
+    """Run one gh or git step in cwd with stdin closed; return why it failed, credentials in URLs masked (None if it did not) and what it printed."""
     try:
         result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
     except FileNotFoundError:
@@ -190,7 +190,7 @@ def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
     if result.returncode == 0:
         return None, result.stdout.decode(errors="replace")
     said = (result.stderr if result.stderr.strip() else result.stdout).decode(errors="replace").strip()
-    return said or f"{command[0]} exited with status {result.returncode}", result.stdout.decode(errors="replace")
+    return redact(said or f"{command[0]} exited with status {result.returncode}"), result.stdout.decode(errors="replace")
 
 
 def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[str] | None:

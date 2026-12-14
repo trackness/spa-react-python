@@ -55,16 +55,21 @@ exit "${{FAKE_GH_STATUS:-0}}"
 """
 
 
-# answers `ssh -G <host>` without reading any SSH configuration: gh-work is an alias for github.com
+# answers `ssh -G <host>` without reading any SSH configuration: gh-work and gh-443 are aliases for github.com and ssh.github.com, and ssh -G broken fails
 FAKE_SSH = """#!/bin/sh
 [ "$1" = -G ] || exit 1
-[ "$2" = gh-work ] && printf 'hostname github.com\\n' || printf 'hostname %s\\n' "$2"
+case "$2" in
+  gh-work) printf 'hostname github.com\\n' ;;
+  gh-443) printf 'hostname ssh.github.com\\n' ;;
+  broken) echo "ssh: cannot resolve" >&2; exit 255 ;;
+  *) printf 'hostname %s\\n' "$2" ;;
+esac
 """
 
 
 @pytest.fixture(autouse=True)
 def fake_gh(monkeypatch, tmp_path_factory) -> Path:
-    """Put a fake gh first on PATH for every test, and for every task init a test starts, so no test reaches GitHub; return its log."""
+    """Put a fake gh first on PATH for every test, and for every task init a test starts, so no test reaches GitHub; a fake ssh likewise keeps tests away from the developer's SSH configuration; return gh's log."""
     home = tmp_path_factory.mktemp("fake-gh")
     log = home / "log"
     log.write_text("")

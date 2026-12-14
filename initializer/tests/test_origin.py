@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from init_project import InitError, parse_origin, redact
+from init_project import InitError, git, parse_origin, redact, run_steps
 
 TEMPLATE = ("trackness", "spa-react-python")
 APP = ("Example-Owner", "Example.App_Name")
@@ -16,6 +16,7 @@ APP = ("Example-Owner", "Example.App_Name")
     ("ssh://git@ssh.github.com:443/Example-Owner/Example.App_Name.git", APP),
     ("git@gh-work:o/r.git", ("o", "r")),
     ("ssh://git@gh-work/o/r.git", ("o", "r")),
+    ("git@gh-443:o/r.git", ("o", "r")),
     ("https://user@github.com/o/r.git", ("o", "r")),
     ("https://x-access-token:secret@github.com/o/r", ("o", "r")),
 ])
@@ -25,7 +26,7 @@ def test_parse_origin_accepts_github_forms(url, identity):
 
 @pytest.mark.parametrize("url", [
     "/srv/git/r.git", "https://gitlab.com/o/r.git", "git@gitlab.com:o/r.git", "https://github.com/onlyowner", "https://github.com/o/r/extra",
-    "git@gl-work:o/r.git", "git@-oProxyCommand=x:o/r.git", "https://github.com/o/.git", "",
+    "git@gl-work:o/r.git", "git@broken:o/r.git", "git@-oProxyCommand=x:o/r.git", "https://github.com/o/.git", "",
 ])
 def test_parse_origin_rejects_with_accepted_forms(url):
     with pytest.raises(InitError) as error:
@@ -78,3 +79,22 @@ def test_a_host_that_looks_like_an_option_is_refused_without_running_ssh(monkeyp
     with pytest.raises(InitError):
         parse_origin(url)
     assert not ran.exists()
+
+
+def test_failing_steps_never_print_credentials(capsys, monkeypatch, tmp_path):
+    monkeypatch.setenv("URL", "https://SECRET@github.com")
+    step = ["sh", "-c", "echo \"fatal: could not read Password for '$URL'\" >&2; exit 1"]
+    assert run_steps(tmp_path, [step]) is None
+    printed = capsys.readouterr().out
+    assert "https://***@github.com" in printed
+    assert "SECRET" not in printed
+
+
+def test_a_failing_git_error_never_shows_credentials(monkeypatch, tmp_path):
+    (tmp_path / "git").write_text("#!/bin/sh\necho \"fatal: could not read Password for 'https://SECRET@github.com'\" >&2\nexit 128\n")
+    (tmp_path / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    with pytest.raises(InitError) as error:
+        git(tmp_path, "push")
+    assert "https://***@github.com" in str(error.value)
+    assert "SECRET" not in str(error.value)
