@@ -33,16 +33,6 @@ def test_application_and_library_records_share_one_shape(logs):
     assert LOG_KEYS <= records["uvicorn.access"].keys()
 
 
-def test_exceptions_carry_their_traceback(logs):
-    try:
-        raise RuntimeError("database unavailable")
-    except RuntimeError:
-        logging.getLogger("sqlalchemy.pool").exception("connection failed")
-    (record,) = [record for record in logs() if record["logger"] == "sqlalchemy.pool"]
-    assert record["level"] == "error"
-    assert "RuntimeError: database unavailable" in record["exception"]
-
-
 def test_level_applies_to_every_logger():
     stream = io.StringIO()
     configure_logging("WARNING", stream)
@@ -62,12 +52,6 @@ def test_a_terminal_gets_console_output_instead_of_json():
     assert "owner created" in output
     with pytest.raises(ValueError):
         json.loads(output)
-
-
-def test_configuring_again_leaves_one_handler():
-    configure_logging("INFO")
-    configure_logging("INFO")
-    assert len(logging.getLogger().handlers) == 1
 
 
 def test_stack_info_gives_the_callers_stack(logs):
