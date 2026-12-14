@@ -21,5 +21,19 @@ export default defineConfig([
       pluginRouter.configs["flat/react-recommended-type-checked"],
     ],
     languageOptions: { parserOptions: { projectService: true } },
+    rules: {
+      "@typescript-eslint/only-throw-error": [
+        "error",
+        {
+          allow: [
+            {
+              from: "package",
+              package: "@tanstack/router-core",
+              name: ["Redirect", "NotFoundError"],
+            },
+          ],
+        },
+      ],
+    },
   },
 ]);
