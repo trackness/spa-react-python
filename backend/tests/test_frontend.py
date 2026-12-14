@@ -73,6 +73,8 @@ def test_api_routing_keeps_its_normal_responses(client):
     not_allowed = client.delete("/api/owners")
     assert (not_allowed.status_code, not_allowed.headers["allow"]) == (405, "GET, POST")
     assert client.get("/healthz").json() == {"status": "ok"}
+    asset = client.post("/assets/index-abc123.js", headers=ANY)
+    assert (asset.status_code, asset.headers["allow"]) == (405, "GET, HEAD")
 
 
 def test_the_frontend_changes_nothing_in_openapi_and_needs_static_dir(app, settings):

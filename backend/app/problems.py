@@ -152,16 +152,17 @@ async def _http_problem(request: Request, exc: HTTPException) -> Response:
     # Case-insensitive, so a lowercase "allow" is replaced rather than duplicated.
     headers = MutableHeaders(headers=exc.headers)
     if exc.status_code == 405:
-        if "Allow" in headers:
-            # Starlette's Allow lists only the first matching route's methods.
-            methods = {
-                method
-                for route in iter_route_contexts(request.app.routes)
-                if route.matches(dict(request.scope))[0] != Match.NONE
-                for method in route.methods or ()
-            }
+        # Starlette's Allow lists only the first matching route's methods.
+        methods = {
+            method
+            for route in iter_route_contexts(request.app.routes)
+            if route.matches(dict(request.scope))[0] != Match.NONE
+            for method in route.methods or ()
+        }
+        if methods:
             headers["Allow"] = ", ".join(sorted(methods))
-        else:
+        elif "Allow" not in headers:
+            # Neither a mount nor the frontend reports methods; GET, HEAD is what they serve.
             headers["Allow"] = "GET, HEAD"
     return problem(exc.status_code, detail, headers)
 
