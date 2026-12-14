@@ -44,8 +44,8 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(autouse=True)
 def isolated_environment(monkeypatch):
-    for name, field in Settings.model_fields.items():
-        monkeypatch.delenv(str(field.validation_alias or name).upper(), raising=False)
+    for name in Settings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
     for name in [
         name for name in os.environ if name.startswith(("OTEL_", "FRONTEND_OTEL_"))
     ]:
@@ -176,26 +176,22 @@ def launcher(launcher_env, tmp_path):
     def start(
         *args: str,
         program: Sequence[str] = ("-m", "app.launcher"),
-        host: str = "127.0.0.1",
         **env: str,
     ) -> Launched:
-        family = socket.AF_INET6 if ":" in host else socket.AF_INET
-        with socket.socket(family) as probe:
-            probe.bind((host, 0))
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         log = tmp_path / f"launcher-{len(started)}.log"
         with log.open("wb") as sink:
             process = subprocess.Popen(
                 [sys.executable, *program, *args],
                 cwd=tmp_path,
-                env=launcher_env(HOST=host, PORT=str(port), **env),
+                env=launcher_env(HOST="127.0.0.1", PORT=str(port), **env),
                 stdout=sink,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
-        launched = Launched(
-            f"http://{f'[{host}]' if ':' in host else host}:{port}", process, log
-        )
+        launched = Launched(f"http://127.0.0.1:{port}", process, log)
         started.append(launched)
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:

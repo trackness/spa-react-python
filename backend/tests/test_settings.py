@@ -7,8 +7,6 @@ from pydantic import ValidationError
 
 from app.settings import Settings, get_settings
 
-DEFAULT_TRUST = "127.0.0.1,::1"
-
 
 @pytest.fixture
 def dotenv_file(tmp_path, monkeypatch):
@@ -33,28 +31,16 @@ def test_defaults():
         10,
         15,
     )
-    assert settings.forwarded_allow_ips == DEFAULT_TRUST
     assert settings.static_dir is None
-
-
-@pytest.mark.parametrize(
-    "value", ["", "192.0.2.1", "*"], ids=["empty", "replacement", "wildcard"]
-)
-def test_forwarded_allow_ips_replaces_the_default(monkeypatch, value):
-    monkeypatch.setenv("FORWARDED_ALLOW_IPS", value)
-    assert Settings().forwarded_allow_ips == value
 
 
 def test_dotenv_is_read_and_feature_variables_are_ignored(
     dotenv_file, tmp_path, monkeypatch
 ):
     monkeypatch.chdir(tmp_path)
-    dotenv_file.write_text(
-        "PORT=9001\nFORWARDED_ALLOW_IPS=\nAUTH_ENABLED=true\n", encoding="utf-8"
-    )
+    dotenv_file.write_text("PORT=9001\nAUTH_ENABLED=true\n", encoding="utf-8")
     assert Settings().port == 8000
-    settings = get_settings()
-    assert (settings.port, settings.forwarded_allow_ips) == (9001, "")
+    assert get_settings().port == 9001
 
 
 def test_environment_wins_over_dotenv(dotenv_file, monkeypatch):

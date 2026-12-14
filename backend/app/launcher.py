@@ -24,8 +24,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         factory=True,
         host=settings.host,
         port=settings.port,
-        proxy_headers=True,
-        forwarded_allow_ips=settings.forwarded_allow_ips,
         timeout_graceful_shutdown=settings.shutdown_drain_timeout,
         log_config=None,
         # Without it, requests pipelined on one connection inherit the fields the one before bound.
