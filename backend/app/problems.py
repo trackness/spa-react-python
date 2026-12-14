@@ -3,7 +3,6 @@ from collections.abc import Mapping, Sequence
 from http.client import responses
 from typing import Annotated, Any, Literal
 
-import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -144,7 +143,8 @@ async def _http_problem(request: Request, exc: HTTPException) -> Response:
 async def _unexpected_problem(request: Request, exc: Exception) -> JSONResponse:
     # Exceptions cannot be weakly referenced, so the mark is an attribute.
     exc.problem_logged = True  # ty: ignore[missing-attribute]
-    structlog.get_logger(__name__).error("unhandled exception", exc_info=exc)
+    # Not structlog: skip_logged_exception sees only `logging`'s records, and FastAPI exports the exception itself.
+    logging.getLogger(__name__).error("unhandled exception", exc_info=exc)
     return problem(500)
 
 
