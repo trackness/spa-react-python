@@ -10,6 +10,7 @@ export default defineConfig([
     "dist",
     "coverage",
     "test-results",
+    "playwright-report",
     "src/client",
     "src/routeTree.gen.ts",
   ]),
