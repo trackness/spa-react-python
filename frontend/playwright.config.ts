@@ -4,6 +4,7 @@ export default defineConfig({
   testDir: "./e2e",
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
+  workers: process.env.CI ? 1 : undefined,
   // Below the jobs' 15-minute limit, so Playwright stops first and still writes its report.
   globalTimeout: process.env.CI ? 5 * 60 * 1000 : undefined,
   // Only in CI: after a local failure the HTML reporter serves its report and waits.
