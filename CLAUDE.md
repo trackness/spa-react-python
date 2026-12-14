@@ -20,7 +20,7 @@
 ## Telemetry
 
 - `backend/app/telemetry.py` follows [FastAPI's documented setup](https://fastapi.tiangolo.com/advanced/opentelemetry/). The libraries read the `OTEL_*` variables, except the two in `PrometheusSettings`: add no other setting or exporter of our own.
-- Log with structlog and keyword fields (`log.info("owner created", owner_id=owner.id)`); fields become OTLP attributes. Pass plain values, because OpenTelemetry logs a warning for a `UUID` or a `date`. A field named like a `logging.LogRecord` attribute, such as `name`, is logged as `name_`.
+- Log with structlog and keyword fields (`log.info("owner created", owner_id=owner.id)`); fields become OTLP attributes. Pass plain values, because OpenTelemetry logs a warning for a `UUID` or a `date`.
 - Bind request-scoped fields with `structlog.contextvars.bind_contextvars`; every request starts with none.
 - Never log credentials, tokens, cookies or form values. A new sensitive query parameter goes into both `SENSITIVE_QUERY_PARAMETERS` lists, in `backend/app/logging.py` and `frontend/src/telemetry/redact.ts`.
 - `productionErrorHandlers` in `frontend/src/telemetry/report.ts` reports the errors that React or router boundaries catch and those React recovers from; error components must not report or log them again.
@@ -29,9 +29,9 @@
 ## Scheduled jobs
 
 - Follow [Adding a job](README.md#adding-a-job) and [Stopping](README.md#stopping).
-- Register jobs only with `add_job` from `app.scheduler.registration`, never the scheduler's own: only runs it wraps are waited for at shutdown.
-- Never create another scheduler or configure a persistent job store, and prefer plain `def` jobs.
-- Test jobs live in `backend/tests/scheduler/` and are registered by passing `app.state.scheduler` to that `add_job` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
+- Add jobs with the scheduler's own `add_job`, in `register_jobs` in `backend/app/scheduler/jobs.py`. Database work goes in a plain `def` job, because the sessions are synchronous and would block the event loop.
+- Never create another scheduler or configure a persistent job store.
+- Test jobs live in `backend/tests/scheduler/` and are added with `app.state.scheduler.add_job` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
 
 ## Branches and pull requests
 
@@ -47,7 +47,7 @@
 
 ## Template maintenance
 
-This repository is also the template: `task init` turns it into a new application (for what it removes, see [How the template is laid out](README.md#how-the-template-is-laid-out)), and everything in a marked block is template-only.
+This repository is also the template: `task init` makes a new application from it (for what it removes, see [How the template is laid out](README.md#how-the-template-is-laid-out)), and everything in a marked block is template-only.
 
 - Run `task template:test` after any change, and `task template:verify` after a change to the application. Run `task template:verify:image` too for a change that affects the image, `compose.yaml` or the packaged checks. [Template tasks](README.md#template-tasks) describes each, and template CI runs exactly these.
 - The application's files carry the identity `ghcr.io/trackness/spa-react-python`, `SPA React Python` and `spa-react-python`, which init replaces. Write those only for that identity, and write `trackness/spa-react-python` where a reference to the template itself must survive init.

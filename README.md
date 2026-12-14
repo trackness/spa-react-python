@@ -1,68 +1,60 @@
 <!-- >>> template -->
 # spa-react-python
 
-A template for a React single-page application and a FastAPI backend, served from one container image. This repository is the application at its root; `task init` removes the template layer in place and leaves the application.
+A template for a React single-page application and a FastAPI backend, served from one container image. This repository is the application at its root, with a template layer on top; `task init` makes a new repository from it without that layer.
 
 ## What the template provides
 
-- **Backend:** a FastAPI application with settings, structured logging, one launcher, Problem Details errors, SQLite through SQLAlchemy and Alembic, an `owners` example, a shared outbound client and `GET /healthz`.
+- **Backend:** a FastAPI application with settings, structured logging, Problem Details errors, SQLite through SQLAlchemy and Alembic, an `owners` example, a shared outbound client and `GET /healthz`.
 - **Frontend:** a React SPA that talks to FastAPI only through a client generated from the backend's OpenAPI schema, with type, lint, format, unit, browser and contract checks, and `task dev` for local development.
 - **Production image and Compose deployment:** one non-root container image that serves the SPA and the API from one origin, migrates its SQLite database on a named volume before serving, recovers on its own, stops within its budget and can be backed up and restored. `compose.yaml` runs it from a download, and `task image:check` checks the image itself.
 - **Observability:** Prometheus metrics on a port of their own, which is not published, and traces, metrics and logs exported to your own OpenTelemetry backend once the standard `OTEL_*` variables name it. Every log line written during a request carries its trace, and authentication parameters are redacted from the URLs in spans, the access log and the log of outbound requests (see [Sensitive data](#sensitive-data)). The browser sends its own logs and traces to a destination configured at run time.
-- **Scheduled jobs:** an APScheduler `AsyncIOScheduler` inside the single Uvicorn process, started and stopped by the lifespan. Every job is registered through one helper that requires an explicit timezone, overlap, missed-run and coalescing policy, and job failures land in the structured logs.
+- **Scheduled jobs:** an APScheduler `AsyncIOScheduler` inside the single Uvicorn process, started and stopped by the lifespan. Jobs are `async def` or plain `def` functions, a stop waits for the runs in progress, and job failures land in the structured logs.
 - **CI, release and dependency automation:** GitHub Actions checks every change, and the image, on Linux on amd64. Each merge to `main` publishes the tested image as `ghcr.io/<owner>/<repo>:latest` with provenance and an SPDX SBOM, and Dependabot's updates merge themselves only after every check passes.
 
 ## How the template is laid out
 
 The repository is the application. The template is layered on top of it in two ways, and `task init` removes both:
 
-- `initializer/` (the initializer and its tests), `LICENSE` and `SECURITY.md` are deleted.
+- `initializer/` (the initializer and its tests), `.taskrc.yml`, `LICENSE` and `SECURITY.md` are deleted.
 - Marked blocks in other files are removed, markers included. A marker is a whole line holding only a comment prefix (`#` in YAML and Taskfiles, `<!--` and `-->` in Markdown), then `>>> template` to open a block or `<<< template` to close it. Blocks do not nest, and nothing else shares a marker's line. This section of the README is one such block.
 
 ## Template prerequisites
 
 - [git](https://git-scm.com/)
-- [Task](https://taskfile.dev/)
+- [Task](https://taskfile.dev/) 3.47 or later
 - [uv](https://docs.astral.sh/uv/)
-- The GitHub CLI, [gh](https://cli.github.com/), signed in.
+- The GitHub CLI, [gh](https://cli.github.com/), signed in with `gh auth login`.
 
-## Path 1: from a clone of the template
+## Starting an application
 
 ```sh
 git clone https://github.com/trackness/spa-react-python.git
 cd spa-react-python
-task init -- --repo my-app --visibility private
-```
-
-Omit either flag and init asks for it. It runs `gh repo create <owner>/my-app --template trackness/spa-react-python --private --clone` in the parent directory, where `<owner>` is the account `gh` is signed in as, then initializes the clone `../my-app` as described below.
-
-## Path 2: from a repository created on GitHub
-
-On GitHub, choose **Use this template**, clone the new repository, then run the initializer in the clone:
-
-```sh
 task init
 ```
 
-Until init runs, a repository made this way publishes no image: `release.yml` builds only in the template repository itself (for the template jobs in `ci.yml`, see [Template repository setup](#template-repository-setup)).
+`task init` asks for the application's name and whether it is private. It creates the GitHub repository from the template, under the account `gh` is signed in as, clones it next to this folder, turns the clone into the application, and commits and pushes it. Without a terminal, pass both answers: `task init APP_NAME=my-app VISIBILITY=private`.
+
+For a repository made with GitHub's **Use this template** button, clone it and run `task init:here` in the clone. Until then it publishes no image: `release.yml` builds only in the template repository itself (for the template jobs in `ci.yml`, see [Template repository setup](#template-repository-setup)).
 
 ## What init does
 
-Before writing anything, init refuses to run, and changes nothing, if the working tree is not clean, if `origin` is not a GitHub repository it can read (over HTTPS or SSH, an SSH host alias included), if a template marker is unpaired or nested, or if the owner and repository break the rules under [Identifiers](#identifiers). It then:
+Before it creates or changes anything, init checks that `gh` is signed in and that the name follows the rules under [Identifiers](#identifiers). `task init` also checks that the folder and the repository do not exist yet, and `task init:here` that the working tree is clean. A failed check says what to do. In the new clone, init then:
 
 - removes the template layer (see [How the template is laid out](#how-the-template-is-laid-out));
 - replaces the image `ghcr.io/trackness/spa-react-python`, the name `SPA React Python` and the slug `spa-react-python` with the application's own, leaving `trackness/spa-react-python` alone;
-- through `gh`, posts the ruleset in `.github/required-checks.json` (see [Required checks](#required-checks)); GitHub Free allows this only for a public repository; for a private one, init says so and carries on;
-- through `gh`, posts the policy in `.github/lockfile-policy.json`, so workflows run only with their actions locked in `.github/workflows/actions.lock`;
-- through `gh`, turns on Dependabot alerts and security updates, private repository or not;
-- commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
+- posts the ruleset in `.github/required-checks.json` (see [Required checks](#required-checks)), which GitHub Free allows only for a public repository;
+- posts the policy in `.github/lockfile-policy.json`, so workflows run only with their actions locked in `.github/workflows/actions.lock`;
+- turns on Dependabot alerts and security updates;
+- commits the result as `feat: initial application` and pushes it.
 
-When a `gh` or `git` step fails, init says which one and prints the commands that finish the job, then carries on with the steps that do not depend on it. A refusal before writing leaves the tree as it was. A run that fails while writing stops with an error and leaves what it wrote, with `initializer/` already removed: `git reset --hard && git clean -fd` undoes the partial write, and `task init` can then run again.
+When GitHub refuses a setting, init says which section of the README has the command for it and carries on. When the commit or the push fails, init ends with an error and prints the commands that finish the job. If init stops between creating the repository and changing the clone, run `task init:here` in the clone.
 
 ## Identifiers
 
-- The owner and the repository use only letters, digits, `.`, `_` and `-`, start and end with a letter or digit, and separate them only with `.`, `_`, `__` or a run of `-`.
-- The application is named after the repository exactly as written in `origin`.
+- The repository's name uses only letters and digits, separated by `.`, `_`, `__` or a run of `-`, and does not end in `.git`.
+- The application is named after the repository exactly as GitHub writes it.
 - The slug is the repository name by [Python's name normalization](https://packaging.python.org/en/latest/specifications/name-normalization/): lowercased, with each run of `.`, `_` and `-` turned into one `-`, so `my__app` gives `my-app`. It names the Python and npm projects and the default telemetry service name.
 - The image is `ghcr.io/<owner>/<repo>`, lowercased.
 
@@ -70,7 +62,8 @@ When a `gh` or `git` step fails, init says which one and prints the commands tha
 
 The root `Taskfile.yml` holds these in a marked block:
 
-- `task init` turns this checkout into an application.
+- `task init` creates a new application from a clone of the template.
+- `task init:here` turns a clone of a repository made from the template into the application.
 - `task template:test` runs the initializer's tests, which include running init on a copy.
 - `task template:verify` initializes an application in a temporary directory and runs its own setup and check tasks.
 - `task template:verify:image` does the same and runs the application's `image:check`; it needs Docker.
@@ -83,7 +76,7 @@ The repository's **Template repository** setting must be on, which needs admin p
 
 Required checks: add a ruleset on `main` like `.github/required-checks.json`, but requiring exactly `checks`, `image`, `template` and `template-image`. The template repository also has the lockfile policy in `.github/lockfile-policy.json`, which init applies only to applications; `gh api repos/<owner>/<repo>/actions/policies --input .github/lockfile-policy.json`, from the repository's root, applies it. Dependabot's pull requests here run the same checks and merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves).
 
-Dependencies: Dependabot covers the application as described under [Updating toolchain versions](#updating-toolchain-versions), plus `initializer/` from the template block. So new projects start from current dependencies and actions.
+Dependencies: Dependabot covers the application as described under [Updating toolchain versions](#updating-toolchain-versions), so new projects start from current dependencies and actions.
 
 ## Template licence
 
@@ -110,7 +103,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - `task setup` installs the backend and frontend dependencies and the Chromium build the browser tests use, and migrates the local SQLite database, without starting servers.
 - On Linux, Chromium also needs system libraries: run `pnpm --dir frontend exec playwright install-deps chromium` once (it asks for `sudo`).
 - pnpm asks before a dependency may run build scripts or provide agent skills. The answers are in `frontend/pnpm-workspace.yaml`. When pnpm reports packages awaiting approval, answer with `pnpm approve` in `frontend/` and commit the file. The same file's `trustPolicy` refuses a release with weaker proof of origin than the package's earlier ones, and its `overrides` replace two vulnerable versions that Hey API pins.
-- `task dev` runs setup first whenever a manifest, lockfile or migration has changed since it last succeeded, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
+- `task dev` runs setup first, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
 - Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api/`, `/healthz` and `/runtime-config.js` to the backend's `PORT`, so the browser always uses origin-relative URLs. To run the backend on another port, set `PORT` in the environment (`PORT=8001 task dev`), not in `backend/.env`, which Vite does not read.
 - Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the [shutdown budget](#shutdown-budget). A second Ctrl-C forces an immediate exit and skips that cleanup.
 
@@ -147,7 +140,7 @@ Each feature keeps its own prefixed settings, described in its own section. An e
 
 The production image sets `DATABASE_PATH=/data/app.db`, `HOST=0.0.0.0`, `STATIC_DIR=/app/static` and `OTEL_EXPORTER_PROMETHEUS_HOST=0.0.0.0`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. `PORT` also moves the port the application listens on inside the container, and `compose.yaml` publishes it on host port `HOST_PORT`, 8000 unless set.
 
-A change takes effect only when the server starts, so restart the launcher (`task backend:dev`, or `python -m app.launcher` in `backend/`) or recreate the container (`docker compose up -d`). Hot reload restarts application code, not server configuration.
+A change takes effect only when the server starts, so restart `task dev` or recreate the container (`docker compose up -d`). Hot reload restarts application code, not server configuration.
 
 ### Shutdown budget
 
@@ -201,7 +194,7 @@ The host port, `HOST_PORT`, is published on every host interface, so other machi
 
 ### Startup and health
 
-Every start runs `alembic upgrade head` before the server begins serving. If a migration fails, the container logs `startup migration failed` with the cause and exits with status 1, and Docker keeps restarting it until the cause is fixed. `docker compose logs app` shows the error.
+Every start runs `alembic upgrade head` before the server begins serving. If a migration fails, the container logs the error and exits without starting the server, and Docker keeps restarting it until the cause is fixed. `docker compose logs app` shows the error.
 
 `docker compose ps` shows `health: starting` until `/healthz` first answers, then `healthy`, which means migrations completed and FastAPI is serving. It shows `unhealthy` after three failed checks in a row.
 
@@ -375,66 +368,51 @@ Schedules are declared in code, in `register_jobs` in `backend/app/scheduler/job
 
 ### Adding a job
 
-Add the job and its registration to `backend/app/scheduler/jobs.py`:
+Add the job and its schedule to `backend/app/scheduler/jobs.py`:
 
 ```python
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db import owned_session
-from app.scheduler.registration import Scheduler, add_job
-
 
 def nightly_cleanup(session_factory: sessionmaker[Session]) -> None:
-    with owned_session(session_factory) as session:
+    with session_factory.begin() as session:
         ...
 
 
-def register_jobs(scheduler: Scheduler, app: FastAPI) -> None:
-    add_job(
-        scheduler,
+def register_jobs(scheduler: AsyncIOScheduler, app: FastAPI) -> None:
+    scheduler.add_job(
         nightly_cleanup,
         "cron",
-        id="nightly-cleanup",
+        hour=3,
+        minute=15,
         timezone="Europe/London",
-        max_instances=1,
-        misfire_grace_time=600,
-        coalesce=True,
-        trigger_args={"hour": 3, "minute": 15},
         kwargs={"session_factory": app.state.session_factory},
     )
 ```
 
-- `trigger`: APScheduler's built-in `"cron"`, `"interval"` or `"date"`. `trigger_args` holds that trigger's own arguments, for example `{"hour": 3}` or `{"minutes": 30}`.
-- `timezone`: the IANA zone the trigger computes run times in. Every job states its own, and the scheduler's own zone is never used for it. A misspelt zone stops startup.
-- `max_instances`, `misfire_grace_time` and `coalesce`: whether runs may overlap, how many seconds late one may start, and whether several missed runs become one, as [APScheduler's guide](https://apscheduler.readthedocs.io/en/3.x/userguide.html) explains.
-- `kwargs`: passed to the job. Pass `app.state.session_factory`, and open the job's own session and transaction with `owned_session(session_factory)`: committed on success, rolled back on error, always closed. Never hand a request's session to a job. The job's transaction holds SQLite's write lock from its first statement until it ends; other writes, and reads outside `ReadSessionDep`, wait for it at most five seconds and then fail with "database is locked", so keep the transaction short.
-- Plain `def` jobs run in a worker thread, off the event loop, so synchronous database work is safe. An `async def` job runs on the event loop and must not block it.
+`add_job` is APScheduler's own: its [user guide](https://apscheduler.readthedocs.io/en/3.x/userguide.html) describes the triggers and options. For this application:
+
+- Put database work in a plain `def` job. It runs in a worker thread, while an `async def` job runs on the event loop, which the synchronous sessions would block.
+- An `async def` job can make outbound calls with the shared client, `app.state.http_client`.
+- Open the job's own session with `session_factory.begin()`: committed on success, rolled back on error, always closed. Never hand a request's session to a job. The job's transaction holds SQLite's write lock from its first statement until it ends; other writes, and reads outside `ReadSessionDep`, wait for it at most five seconds and then fail with "database is locked", so keep the transaction short.
+- A trigger's times are in UTC unless it names a `timezone`.
+- `job_defaults` in `backend/app/scheduler/lifespan.py` sets how many seconds late a run may still start. A job that needs another limit passes its own `misfire_grace_time`.
 
 ### Failures and missed runs
 
 An exception in a job is logged once, at `error` with its traceback, by the `apscheduler.executors.default` logger. It appears in the same JSON lines as every other log, and in the OTLP log export when that is on.
 
-The job stays scheduled and runs again at its next time; nothing retries it. Skipped and missed runs are `warning` records.
+The job stays scheduled and runs again at its next time; nothing retries it. A run that is too late, or that would overlap the one before it, is skipped with a `warning` record.
 
 ### Stopping
 
-When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler starts no more runs and waits up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds (15 by default) for the ones in progress. It logs `scheduler stopped`, as a warning with `in_flight`, the number of runs it gave up on, if there were any.
+When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler starts no more runs and waits up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds (15 by default) for the ones in progress, which can use the database and the shared client until they end.
 
-An interrupted run is not resumed or retried. An `async def` job still running at that point is cancelled. A `def` job cannot be: its thread carries on, and what happens to it depends on how the process ends:
-
-- Under `task dev`, Ctrl-C and every code reload, which restarts the scheduler too, end the server process as soon as its shutdown completes, interrupting the job.
-- In a container, the process stays alive until the thread returns, so Docker kills it when `stop_grace_period` runs out (see [Shutdown budget](#shutdown-budget)), interrupting the work.
+An interrupted run is not resumed or retried. An `async def` run still going after that time is cancelled, and the cancellation is logged. A `def` run cannot be cancelled: under `task dev` it ends with the server process, and in a container it keeps the process alive until it returns or `stop_grace_period` runs out (see [Shutdown budget](#shutdown-budget)).
 
 Keep every run well within the budget; longer work belongs in a separate worker or service.
-
-### Scheduler settings
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `SCHEDULER_TIMEZONE` | `UTC` | The scheduler's own zone, an IANA name such as `Europe/London`. Jobs never rely on it, because each states its own; an unknown name stops startup. |
-
-It is read like every other setting (see [Configuration](#configuration)).
 
 ## Repository setup
 
@@ -469,7 +447,7 @@ Dependabot proposes a release only once it is seven days old (the `cooldown` in 
 Dependabot updates `.github/workflows/actions.lock` with each action. After changing a `uses:` line yourself, run `task actions:lock`; in a Claude Code session, the hook in `.claude/settings.json` does that after every edit under `.github/`. Dependabot does not update the Dockerfile's `# syntax=` line, which follows Docker's stable `1` channel, nor these, which you update by hand:
 
 - Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check` and `task image:check`. That one declaration is what local development, the image build and CI use.
-- pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install`, `task check` and `task image:check`.
+- pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, and give the `ghcr.io/pnpm/pnpm` line in the `Dockerfile` the same version, with its digest, if Dependabot has not. Then run `pnpm --dir frontend install`, `task check` and `task image:check`.
 - TypeScript: TypeScript 7 is the `typescript7` alias (`npm:typescript`), and TypeScript 6 stays installed as `typescript` (`npm:@typescript/typescript6`) only because typescript-eslint and Hey API still need its compiler API. Update each with `pnpm --dir frontend add -D` and the same alias form, then `task check` and `task image:check`. Once stable releases of both tools support TypeScript 7, remove the TypeScript 6 alias, install TypeScript 7 as `typescript`, and drop `typescript7`.
 
 ## Licence
