@@ -74,7 +74,15 @@ export function PetsForm({
       <form.Subscribe selector={(state) => state.errorMap}>
         {({ onDynamic, onSubmit }) => (
           <>
-            <FieldError errors={Object.values(onDynamic ?? {}).flat()} />
+            <FieldError
+              errors={Object.entries(onDynamic ?? {})
+                .filter(
+                  ([name]) =>
+                    !form.fieldInfo[name as keyof typeof form.fieldInfo]
+                      ?.instance,
+                )
+                .flatMap(([, issues]) => issues)}
+            />
             <FieldError>{onSubmit}</FieldError>
           </>
         )}

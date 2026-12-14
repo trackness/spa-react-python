@@ -15,7 +15,7 @@ paths:
 - A form sends its request in `onSubmitAsync`, which puts the server's errors on fields ([validation](https://tanstack.com/form/latest/docs/framework/react/guides/validation)).
 - `onSubmitAsync` returns `null` on success and `formErrorsFromProblem(error, formApi)`, from `@/lib/problem-errors`, on failure.
 - A form's `onSubmit` holds only what follows success, such as navigation.
-- Render each field's errors and the form-level errors with `FieldError`. The form-level errors are every issue in `state.errorMap.onDynamic`, so that one on a field the form does not render still shows, and the string `state.errorMap.onSubmit`: a problem's detail such as a 409's, an error on a field the form does not render, after that field's name (`pets[0]: Unable to extract tag`), or the generic message.
+- Render each field's errors and the form-level errors with `FieldError`. The form-level errors are the issues in `state.errorMap.onDynamic` that no rendered field shows, and the string `state.errorMap.onSubmit`: a problem's detail such as a 409's, an error on a field the form does not render, after that field's name (`pets[0]: Unable to extract tag`), or the generic message.
 - Any route that reads URL search parameters validates them with a Zod schema through the route's `validateSearch`.
 - Add shadcn components with `pnpm dlx shadcn@latest add <name>` in `frontend/`, then run `task format`.
 - Test placement: `*.test.ts` run in Node, `*.test.tsx` in Chromium, `*.contract.test.tsx` against the real backend, and Playwright tests in `frontend/e2e/`.
