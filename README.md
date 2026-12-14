@@ -294,7 +294,7 @@ Nothing is exported until it is configured, and no collector ships with the appl
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | unset | The full URL for traces, used as is. |
 | `OTEL_EXPORTER_OTLP_HEADERS` or `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | unset | Authentication: `name=value` pairs separated by commas, with URL-encoded values, for example `authorization=Bearer%20<token>`. |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` or `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | `5` | The export timeout in seconds, as the Python SDK reads it, not milliseconds. |
-| `OTEL_SERVICE_NAME` | `spa-react-python` | The service name on every signal, browser telemetry included, taken from this variable only: a `service.name` in `OTEL_RESOURCE_ATTRIBUTES` is not used, though the other attributes there still apply to the backend's signals. |
+| `OTEL_SERVICE_NAME` | `spa-react-python` | The service name on every signal, browser telemetry included, taken from this variable, else from a `service.name` in `OTEL_RESOURCE_ATTRIBUTES`. The other attributes there apply to the backend's signals. |
 
 The protocol is OTLP over HTTP with protobuf. To verify receipt, send a request (`curl http://<host>:<HOST_PORT>/healthz`), find its access line in `docker compose logs app`, copy its `trace_id`, and search for that trace in the backend.
 

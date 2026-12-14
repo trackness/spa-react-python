@@ -68,6 +68,13 @@ def test_records_are_exported_once_with_fields_and_exceptions(
     assert set(BODIES) <= {line["event"] for line in telemetry_apps.lines()}
 
 
+def test_records_gain_no_opentelemetry_attributes(telemetry_apps):
+    app = telemetry_apps.build(router)
+    with TestClient(app):
+        record = logging.getLogRecordFactory()("x", logging.INFO, "f", 1, "m", (), None)
+    assert [name for name in vars(record) if name.startswith("otel")] == []
+
+
 def test_container_output_continues_without_log_export(telemetry_apps):
     app = telemetry_apps.build(router)
     with TestClient(app) as client:

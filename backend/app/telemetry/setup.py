@@ -16,7 +16,6 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExport
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor, RequestInfo
-from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from opentelemetry.sdk.logs import LoggerProvider
@@ -181,12 +180,6 @@ def telemetry_lifespan(app: FastAPI) -> Generator[None]:
         tracer_provider=telemetry.tracer_provider,
         meter_provider=telemetry.meter_provider,
     )
-    # Without enable_log_auto_instrumentation=False it adds a second root handler for the global provider.
-    LoggingInstrumentor().instrument(
-        tracer_provider=telemetry.tracer_provider,
-        inject_trace_context=True,
-        enable_log_auto_instrumentation=False,
-    )
     root = logging.getLogger()
     if telemetry.log_handler is not None:
         root.addHandler(telemetry.log_handler)
@@ -196,7 +189,6 @@ def telemetry_lifespan(app: FastAPI) -> Generator[None]:
         try:
             if telemetry.log_handler is not None:
                 root.removeHandler(telemetry.log_handler)
-            LoggingInstrumentor().uninstrument()
             SQLAlchemyInstrumentor().uninstrument()
             HTTPX2ClientInstrumentor.uninstrument_client(telemetry.http_client)
             # Rebuilds the middleware stack, so an application middleware can raise here.

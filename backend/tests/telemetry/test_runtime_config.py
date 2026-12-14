@@ -48,5 +48,20 @@ def test_only_public_values_reach_the_browser(telemetry_apps):
     assert "SENTINEL" not in response.text
 
 
+def test_a_resource_attribute_names_the_service_everywhere(telemetry_apps):
+    app = telemetry_apps.build(OTEL_RESOURCE_ATTRIBUTES="service.name=shop")
+    with TestClient(app) as client:
+        served = config(client.get("/runtime-config.js").text)
+    assert served == {
+        "telemetry": {
+            "logsEndpoint": None,
+            "tracesEndpoint": None,
+            "serviceName": "shop",
+        }
+    }
+    resource = app.state.telemetry.tracer_provider.resource
+    assert resource.attributes["service.name"] == "shop"
+
+
 def test_the_route_is_not_part_of_the_api(app):
     assert "/runtime-config.js" not in app.openapi()["paths"]

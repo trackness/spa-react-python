@@ -84,9 +84,29 @@ def test_export_timeouts_default_to_five_seconds(monkeypatch):
     )
 
 
-def test_service_name_follows_otel_service_name(monkeypatch):
-    monkeypatch.setenv("OTEL_SERVICE_NAME", "shop")
-    assert TelemetrySettings().service_name == "shop"
+@pytest.mark.parametrize(
+    ("env", "name"),
+    [
+        ({}, PROJECT_SLUG),
+        ({"OTEL_RESOURCE_ATTRIBUTES": "service.name=shop"}, "shop"),
+        (
+            {
+                "OTEL_RESOURCE_ATTRIBUTES": "service.name=shop",
+                "OTEL_SERVICE_NAME": "svc",
+            },
+            "svc",
+        ),
+        (
+            {"OTEL_RESOURCE_ATTRIBUTES": "service.name=shop", "OTEL_SERVICE_NAME": ""},
+            "shop",
+        ),
+    ],
+    ids=["default", "resource-attribute", "service-name-wins", "empty-means-unset"],
+)
+def test_the_service_name_follows_the_standard_variables(monkeypatch, env, name):
+    for variable, value in env.items():
+        monkeypatch.setenv(variable, value)
+    assert TelemetrySettings().service_name == name
 
 
 @pytest.mark.parametrize(
