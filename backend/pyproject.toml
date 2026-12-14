@@ -33,7 +33,6 @@ module-root = ""
 
 [tool.pytest]
 strict = true
-testpaths = ["tests"]
 addopts = ["--import-mode=importlib", "--cov=app", "-m", "not packaged"]
 markers = [
     "packaged: checks against the packaged image run by task image:check, not by backend:test",
