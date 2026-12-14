@@ -81,3 +81,18 @@ def test_database_work_runs_off_the_event_loop(client, sessions):
     client.get("/api/owners")
     assert len(sessions.begun) == 2
     assert sessions.on_event_loop == 0
+
+
+def test_deleting_an_owner_leaves_its_pets_to_the_database(app, client):
+    client.post("/api/owners", json={"name": "Ada", "pets": [TOM, REX]})
+    statements = []
+
+    @event.listens_for(app.state.engine, "before_cursor_execute")
+    def record(connection, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    with app.state.session_factory.begin() as session:
+        session.delete(session.scalars(select(Owner)).one())
+    assert not [statement for statement in statements if "pet" in statement]
+    with app.state.session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(Pet)) == 0
