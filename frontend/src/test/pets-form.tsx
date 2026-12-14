@@ -1,5 +1,5 @@
 // A test-only fixture for the nested validation contract tests.
-import { useForm } from "@tanstack/react-form";
+import { revalidateLogic, useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import type { OwnerCreate } from "@/client/types.gen";
 import { createOwnerMutation } from "@/client/@tanstack/react-query.gen";
@@ -7,10 +7,7 @@ import { zOwnerCreate } from "@/client/zod.gen";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  formErrorsFromProblem,
-  formErrorsFromSchema,
-} from "@/lib/problem-errors";
+import { formErrorsFromProblem } from "@/lib/problem-errors";
 
 export function PetsForm({
   clientValidation,
@@ -26,10 +23,9 @@ export function PetsForm({
   };
   const form = useForm({
     defaultValues,
+    validationLogic: revalidateLogic(),
     validators: {
-      onSubmit: clientValidation
-        ? ({ formApi }) => formErrorsFromSchema(formApi, zOwnerCreate)
-        : undefined,
+      onDynamic: clientValidation ? zOwnerCreate : undefined,
       onSubmitAsync: async ({ value, formApi }) => {
         try {
           await createOwner.mutateAsync({ body: value });
@@ -75,12 +71,13 @@ export function PetsForm({
           );
         }}
       </form.Field>
-      <form.Subscribe selector={(state) => state.errorMap.onSubmit}>
-        {(error) =>
-          typeof error === "string" && (
-            <FieldError errors={[{ message: error }]} />
-          )
-        }
+      <form.Subscribe selector={(state) => state.errorMap}>
+        {({ onDynamic, onSubmit }) => (
+          <>
+            <FieldError errors={Object.values(onDynamic ?? {}).flat()} />
+            <FieldError>{onSubmit}</FieldError>
+          </>
+        )}
       </form.Subscribe>
       <Button type="submit">Save</Button>
     </form>
