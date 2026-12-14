@@ -64,7 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.http_client = http_client
     app.state.prometheus_settings = PrometheusSettings()
     app.state.frontend_telemetry_settings = FrontendTelemetrySettings()
-    add_telemetry(app, [engine, read_engine], http_client)
+    add_telemetry([engine, read_engine], http_client)
     add_problem_details(app)
     add_outbound_error_handlers(app)
     app.include_router(health.router)
