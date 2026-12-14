@@ -75,3 +75,12 @@ def test_reconfiguring_replaces_only_its_own_handler():
         assert other in handlers
     finally:
         logging.getLogger().removeHandler(other)
+
+
+def test_stack_info_gives_the_callers_stack(logs):
+    structlog.get_logger("app.example").info("here", stack_info=True)
+    logging.getLogger("library").info("there", stack_info=True)
+    ours, library = logs()
+    assert "stack_info" not in ours
+    assert 'info("here", stack_info=True)' in ours["stack"].splitlines()[-1]
+    assert 'info("there", stack_info=True)' in library["stack_info"].splitlines()[-1]
