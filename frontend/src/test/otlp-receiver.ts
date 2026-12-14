@@ -12,7 +12,6 @@ declare module "vitest" {
 type Received = {
   path: string;
   contentType: string;
-  status: number;
   text: string;
   hex: string;
 };
@@ -21,7 +20,6 @@ export async function startOtlpReceiver(
   port: number,
 ): Promise<{ url: string; close(): Promise<void> }> {
   const records: Received[] = [];
-  let status = 200;
   const server = createServer((request, response) => {
     response.setHeader(
       "Access-Control-Allow-Origin",
@@ -34,7 +32,6 @@ export async function startOtlpReceiver(
     request.on("end", () => {
       const path = request.url ?? "";
       const body = Buffer.concat(chunks);
-      const statusPath = /^\/status\/(\d{3})$/.exec(path);
       if (request.method === "OPTIONS") {
         response.writeHead(204).end();
       } else if (
@@ -44,12 +41,11 @@ export async function startOtlpReceiver(
         records.push({
           path,
           contentType: request.headers["content-type"] ?? "",
-          status,
           text: body.toString("latin1"),
           hex: body.toString("hex"),
         });
         response
-          .writeHead(status, { "Content-Type": "application/json" })
+          .writeHead(200, { "Content-Type": "application/json" })
           .end("{}");
       } else if (request.method === "GET" && path === "/records") {
         response
@@ -57,9 +53,6 @@ export async function startOtlpReceiver(
           .end(JSON.stringify(records));
       } else if (request.method === "DELETE" && path === "/records") {
         records.length = 0;
-        response.writeHead(204).end();
-      } else if (request.method === "POST" && statusPath) {
-        status = Number(statusPath[1]);
         response.writeHead(204).end();
       } else {
         response.writeHead(404).end();
