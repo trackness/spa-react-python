@@ -45,5 +45,8 @@ try:
         )
         with context.begin_transaction():
             context.run_migrations()
+            # SQLite's advice after a schema change. 0x10000 examines every table:
+            # this new connection has no query history to choose them by.
+            connection.exec_driver_sql("PRAGMA optimize=0x10002")
 finally:
     engine.dispose()
