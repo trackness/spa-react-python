@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 class Cat(BaseModel):
     kind: Literal["cat"]
     name: str
-    lives: int = Field(ge=1, le=9)
+    lives: Annotated[int, Field(ge=1, le=9)]
 
 
 class Dog(BaseModel):
