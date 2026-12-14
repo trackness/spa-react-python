@@ -124,7 +124,7 @@ An invalid value in this table stops startup with an error, except in `FORWARDED
 | `DATABASE_PATH` | `data/app.db` | The SQLite file, relative to the working directory, which is `backend/` for every task; its directory is created if missing. |
 | `UVICORN_HOST` | `127.0.0.1` | The address the server listens on. The image always listens on `0.0.0.0`. |
 | `UVICORN_PORT` | `8000` | The port the server listens on. |
-| `LOG_LEVEL` | `INFO` | The log level, applied to every logger. |
+| `LOG_LEVEL` | `INFO` | The log level, applied to every logger except the reloader's in development. |
 | `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` | `10` | Seconds to wait for in-flight requests after a stop signal; see [Shutdown budget](#shutdown-budget). |
 | `SHUTDOWN_CLEANUP_TIMEOUT` | `15` | Seconds that scheduled jobs get to finish after in-flight requests drain; see [Shutdown budget](#shutdown-budget). |
 | `FORWARDED_ALLOW_IPS` | see [Reverse proxy](#reverse-proxy) | The proxies whose forwarded headers are trusted. |
@@ -132,7 +132,7 @@ An invalid value in this table stops startup with an error, except in `FORWARDED
 
 Each feature keeps its own prefixed settings, described in its own section. An empty `OTEL_*` or `FRONTEND_OTEL_*` variable counts as unset.
 
-The production image sets `DATABASE_PATH=/data/app.db`, `STATIC_DIR=/app/static` and `OTEL_EXPORTER_PROMETHEUS_HOST=0.0.0.0`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. `UVICORN_PORT` also moves the port the application listens on inside the container, and `compose.yaml` publishes it on host port `HOST_PORT`, 8000 unless set.
+The production image sets `DATABASE_PATH=/data/app.db`, `STATIC_DIR=/app/static`, `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=10` and `OTEL_EXPORTER_PROMETHEUS_HOST=0.0.0.0`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. `UVICORN_PORT` also moves the port the application listens on inside the container, and `compose.yaml` publishes it on host port `HOST_PORT`, 8000 unless set.
 
 A change takes effect only when the server starts, so restart `task dev` or recreate the container (`docker compose up -d`). Hot reload restarts application code, not server configuration.
 
@@ -320,11 +320,11 @@ To scrape from another machine, publish the port on a private address of the Doc
 
 If the port is taken, for example by a second `task dev`, the application runs without serving metrics and logs `metrics server not started`. Set `OTEL_EXPORTER_PROMETHEUS_PORT` to give it another. If you publish the port and the host's is taken, Docker refuses to start the container instead: change the host side of the mapping, such as `10.0.0.5:9465:9464`, and the target with it.
 
-The application always runs as one Uvicorn process, whatever `WEB_CONCURRENCY` says. Do not add workers: the OpenTelemetry Prometheus exporter does not support several, and each would run every scheduled job again.
+The image and `task dev` run one Uvicorn process, whatever `WEB_CONCURRENCY` says. Do not add workers: the OpenTelemetry Prometheus exporter does not support several, and each would run every scheduled job again.
 
 ### Logs
 
-The container always writes JSON lines to stdout; read them with `docker compose logs app` (`-f` to follow). Docker keeps the last 100 MB of them. A line written during a request carries its trace as `otelTraceID` and `otelSpanID`, which are `0` elsewhere.
+In the container the server writes JSON lines to stdout; a failed migration also writes plain text. Read them with `docker compose logs app` (`-f` to follow). Docker keeps the last 100 MB of them. A line written during a request carries its trace as `otelTraceID` and `otelSpanID`, which are `0` elsewhere.
 
 Over OTLP the same records arrive with their fields as attributes, with two differences. FastAPI exports its own record of an unhandled exception in an HTTP request, `Unhandled exception in FastAPI request`, and the application's `unhandled exception` line, with the same trace and bound fields, stays on stdout. Fields bound inside a `def` handler are on neither: it runs in a thread with its own copy of the context. A failed export is reported on stdout only. If you also collect the container's output into the same backend, every record is stored twice: choose one.
 
