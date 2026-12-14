@@ -153,9 +153,10 @@ async def _http_problem(request: Request, exc: HTTPException) -> Response:
     headers = MutableHeaders(headers=exc.headers)
     if exc.status_code == 405:
         # Starlette's Allow lists only the first matching route's methods.
-        # A mount rewrites the scope's path, so the root app's routes no longer match it;
-        # a mounted app's own handler still matches its own routes. `scope["router"]` is always
-        # the outermost app's router, so the identity check tells those two apart.
+        # Inside a mount, routes match against the path left after the mount's prefix,
+        # so an unrelated route of the outermost app could match. `scope["router"]` is
+        # always the outermost app's router; a mounted app's own handler still matches
+        # its own routes.
         methods = (
             set()
             if "app_root_path" in request.scope
