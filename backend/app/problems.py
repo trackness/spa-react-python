@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Mapping, Sequence
-from http import HTTPStatus
+from http.client import responses
 from typing import Annotated, Any, Literal
 
 import structlog
@@ -15,14 +15,6 @@ from starlette.exceptions import HTTPException
 # FastAPI, Starlette and pydantic have no RFC 9457 support.
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 _DEFS = "#/$defs/"
-# RFC 9110 section 15 names each status class; an unregistered code takes its class name.
-_STATUS_CLASSES = {
-    1: "Informational",
-    2: "Successful",
-    3: "Redirection",
-    4: "Client Error",
-    5: "Server Error",
-}
 
 
 class Problem(BaseModel):
@@ -43,11 +35,7 @@ class ValidationProblem(Problem):
 
 
 def _title(status: int) -> str:
-    return (
-        HTTPStatus(status).phrase
-        if status in HTTPStatus
-        else _STATUS_CLASSES[status // 100]
-    )
+    return responses.get(status, "Client Error" if status < 500 else "Server Error")
 
 
 def problem(
