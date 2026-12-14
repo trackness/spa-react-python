@@ -6,6 +6,6 @@ After changing a model, run in backend/:
 
 Review the revision, then run `task check`, which fails on any model change no revision covers.
 
-A revision whose upgrade or downgrade recreates a table that foreign keys reference sets `foreign_keys_off = True` at module level. env.py then turns enforcement off and back on around it, so no revision runs PRAGMA foreign_keys itself.
+Foreign keys are not enforced while a migration runs, so recreating a table keeps the rows that refer to it, and ON DELETE CASCADE does nothing: a revision that deletes rows deletes the rows that refer to them too. Each revision is checked before anything is committed, and one that leaves a broken reference is rolled back.
 
 Offline mode (--sql) is refused: these migrations need a live connection.

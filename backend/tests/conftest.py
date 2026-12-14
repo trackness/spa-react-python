@@ -35,7 +35,6 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from app.db import create_engine_for
 from app.logging import configure_logging
 from app.main import create_app
 from app.settings import Settings
@@ -73,13 +72,10 @@ def settings(tmp_path):
 
 
 @pytest.fixture
-def alembic_config(settings):
-    engine = create_engine_for(settings)
-    with engine.connect() as connection:
-        config = Config(toml_file=BACKEND / "pyproject.toml")
-        config.attributes["connection"] = connection
-        yield config
-    engine.dispose()
+def alembic_config(settings, monkeypatch):
+    # env.py imports it anew for each command.
+    monkeypatch.setattr("app.settings.get_settings", lambda: settings)
+    return Config(toml_file=BACKEND / "pyproject.toml")
 
 
 @pytest.fixture

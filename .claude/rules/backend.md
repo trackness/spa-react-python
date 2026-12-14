@@ -15,5 +15,4 @@ paths:
 - Make outbound HTTP calls with the shared client from `HttpClientDep`, and never create a client per request.
 - Keep httpx2's default timeouts unless a call needs others.
 - After changing ORM models, run `uv run alembic revision --autogenerate -m "<change>"` in `backend/`, review the revision, and run `task check`; its `backend:migrations:check` fails on any model change no revision covers.
-- A revision whose upgrade or downgrade recreates a table that foreign keys reference declares `foreign_keys_off = True` at module level.
-- No revision ever executes `PRAGMA foreign_keys`.
+- `ON DELETE CASCADE` does nothing in a migration: a revision that deletes rows deletes the rows that refer to them too.

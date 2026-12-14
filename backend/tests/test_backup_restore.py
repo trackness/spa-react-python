@@ -1,5 +1,6 @@
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
@@ -79,3 +80,18 @@ def test_restore_refuses_to_replace_an_existing_database(
     result = run_module("app.restore", launcher_env(), stdin=before)
     assert result.returncode == 1
     assert settings.database_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("suffix", ["-wal", "-journal"])
+def test_restore_refuses_a_leftover_log_of_the_old_database(
+    app, settings, run_module, launcher_env, tmp_path, suffix
+):
+    target = tmp_path / "restored.db"
+    Path(f"{target}{suffix}").write_bytes(b"old")
+    result = run_module(
+        "app.restore",
+        launcher_env(DATABASE_PATH=str(target)),
+        stdin=settings.database_path.read_bytes(),
+    )
+    assert result.returncode == 1
+    assert not target.exists()
