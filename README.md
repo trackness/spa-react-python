@@ -333,7 +333,7 @@ To verify receipt, open the page and watch the browser's network panel for `POST
 
 ### Updating telemetry dependencies
 
-The OpenTelemetry Python logs support is still evolving: its SDK classes live under `opentelemetry.sdk._logs`, and the logging handler has moved to `opentelemetry-instrumentation-logging`. Read the opentelemetry-python and opentelemetry-python-contrib release notes before updating, then run `task check`, which includes the telemetry tests in `backend/tests/telemetry/`, and `task image:check`. When a release of `opentelemetry-instrumentation-sqlalchemy` declares support for the SQLAlchemy in use, remove `skip_dep_check=True` from `backend/app/telemetry/setup.py`.
+The OpenTelemetry Python logs support is still evolving: the logging handler lives in `opentelemetry-instrumentation-logging`. The SDK and the instrumentation packages are released together, so update them together. Read the opentelemetry-python and opentelemetry-python-contrib release notes before updating, then run `task check`, which includes the telemetry tests in `backend/tests/telemetry/`, and `task image:check`.
 
 The browser packages are pre-1.0, so any minor release may break them. They arrive in the frontend's single npm Dependabot group, where `task check` (the browser tests) and `task image:check` gate them. Keep `@opentelemetry/api` inside the browser packages' peer range (1.10 today).
 

@@ -10,7 +10,7 @@ import httpx2
 import structlog
 from fastapi import FastAPI
 from opentelemetry import trace
-from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
@@ -19,8 +19,8 @@ from opentelemetry.instrumentation.httpx import HTTPX2ClientInstrumentor, Reques
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -151,12 +151,12 @@ def shutdown_providers(
 ) -> None:
     def shut_down(provider: TracerProvider | MeterProvider | LoggerProvider) -> None:
         try:
-            if isinstance(provider, MeterProvider):
+            if isinstance(provider, MeterProvider | LoggerProvider):
                 provider.shutdown(
                     timeout_millis=max(deadline - time.monotonic(), 0) * 1000
                 )
             else:
-                provider.shutdown()  # flushes; takes no timeout, so the join below bounds it
+                provider.shutdown()  # the tracer provider takes no timeout, so the join below bounds it
         except Exception:
             logger.exception("telemetry shutdown failed")
 
@@ -176,12 +176,10 @@ def shutdown_providers(
 def telemetry_lifespan(app: FastAPI) -> Generator[None]:
     telemetry: Telemetry = app.state.telemetry
     # A process-wide singleton, so it is paired with the one running application, not create_app.
-    # skip_dep_check goes once a release declares support for SQLAlchemy 2.1.
     SQLAlchemyInstrumentor().instrument(
         engines=telemetry.engines,
         tracer_provider=telemetry.tracer_provider,
         meter_provider=telemetry.meter_provider,
-        skip_dep_check=True,
     )
     # Without enable_log_auto_instrumentation=False it adds a second root handler for the global provider.
     LoggingInstrumentor().instrument(
