@@ -49,6 +49,7 @@
     "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/eslint-plugin-query": "^5.108.4",
+    "@tanstack/eslint-plugin-router": "^1.163.0",
     "@tanstack/router-cli": "^1.168.1",
     "@tanstack/router-plugin": "^1.170.0",
     "@types/node": "^26.6.11",

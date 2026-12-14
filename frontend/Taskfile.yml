@@ -15,7 +15,7 @@ tasks:
       - pnpm run dev || { status=$?; test $status -eq 130 || exit $status; }
 
   lint:
-    desc: Lint the frontend with ESLint's type-aware, React Hooks and TanStack Query rules
+    desc: Lint the frontend with ESLint's type-aware, React Hooks, TanStack Query and TanStack Router rules
     cmds:
       - pnpm run lint
 

@@ -1,5 +1,6 @@
 import js from "@eslint/js";
 import pluginQuery from "@tanstack/eslint-plugin-query";
+import pluginRouter from "@tanstack/eslint-plugin-router";
 import reactHooks from "eslint-plugin-react-hooks";
 import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
@@ -19,6 +20,7 @@ export default defineConfig([
       tseslint.configs.recommendedTypeChecked,
       reactHooks.configs.flat.recommended,
       pluginQuery.configs["flat/recommended"],
+      pluginRouter.configs["flat/react-recommended-type-checked"],
     ],
     languageOptions: { parserOptions: { projectService: true } },
   },
