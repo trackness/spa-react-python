@@ -41,7 +41,7 @@ test("a server error on an unrendered field shows and does not block the next su
   await save.click();
   await expect
     .element(page.getByRole("alert"))
-    .toHaveTextContent("Unable to extract tag");
+    .toHaveTextContent("pets[0]: Unable to extract tag");
   await save.click();
   await expect.poll(() => calls).toBe(2);
 });

@@ -53,10 +53,24 @@ describe("formErrorsFromProblem", () => {
   test("errors that name no form field become the form error", () => {
     const problem = validation([
       { detail: "JSON decode error", pointer: "#", location: "body" },
-      { detail: "Field required", pointer: "#/q", location: "query" },
+      { detail: "Field required", pointer: "#/name", location: "body" },
+      { detail: "Field required", pointer: "#/name", location: "query" },
+      { detail: "Field required", pointer: "#/owner_id", location: "path" },
+      { detail: "Field required", pointer: "#/x-token", location: "header" },
+      { detail: "Field required", pointer: "#/session", location: "cookie" },
     ]);
     expect(formErrorsFromProblem(problem, rendered("pets[0].lives"))).toEqual({
-      form: "JSON decode error Field required",
+      form: "JSON decode error name: Field required name: Field required owner_id: Field required x-token: Field required session: Field required",
+      fields: {},
+    });
+  });
+
+  test("a query error never lands on a field of the same name", () => {
+    const problem = validation([
+      { detail: "Field required", pointer: "#/name", location: "query" },
+    ]);
+    expect(formErrorsFromProblem(problem, rendered("name"))).toEqual({
+      form: "name: Field required",
       fields: {},
     });
   });
@@ -75,7 +89,7 @@ describe("formErrorsFromProblem", () => {
       },
     ]);
     expect(formErrorsFromProblem(problem, rendered("pets[0].lives"))).toEqual({
-      form: "Unable to extract tag",
+      form: "pets[0]: Unable to extract tag",
       fields: { "pets[0].lives": { message: "Too many lives" } },
     });
   });
@@ -137,8 +151,17 @@ describe("formErrorsFromSchema", () => {
   test("a rendered field keeps its issues and the rest join the form error", () => {
     const { form } = mountedForm({ name: "", hidden: "x", other: "" });
     expect(formErrorsFromSchema(form, schema)).toEqual({
-      form: "hidden too short other required",
+      form: "hidden: hidden too short other: other required",
       fields: { name: [expect.objectContaining({ message: "name required" })] },
+    });
+  });
+
+  test("a schema issue on the whole value stays bare", () => {
+    const { form } = mountedForm({ name: "a", hidden: "long", other: "b" });
+    const rule = schema.refine(() => false, "values do not match");
+    expect(formErrorsFromSchema(form, rule)).toEqual({
+      form: "values do not match",
+      fields: {},
     });
   });
 
@@ -149,7 +172,7 @@ describe("formErrorsFromSchema", () => {
       other: "b",
     });
     await form.handleSubmit();
-    expect(form.state.errorMap.onSubmit).toBe("hidden too short");
+    expect(form.state.errorMap.onSubmit).toBe("hidden: hidden too short");
     expect(submitted).toHaveLength(0);
     form.setFieldValue("hidden", "long enough");
     await form.handleSubmit();

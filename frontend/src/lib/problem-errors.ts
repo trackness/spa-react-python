@@ -32,6 +32,11 @@ function isRendered(
   return Boolean(formApi.fieldInfo[name]?.instance);
 }
 
+// The form-level error stands away from any field, so it names the one it is about.
+function formMessage(name: string, message: string): string {
+  return name ? `${name}: ${message}` : message;
+}
+
 export function formErrorsFromProblem(
   error: unknown,
   formApi: Pick<AnyFormApi, "fieldInfo">,
@@ -41,9 +46,10 @@ export function formErrorsFromProblem(
     const fields: [string, { message: string }][] = [];
     const other: string[] = [];
     for (const { detail, pointer, location } of validation.data.errors) {
-      const name = location === "body" ? pointerToFieldName(pointer) : "";
-      if (isRendered(formApi, name)) fields.push([name, { message: detail }]);
-      else other.push(detail);
+      const name = pointerToFieldName(pointer);
+      if (location === "body" && isRendered(formApi, name))
+        fields.push([name, { message: detail }]);
+      else other.push(formMessage(name, detail));
     }
     const form = other.length > 0 ? { form: other.join(" ") } : {};
     return { ...form, fields: Object.fromEntries(fields) };
@@ -65,7 +71,10 @@ export function formErrorsFromSchema(
   const other: string[] = [];
   for (const [name, fieldIssues] of Object.entries(issues.fields)) {
     if (isRendered(formApi, name)) fields[name] = fieldIssues;
-    else other.push(...fieldIssues.map((issue) => issue.message));
+    else
+      other.push(
+        ...fieldIssues.map((issue) => formMessage(name, issue.message)),
+      );
   }
   const form = other.length > 0 ? { form: other.join(" ") } : {};
   return { ...form, fields };
