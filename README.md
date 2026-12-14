@@ -267,16 +267,16 @@ Point your reverse proxy at `http://<docker-host>:<HOST_PORT>`. You supply the h
 
 ## Publishing
 
-Each push to `main`, a merge included, runs `.github/workflows/release.yml`. It builds the image for `linux/amd64`, runs `task image:check` against the pushed image, and only then publishes it as `ghcr.io/trackness/spa-react-python:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing. To start it by hand, for example after the `auto-merge` job merged an update but could not start it, choose the `release` workflow in the repository's Actions tab and **Run workflow** on `main`.
+Each push to `main`, a merge included, runs `.github/workflows/release.yml`. It builds the image from the head of `main` for `linux/amd64`, runs `task image:check` against it, and only then pushes it as `ghcr.io/trackness/spa-react-python:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing. To start it by hand, for example after the `auto-merge` job merged an update but could not start it, choose the `release` workflow in the repository's Actions tab and **Run workflow** on `main`.
 
 The project is checked and published for one platform, Linux on amd64. An image you build on your own machine, with `task image:build` or `task image:check`, is built for that machine instead, and the published image runs on an Apple-silicon Mac under emulation.
 
-The image carries BuildKit provenance (`mode=max` from a public repository, `mode=min` from a private one) and an SPDX SBOM of its runtime image, which these commands print:
+The image carries BuildKit provenance (`mode=max`) and an SPDX SBOM of its runtime image, which these commands print:
 
 - `docker buildx imagetools inspect ghcr.io/trackness/spa-react-python:latest --format '{{json .Provenance}}'`
 - `docker buildx imagetools inspect ghcr.io/trackness/spa-react-python:latest --format '{{json .SBOM}}'`
 
-When several merges land close together, each is built and tested, but only the newest commit becomes `latest`.
+Releases run one at a time. When several merges land close together, GitHub cancels the waiting runs that a newer one replaces, and the last run publishes them all. Re-running an old release publishes the head of `main`, not the old commit; to go back to an older image, see [Updating](#updating).
 
 The workflow authenticates with `GITHUB_TOKEN` and the `packages: write` permission, and publishing from the workflow links the package to the repository.
 
@@ -460,11 +460,11 @@ Beyond [Required checks](#required-checks), GitHub needs only the lockfile polic
 
 GitHub's other security features depend on the repository. A public one has secret scanning, push protection, code scanning and private vulnerability reporting for free; turn on those you want under **Settings → Advanced Security**. A private one has no private vulnerability reporting, and has the others only in an organization on GitHub Team or Enterprise Cloud that pays for GitHub Secret Protection and GitHub Code Security.
 
-`.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand (`workflow_dispatch`). Its `checks` job verifies `.github/workflows/actions.lock` against the workflows and the locked commits, then runs `task setup` and `task check`, and its `image` job lints the Dockerfile with hadolint, then runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. Both jobs keep Playwright's report, with a trace of any retried test, as an artifact for 30 days, and so does the `build` job of `release.yml`. The `image` job runs on pull requests only; on `main`, `release.yml` checks the image it publishes (see [Publishing](#publishing)).
+`.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand (`workflow_dispatch`). Its `checks` job verifies `.github/workflows/actions.lock` against the workflows and the locked commits, then runs `task setup` and `task check`, and its `image` job lints the Dockerfile with hadolint, then runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. Both jobs keep Playwright's report, with a trace of any retried test, as an artifact for 30 days, and so does `release.yml`. The `image` job runs on pull requests only; on `main`, `release.yml` checks the image it publishes (see [Publishing](#publishing)).
 
 ### Dependabot updates merge themselves
 
-On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed in that same run. The checks are the gate: the job then squash-merges the pull request whatever its updates are, major and security updates included, using the head commit that was checked, and starts `release.yml` and `ci.yml`, because a merge made with a workflow's own token starts no workflow. An update whose checks fail stays open for you. It uses only the workflow's built-in token: no App, no secret and no repository setting.
+On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `checks` and `image` have passed in that same run. The checks are the gate: the job then squash-merges the pull request whatever its updates are, major and security updates included, using the head commit that was checked, and starts `release.yml` and `ci.yml`, because a merge made with a workflow's own token [starts no workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow). An update whose checks fail stays open for you. It uses only the workflow's built-in token: no App, no secret and no repository setting, so it also works in a private repository on GitHub Free, which has no auto-merge.
 
 When GitHub refuses the merge, for example because of a conflict with `main` or a rule you added such as a required approval, the job fails visibly and the pull request stays open.
 
