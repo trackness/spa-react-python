@@ -24,6 +24,8 @@ def main() -> None:
                 closing(sqlite3.connect(source_uri, uri=True)) as source,
                 closing(sqlite3.connect(snapshot)) as target,
             ):
+                source.execute("PRAGMA trusted_schema=OFF")
+                target.execute("PRAGMA trusted_schema=OFF")
                 source.backup(target)
                 # A damaged database copies without an error.
                 checked = target.execute("PRAGMA integrity_check").fetchall()

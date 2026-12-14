@@ -77,3 +77,9 @@ def test_an_open_read_session_does_not_block_a_writer(app):
             writer.add(Owner(name="Ada"))
         assert time.monotonic() - started < 1
         assert reader.scalars(select(Owner)).all() == []
+
+
+@pytest.mark.parametrize("engine", ["engine", "read_engine"])
+def test_the_schema_cannot_call_unsafe_functions(app, engine):
+    with getattr(app.state, engine).connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA trusted_schema").scalar_one() == 0

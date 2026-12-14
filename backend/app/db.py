@@ -37,6 +37,8 @@ def create_engine_for(settings: Settings) -> Engine:
     @event.listens_for(engine, "connect")
     def configure(dbapi_connection: Any, connection_record: Any) -> None:
         dbapi_connection.isolation_level = None
+        # A view or trigger cannot call SQL functions not marked as safe.
+        dbapi_connection.execute("PRAGMA trusted_schema=OFF")
         dbapi_connection.execute("PRAGMA journal_mode=WAL")
         dbapi_connection.execute("PRAGMA synchronous=NORMAL")
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
@@ -59,6 +61,7 @@ def create_read_engine_for(settings: Settings) -> Engine:
 
     @event.listens_for(engine, "connect")
     def query_only(dbapi_connection: Any, connection_record: Any) -> None:
+        dbapi_connection.execute("PRAGMA trusted_schema=OFF")
         dbapi_connection.execute("PRAGMA query_only=1")
 
     return engine
