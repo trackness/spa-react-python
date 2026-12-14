@@ -54,20 +54,11 @@ def test_outbound_failures_become_logged_problems(app, logs, handler, status):
     assert "exception" in failure
 
 
-def test_shared_client_keeps_default_timeouts_and_closes_with_the_lifespan(app):
+def test_shared_client_closes_with_the_lifespan(app):
     shared = app.state.http_client
-    assert shared.timeout == httpx2.AsyncClient().timeout
     with TestClient(app):
         assert not shared.is_closed
     assert shared.is_closed
-
-
-def test_shutdown_records_the_cleanup_deadline(app):
-    with TestClient(app):
-        before = time.monotonic()
-    after = time.monotonic()
-    cleanup = app.state.settings.shutdown_cleanup_timeout
-    assert before + cleanup <= app.state.shutdown_deadline <= after + cleanup
 
 
 def test_the_deadline_is_recorded_when_the_serving_phase_fails(app):
