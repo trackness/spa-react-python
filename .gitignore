@@ -5,3 +5,4 @@ __pycache__/
 backend/data/
 node_modules/
 .claude/settings.local.json
+CLAUDE.local.md
