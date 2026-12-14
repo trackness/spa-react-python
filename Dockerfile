@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Dependabot's docker ecosystem updates FROM lines only: uv's binaries come from a named stage,
 # and the syntax line above follows Docker's stable channel unpinned.
-FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
 FROM node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend
 WORKDIR /frontend
