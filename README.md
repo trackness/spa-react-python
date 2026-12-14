@@ -14,15 +14,15 @@ A template for a React single-page application and a FastAPI backend, served fro
 
 ## How the template is laid out
 
-The repository is the application. The template is layered on top of it in two ways, and `task init` removes both:
+The repository is the application. The template is layered on top of it in two ways, and init removes both:
 
-- `initializer/` (the initializer and its tests), `.taskrc.yml`, `LICENSE` and `SECURITY.md` are deleted.
+- `initializer/` (the rename script and its tests), `.taskrc.yml`, `LICENSE` and `SECURITY.md` are deleted.
 - Marked blocks in other files are removed, markers included. A marker is a whole line holding only a comment prefix (`#` in YAML and Taskfiles, `<!--` and `-->` in Markdown), then `>>> template` to open a block or `<<< template` to close it. Blocks do not nest, and nothing else shares a marker's line. This section of the README is one such block.
 
 ## Template prerequisites
 
 - [git](https://git-scm.com/)
-- [Task](https://taskfile.dev/) 3.47 or later
+- [Task](https://taskfile.dev/) 3.47 or later, the first that asks for missing values.
 - [uv](https://docs.astral.sh/uv/)
 - The GitHub CLI, [gh](https://cli.github.com/), signed in with `gh auth login`.
 
@@ -34,29 +34,20 @@ cd spa-react-python
 task init
 ```
 
-`task init` asks for the application's name and whether it is private. It creates the GitHub repository from the template, under the account `gh` is signed in as, clones it next to this folder, turns the clone into the application, and commits and pushes it. Without a terminal, pass both answers: `task init APP_NAME=my-app VISIBILITY=private`.
+It asks for the application's name and whether the repository is private, then creates the repository in your GitHub account, clones it next to this folder, turns it into the application, commits and pushes. Without a terminal, pass the answers: `task init APP_NAME=my-app VISIBILITY=private`.
 
-For a repository made with GitHub's **Use this template** button, clone it and run `task init:here` in the clone. Until then it publishes no image: `release.yml` builds only in the template repository itself (for the template jobs in `ci.yml`, see [Template repository setup](#template-repository-setup)).
+If you made the repository with GitHub's **Use this template** button, for example in an organization, run `task init:here` in a clone of it instead. Until then it publishes no image, because `release.yml` builds only in the template repository itself.
 
 ## What init does
 
-Before it creates or changes anything, init checks that `gh` is signed in and that the name follows the rules under [Identifiers](#identifiers). `task init` also checks that the folder and the repository do not exist yet, and `task init:here` that the working tree is clean. A failed check says what to do. In the new clone, init then:
+It checks what it can before it creates or changes anything, and each refusal says what to do. Then it:
 
 - removes the template layer (see [How the template is laid out](#how-the-template-is-laid-out));
-- replaces the image `ghcr.io/trackness/spa-react-python`, the name `SPA React Python` and the slug `spa-react-python` with the application's own, leaving `trackness/spa-react-python` alone;
-- posts the ruleset in `.github/required-checks.json` (see [Required checks](#required-checks)), which GitHub Free allows only for a public repository;
-- posts the policy in `.github/lockfile-policy.json`, so workflows run only with their actions locked in `.github/workflows/actions.lock`;
-- turns on Dependabot alerts and security updates;
+- names the application after the repository, exactly as written, the image `ghcr.io/<owner>/<repo>` in lower case, and the Python and npm projects and the telemetry service by [Python's name normalization](https://packaging.python.org/en/latest/specifications/name-normalization/), so `my__app` gives `my-app`;
+- applies the ruleset in `.github/required-checks.json` (see [Required checks](#required-checks)) and the policy in `.github/lockfile-policy.json`, and turns on Dependabot alerts and security updates. GitHub Free refuses the first for a private repository; init says so and carries on;
 - commits the result as `feat: initial application` and pushes it.
 
-When GitHub refuses a setting, init says which section of the README has the command for it and carries on. When the commit or the push fails, init ends with an error and prints the commands that finish the job. If init stops between creating the repository and changing the clone, run `task init:here` in the clone.
-
-## Identifiers
-
-- The repository's name uses only letters and digits, separated by `.`, `_`, `__` or a run of `-`, and does not end in `.git`.
-- The application is named after the repository exactly as GitHub writes it.
-- The slug is the repository name by [Python's name normalization](https://packaging.python.org/en/latest/specifications/name-normalization/): lowercased, with each run of `.`, `_` and `-` turned into one `-`, so `my__app` gives `my-app`. It names the Python and npm projects and the default telemetry service name.
-- The image is `ghcr.io/<owner>/<repo>`, lowercased.
+If the commit or the push fails, init prints the commands that finish the job.
 
 ## Template tasks
 
@@ -439,7 +430,7 @@ If a check, or the merge itself, fails for a reason that has nothing to do with 
 
 ### Required checks
 
-`.github/required-checks.json` is a ruleset that requires `checks` and `image` on the default branch, as reported by GitHub Actions (integration ID 15368): without the ID, GitHub would accept a commit status of the same name from anyone with write access or any app allowed to post statuses. `task init` applied it through a signed-in `gh` when it initialized this repository; if that step failed, apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`. A private repository on GitHub Free cannot have rulesets.
+`.github/required-checks.json` is a ruleset that requires `checks` and `image` on the default branch, as reported by GitHub Actions (integration ID 15368): without the ID, GitHub would accept a commit status of the same name from anyone with write access or any app allowed to post statuses. Init applied it when it set up this repository; if GitHub refused it then, apply it once, from the repository's root, with `gh api repos/<owner>/<repo>/rulesets --input .github/required-checks.json`. A private repository on GitHub Free cannot have rulesets.
 
 With it, a repository admin's own push to `main` goes straight through, which is what lets the owner push the application's first commit, but an admin who merges a pull request before its checks pass has to choose to bypass the rule. Everyone else, and every bot, waits for `checks` and `image`. The file leaves "Require branches to be up to date before merging" off, so a Dependabot pull request that is behind `main` can still merge.
 
