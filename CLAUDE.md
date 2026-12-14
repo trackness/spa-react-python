@@ -31,7 +31,7 @@
 - Log with structlog and keyword fields (`log.info("owner created", owner_id=owner.id)`); fields become OTLP attributes. Pass plain values, because OpenTelemetry logs a warning for a `UUID` or a `date`. A field named like a `logging.LogRecord` attribute, such as `name`, is logged as `name_`.
 - Bind request-scoped fields with `structlog.contextvars.bind_contextvars`; every request starts with none.
 - Never log credentials, tokens, cookies or form values. A new sensitive query parameter goes into both `SENSITIVE_QUERY_PARAMETERS` lists, in `backend/app/logging.py` and `frontend/src/telemetry/redact.ts`.
-- Errors caught by React or router boundaries, and errors React recovers from, are reported by `frontend/src/telemetry/report.ts`; error components must not report or log them again.
+- `productionErrorHandlers` in `frontend/src/telemetry/start.ts` reports the errors that React or router boundaries catch and those React recovers from; error components must not report or log them again.
 - Add no frontend metrics SDK, metric exporter or web-vitals instrumentation.
 
 ## Scheduled jobs

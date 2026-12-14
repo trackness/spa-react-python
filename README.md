@@ -111,10 +111,10 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 
 - `task setup` installs the backend and frontend dependencies and the Chromium build the browser tests use, and migrates the local SQLite database, without starting servers.
 - On Linux, Chromium also needs system libraries: run `pnpm --dir frontend exec playwright install-deps chromium` once (it asks for `sudo`).
-- pnpm asks before a dependency may run build scripts or provide agent skills. This project's answers are in `frontend/pnpm-workspace.yaml`, which declines the agent skills that `@tanstack/react-router` and `@tanstack/router-plugin` offer. When pnpm reports packages awaiting approval after a dependency is added or updated, answer with `pnpm approve` in `frontend/` and commit the file. The same file's `trustPolicy` refuses a release with weaker proof of origin than the package's earlier ones, and its `overrides` replace two vulnerable versions that Hey API pins.
+- pnpm asks before a dependency may run build scripts or provide agent skills. The answers are in `frontend/pnpm-workspace.yaml`. When pnpm reports packages awaiting approval, answer with `pnpm approve` in `frontend/` and commit the file. The same file's `trustPolicy` refuses a release with weaker proof of origin than the package's earlier ones, and its `overrides` replace two vulnerable versions that Hey API pins.
 - `task dev` runs setup first whenever a manifest, lockfile or migration has changed since it last succeeded, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
-- First-page check: open that URL. The page shows the application's name at once, then "API connected". "Connecting to API…" means the request is in flight, and "Couldn’t reach the API" means the browser could not reach FastAPI through Vite's proxy. The status describes browser-to-API connectivity only.
-- Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api/`, `/healthz` and `/runtime-config.js` to the backend's `PORT`, so the browser always uses origin-relative URLs. Vite reads `PORT` from the environment only, not from `backend/.env` (see [Configuration](#configuration)). To run the backend on another port under `task dev`, set `PORT` in the environment (`PORT=8001 task dev`), not in `backend/.env`.
+- First-page check: open that URL. The page shows the application's name at once, then "API connected". "Connecting to API…" means the request is in flight, and "Couldn’t reach the API" means the browser could not reach FastAPI through Vite's proxy.
+- Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api/`, `/healthz` and `/runtime-config.js` to the backend's `PORT`, so the browser always uses origin-relative URLs. To run the backend on another port, set `PORT` in the environment (`PORT=8001 task dev`), not in `backend/.env`, which Vite does not read.
 - Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the [shutdown budget](#shutdown-budget). A second Ctrl-C forces an immediate exit and skips that cleanup.
 
 ## Checks
@@ -204,7 +204,7 @@ On the published port, FastAPI answers the API under `/api/`, whose OpenAPI sche
 
 ### Running it
 
-Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. If the package is private, as it is for a private repository, run `docker login ghcr.io` on the host first, as GitHub's [Authenticating to the Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry) describes; Compose pulls with that login. The host needs Docker Compose 2.24.0 or later, because the optional `.env` entry in `compose.yaml` fails with an error on an older Compose.
+Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. If the package is private, [sign the host in to ghcr.io](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry) with `docker login ghcr.io` first. The host needs Docker Compose 2.24.0 or later, for the optional `.env` entry in `compose.yaml`.
 
 The host port, `HOST_PORT`, is published on every host interface, so other machines reach `http://<docker-host>:<HOST_PORT>`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"`.
 
@@ -226,7 +226,7 @@ With `restart: unless-stopped`, the container starts again after it exits for an
 
 ### Data
 
-The database is `/data/app.db` on the named volume `data`. `docker compose down` keeps the volume; `docker compose down --volumes` deletes it. Compose prefixes the volume's name with the deployment directory's name, so renaming that directory makes Compose create a new, empty volume and the application starts with an empty database. The old volume is not deleted, and renaming the directory back brings the data back. To rename the directory for good, back up before the rename and restore after it.
+The database is `/data/app.db` on the named volume `data`. `docker compose down` keeps the volume; `docker compose down --volumes` deletes it. Compose prefixes the volume's name with the deployment directory's name, so after a rename of that directory the application starts with a new, empty volume. The old one remains, and returns with the old name. To rename for good, back up before and restore after.
 
 Run without Compose and without a mount at `/data`, the image keeps the database in an anonymous volume. Removing the container leaves that volume behind (`docker run --rm` and `docker rm --volumes` delete it), but a new container gets a new, empty one, so name a volume to keep the data: `docker run -v <name>:/data …`.
 
@@ -269,7 +269,7 @@ Point your reverse proxy at `http://<docker-host>:<HOST_PORT>`. You supply the h
 
 ## Publishing
 
-Each merge to `main` runs `.github/workflows/release.yml`: a push to `main` starts it (for a merge the `auto-merge` job made, see [Dependabot updates merge themselves](#dependabot-updates-merge-themselves)). You can also start it by hand, for example after the `auto-merge` job merged an update but could not start the release: in the repository's Actions tab, choose the `release` workflow and **Run workflow** on `main`. It builds the image for `linux/amd64`, runs `task image:check` against the pushed image, and only then publishes it as `ghcr.io/trackness/spa-react-python:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing.
+Each push to `main`, a merge included, runs `.github/workflows/release.yml`. It builds the image for `linux/amd64`, runs `task image:check` against the pushed image, and only then publishes it as `ghcr.io/trackness/spa-react-python:latest`, replacing the previous `latest`. No other tag, version or GitHub Release is published, and pull requests publish nothing. To start it by hand, for example after the `auto-merge` job merged an update but could not start it, choose the `release` workflow in the repository's Actions tab and **Run workflow** on `main`.
 
 The project is checked and published for one platform, Linux on amd64. An image you build on your own machine, with `task image:build` or `task image:check`, is built for that machine instead, and the published image runs on an Apple-silicon Mac under emulation.
 
@@ -278,7 +278,7 @@ The image carries BuildKit provenance (`mode=max` from a public repository, `mod
 - `docker buildx imagetools inspect ghcr.io/trackness/spa-react-python:latest --format '{{json .Provenance}}'`
 - `docker buildx imagetools inspect ghcr.io/trackness/spa-react-python:latest --format '{{json .SBOM}}'`
 
-When several merges land close together, each is built and tested, and `latest` moves to the newest commit. A merge overtaken by a newer one is built and tested but not tagged.
+When several merges land close together, each is built and tested, but only the newest commit becomes `latest`.
 
 The workflow authenticates with `GITHUB_TOKEN` and the `packages: write` permission, and publishing from the workflow links the package to the repository.
 
@@ -339,26 +339,28 @@ Add `transform` to the `processors` of the Collector's traces pipeline. Exceptio
 
 ### Browser telemetry
 
-`FRONTEND_OTEL_LOGS_ENDPOINT` and `FRONTEND_OTEL_TRACES_ENDPOINT` each turn on one signal, independently. Each is the full OTLP/HTTP URL of the receiver, which must be an absolute `http` or `https` URL or startup stops and names the variable, for example `https://otel.example.com/v1/traces`: the browser posts to exactly the URL it is given and appends no `/v1/logs` or `/v1/traces`, so a bare origin such as `https://otel.example.com` exports nowhere useful. The browser gets these two values and its service name from `/runtime-config.js`, which is served with `Cache-Control: no-cache`, so a change takes effect on the next page load, with no rebuild.
+`FRONTEND_OTEL_LOGS_ENDPOINT` and `FRONTEND_OTEL_TRACES_ENDPOINT` each turn on one signal. Each is the full URL that the browser posts to, for example `https://otel.example.com/v1/traces`: nothing is appended, and anything but an absolute `http` or `https` URL stops startup. The browser gets both, and its service name, from `/runtime-config.js` at each page load, so a change needs no rebuild.
 
 - Reachability: the receiver must be reachable from users' browsers, not only from the Docker host.
 - CORS: the receiver must allow the application's origin for `POST` with a `Content-Type` header; browsers send a preflight `OPTIONS` request first.
 - CSP: a Content-Security-Policy must list the receiver's origin in `connect-src`.
 - Credentials: never put them in these URLs or anywhere else the browser can read them; a URL with a user name or password stops startup. If the receiver needs authentication, put an operator-managed reverse proxy in front of it that adds the credentials.
 
-To verify receipt, open the page and watch the browser's network panel for `POST …/v1/traces` after API requests and `…/v1/logs` after errors, then find the spans in the backend: a browser request and the backend request it caused share one trace ID. There are no browser metrics, by design.
+Logs hold the page's errors: uncaught ones and those React recovers from. Those that a React or router error boundary catches are sent only by a production build; in development React logs them to the console instead. There are no browser metrics, by design.
+
+To verify receipt, open the page, watch the browser's network panel for `POST …/v1/traces` after API requests, and find the spans in the backend: a browser request and the backend request it caused share one trace ID.
 
 ### Updating telemetry dependencies
 
-The OpenTelemetry SDK and instrumentation packages are released together, so update them together, then run `task check` and `task image:check`.
+The OpenTelemetry Python packages are released together, so update them together, then run `task check` and `task image:check`.
 
-The browser packages are pre-1.0, so any minor release may break them. They arrive in the frontend's single npm Dependabot group, where `task check` (the browser tests) and `task image:check` gate them. Keep `@opentelemetry/api` inside the browser packages' peer range (1.10 today).
+The browser packages are pre-1.0, so any minor release may break them; the same two tasks test them. Keep `@opentelemetry/api` inside their peer range (1.10 today).
 
 ## Scheduled jobs
 
-The application runs one APScheduler `AsyncIOScheduler` inside its [single Uvicorn process](#metrics). The application lifespan starts and stops it, under `task dev` and in the container alike, and there is no separate scheduler process.
+The application runs one APScheduler `AsyncIOScheduler` inside its [single Uvicorn process](#metrics), under `task dev` and in the container alike.
 
-Schedules are declared in code, in `register_jobs` in `backend/app/scheduler/jobs.py`, and recreated at every start in APScheduler's in-memory job store. Nothing about them is stored, so a schedule added while the application runs is gone after a restart. Persisting schedules created at run time is application-specific and not included. The baseline declares no jobs.
+Schedules are declared in code, in `register_jobs` in `backend/app/scheduler/jobs.py`, and recreated in memory at every start, so a schedule added while the application runs is gone after a restart. The baseline declares no jobs.
 
 ### Adding a job
 
@@ -409,9 +411,9 @@ The job stays scheduled and runs again at its next time; nothing retries it. Ski
 
 ### Stopping
 
-When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler stops starting runs and waits for the ones in progress until 5 seconds before the cleanup budget ends, that is `SHUTDOWN_CLEANUP_TIMEOUT` − 5 seconds (10 by default). It then shuts down and logs `scheduler stopped`: as a warning with `in_flight`, the number of runs it gave up on, if there were any, and otherwise at info without that field.
+When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler starts no more runs and waits up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds (15 by default) for the ones in progress. It logs `scheduler stopped`, as a warning with `in_flight`, the number of runs it gave up on, if there were any.
 
-Execution stops with the application. An interrupted run is not resumed or retried, and nothing is queued durably. An `async def` job still running at that point is cancelled. A `def` job cannot be: its thread carries on after the scheduler has given up, and what happens to it depends on how the process ends:
+An interrupted run is not resumed or retried. An `async def` job still running at that point is cancelled. A `def` job cannot be: its thread carries on, and what happens to it depends on how the process ends:
 
 - Under `task dev`, Ctrl-C and every code reload, which restarts the scheduler too, end the server process as soon as its shutdown completes, interrupting the job.
 - In a container, the process stays alive until the thread returns, so Docker kills it when `stop_grace_period` runs out (see [Shutdown budget](#shutdown-budget)), interrupting the work.
@@ -440,9 +442,9 @@ On a Dependabot pull request, the `auto-merge` job in `ci.yml` runs only after `
 
 When GitHub refuses the merge, for example because of a conflict with `main` or a rule you added such as a required approval, the job fails visibly and the pull request stays open.
 
-The job runs for pull requests that Dependabot opened and merges only the head commit that was checked. A commit that someone with write access pushes onto that branch afterwards merges with the update once the checks pass, with no review. Push such a fix as a separate pull request if it should be reviewed.
+The job merges only the head commit that was checked. A commit that someone with write access pushes onto that branch merges with the update once the checks pass, with no review, so push such a fix as a separate pull request if it should be reviewed.
 
-If a check fails or is cancelled for a reason that has nothing to do with the update (GitHub sometimes cannot find a runner for a job), the `auto-merge` job does not run and the pull request stays open. Re-run the failed jobs and the `auto-merge` job runs after them; otherwise the pull request waits until Dependabot next rebases it.
+If a check fails for a reason that has nothing to do with the update, re-run the failed jobs, and the `auto-merge` job runs after them. Otherwise the pull request waits until Dependabot next rebases it.
 
 ### Required checks
 
@@ -452,7 +454,11 @@ With it, a repository admin's own push to `main` goes straight through, which is
 
 ## Updating toolchain versions
 
-Dependabot (`.github/dependabot.yml`) opens one weekly pull request per ecosystem: uv in `backend/` and pnpm in `frontend/` (Dependabot's `npm` ecosystem) for routine minor and patch updates, the Dockerfile's `FROM` lines, including the named `uv` stage that `COPY --from` reads, for every update (the lines are pinned by digest, `tag@sha256:`, so Dependabot refreshes digests as well as tags), and the action versions pinned in the workflow files and in the composite actions under `.github/actions/`. Dependabot proposes a release only once it is seven days old (the `cooldown` in `.github/dependabot.yml`), so a release published today is not offered yet. Security updates do not wait, and neither does the `uv` image, because ghcr.io gives Dependabot no publication date. For the Node.js and Python images the seven days count from the tag's last push, and start again each time the tag is pushed. Major updates arrive as separate pull requests, except the Dockerfile's, which join the weekly Docker pull request (the `uv` image's majors among them). All of them merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves); exclude one you do not want with an `ignore` rule in `.github/dependabot.yml`, as the Python and Node.js lines are. The Python image stays on 3.15 and the Node.js image on 26; moving to a new line is a manual change. Dependabot regenerates the matching entries in `.github/workflows/actions.lock` in the same pull request as each action update. After changing a `uses:` line yourself, run `task actions:lock`; in a Claude Code session, the hook in `.claude/settings.json` does that after every edit under `.github/`. Dependabot does not update the Dockerfile's `# syntax=` line, which follows Docker's stable `1` channel, nor `devEngines.runtime`, `devEngines.packageManager` or the `typescript7` alias, so those follow the procedure below.
+Dependabot (`.github/dependabot.yml`) opens weekly pull requests, one per ecosystem for minor and patch updates and separate ones for major updates: uv in `backend/`, pnpm in `frontend/`, the Dockerfile's `FROM` lines, and the actions in the workflows and in `.github/actions/`. The Dockerfile's lines are pinned by digest, and all their updates, major ones included, share one pull request. All of them merge as described under [Dependabot updates merge themselves](#dependabot-updates-merge-themselves); exclude one you do not want with an `ignore` rule in `.github/dependabot.yml`, as the Python and Node.js lines are: those images stay on 3.15 and 26 until you move them.
+
+Dependabot proposes a release only once it is seven days old (the `cooldown` in `.github/dependabot.yml`). Security updates do not wait, and neither does the `uv` image, because ghcr.io gives Dependabot no publication date. For the Node.js and Python images the seven days start again each time the tag is pushed.
+
+Dependabot updates `.github/workflows/actions.lock` with each action. After changing a `uses:` line yourself, run `task actions:lock`; in a Claude Code session, the hook in `.claude/settings.json` does that after every edit under `.github/`. Dependabot does not update the Dockerfile's `# syntax=` line, which follows Docker's stable `1` channel, nor these, which you update by hand:
 
 - Node.js: set the exact new release in `frontend/package.json` `devEngines.runtime.version`, run `pnpm --dir frontend install` (pnpm records the runtime in `pnpm-lock.yaml`), then `task check` and `task image:check`. That one declaration is what local development, the image build and CI use.
 - pnpm: install the new release and set it in `devEngines.packageManager.version`, keeping `"onFail": "ignore"` so the lockfile stays one YAML document, then `pnpm --dir frontend install`, `task check` and `task image:check`.
