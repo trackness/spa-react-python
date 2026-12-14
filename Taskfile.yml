@@ -122,7 +122,7 @@ tasks:
     vars:
       # A free host port for HOST_PORT, so whatever holds the deployment's port 8000 cannot block the check.
       CHECK_PORT:
-        sh: uv run --no-project --python 3.15 python -c 'import socket; s = socket.socket(); s.bind(("", 0)); print(s.getsockname()[1])'
+        sh: uv run --project backend --no-project python -c 'import socket; s = socket.socket(); s.bind(("", 0)); print(s.getsockname()[1])'
       # A command prefix, unlike env:, wins over exported variables, so neither the suites nor the cleanup can reach another Compose project.
       # COMPOSE_DISABLE_ENV_FILE keeps any .env in the checkout or backend/ out of Compose's variable substitution; compose.check.yaml drops the service's env_file.
       CHECK_ENV: >-
@@ -147,7 +147,7 @@ tasks:
     desc: 'Turn this checkout into a new application (task init -- [--repo REPO] [--visibility public|private])'
     interactive: true
     cmds:
-      - uv run --no-project --python 3.15 initializer/init_project.py {{.CLI_ARGS}}
+      - uv run --project initializer --no-project initializer/init_project.py {{.CLI_ARGS}}
 
   template:test:
     desc: Run the initializer behaviour tests
