@@ -39,4 +39,4 @@ EXPOSE 8000
 VOLUME /data
 HEALTHCHECK --start-period=60s CMD ["python", "-m", "app.healthcheck"]
 # Every worker would start its own scheduler, so WEB_CONCURRENCY must not add any.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --workers 1 --reset-contextvars --log-config log_config.json"]
+CMD ["sh", "-c", "alembic -q upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --workers 1 --reset-contextvars --log-config log_config.json"]
