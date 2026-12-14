@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from init_project import InitError, parse_origin, redact
@@ -12,6 +14,10 @@ APP = ("Example-Owner", "Example.App_Name")
     ("git@github.com:trackness/spa-react-python.git", TEMPLATE),
     ("ssh://git@github.com/Example-Owner/Example.App_Name.git", APP),
     ("ssh://git@ssh.github.com:443/Example-Owner/Example.App_Name.git", APP),
+    ("git@gh-work:o/r.git", ("o", "r")),
+    ("ssh://git@gh-work/o/r.git", ("o", "r")),
+    ("https://user@github.com/o/r.git", ("o", "r")),
+    ("https://x-access-token:secret@github.com/o/r", ("o", "r")),
 ])
 def test_parse_origin_accepts_github_forms(url, identity):
     assert parse_origin(url) == identity
@@ -19,7 +25,7 @@ def test_parse_origin_accepts_github_forms(url, identity):
 
 @pytest.mark.parametrize("url", [
     "/srv/git/r.git", "https://gitlab.com/o/r.git", "git@gitlab.com:o/r.git", "https://github.com/onlyowner", "https://github.com/o/r/extra",
-    "git@gh-work:o/r.git", "ssh://git@gh-work/o/r.git", "https://github.com/o/.git", "",
+    "git@gl-work:o/r.git", "git@-oProxyCommand=x:o/r.git", "https://github.com/o/.git", "",
 ])
 def test_parse_origin_rejects_with_accepted_forms(url):
     with pytest.raises(InitError) as error:
@@ -41,3 +47,34 @@ def test_redact_masks_through_the_last_at_before_the_path():
 
 def test_parse_origin_accepts_an_uppercase_https_host():
     assert parse_origin("https://GitHub.COM/Example-Owner/Example.App_Name.git") == APP
+
+
+def test_an_alias_is_refused_without_ssh(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(InitError):
+        parse_origin("git@gh-work:o/r.git")
+
+
+def fake_ssh_that_records(monkeypatch, tmp_path):
+    ran = tmp_path / "ssh-ran"
+    (tmp_path / "ssh").write_text(f"#!/bin/sh\ntouch {ran}\nprintf 'hostname github.com\\n'\n")
+    (tmp_path / "ssh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    return ran
+
+
+@pytest.mark.parametrize("url", [
+    "git@github.com:o/r.git", "ssh://git@ssh.github.com:443/o/r.git", "git@GitHub.com:o/r.git", "https://user@github.com/o/r.git",
+])
+def test_github_hosts_never_run_ssh(monkeypatch, tmp_path, url):
+    ran = fake_ssh_that_records(monkeypatch, tmp_path)
+    assert parse_origin(url) == ("o", "r")
+    assert not ran.exists()
+
+
+@pytest.mark.parametrize("url", ["git@-oProxyCommand=x:o/r.git", "ssh://git@-oProxyCommand=x/o/r.git"])
+def test_a_host_that_looks_like_an_option_is_refused_without_running_ssh(monkeypatch, tmp_path, url):
+    ran = fake_ssh_that_records(monkeypatch, tmp_path)
+    with pytest.raises(InitError):
+        parse_origin(url)
+    assert not ran.exists()

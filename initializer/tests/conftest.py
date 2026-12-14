@@ -55,6 +55,13 @@ exit "${{FAKE_GH_STATUS:-0}}"
 """
 
 
+# answers `ssh -G <host>` without reading any SSH configuration: gh-work is an alias for github.com
+FAKE_SSH = """#!/bin/sh
+[ "$1" = -G ] || exit 1
+[ "$2" = gh-work ] && printf 'hostname github.com\\n' || printf 'hostname %s\\n' "$2"
+"""
+
+
 @pytest.fixture(autouse=True)
 def fake_gh(monkeypatch, tmp_path_factory) -> Path:
     """Put a fake gh first on PATH for every test, and for every task init a test starts, so no test reaches GitHub; return its log."""
@@ -64,6 +71,8 @@ def fake_gh(monkeypatch, tmp_path_factory) -> Path:
     (home / "bin").mkdir()
     (home / "bin/gh").write_text(FAKE_GH.format(log=shlex.quote(str(log))))
     (home / "bin/gh").chmod(0o755)
+    (home / "bin/ssh").write_text(FAKE_SSH)
+    (home / "bin/ssh").chmod(0o755)
     monkeypatch.setenv("PATH", f"{home / 'bin'}{os.pathsep}{os.environ['PATH']}")
     return log
 
