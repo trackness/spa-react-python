@@ -22,6 +22,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-editable
 
 FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tini=0.19.* \
+    && rm -rf /var/lib/apt/lists/*
 RUN groupadd --gid 10001 app \
     && useradd --no-log-init --uid 10001 --gid 10001 --no-create-home app \
     && install -d -o 10001 -g 10001 /data
@@ -36,8 +39,7 @@ USER 10001:10001
 EXPOSE 8000
 VOLUME /data
 HEALTHCHECK --start-period=60s CMD ["python", "-m", "app.healthcheck"]
+# PID 1 ignores a stop signal it has no handler for: the migration has none, and Uvicorn only once it has imported the application.
+ENTRYPOINT ["/usr/bin/tini", "--"]
 # Every worker would start its own scheduler, so WEB_CONCURRENCY must not add any.
-# PID 1 ignores a stop signal it has no handler for, and Uvicorn installs its own only after importing the application. So the shell stays PID 1,
-# passes the first signal on, and waits again for the exit status. Its own stderr would put a bare "Terminated" among the JSON log lines.
-CMD ["sh", "-c", "(alembic -q upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --workers 1 --reset-contextvars --log-config log_config.json) & \
-    exec 2>/dev/null; trap 'trap \"\" TERM INT; kill $!' TERM INT; wait $! || wait $!"]
+CMD ["sh", "-c", "alembic -q upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --workers 1 --reset-contextvars --log-config log_config.json"]
