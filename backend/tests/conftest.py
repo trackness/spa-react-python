@@ -4,8 +4,8 @@ import io
 import json
 import logging
 import os
-import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -46,9 +46,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 def isolated_environment(monkeypatch):
     settings = {name.upper() for name in Settings.model_fields}
     for name in list(os.environ):
-        if name in settings or name.startswith(
-            ("OTEL_", "FRONTEND_OTEL_", "UVICORN_")
-        ):
+        if name in settings or name.startswith(("OTEL_", "FRONTEND_OTEL_", "UVICORN_")):
             monkeypatch.delenv(name)
     # Any free port, so that no test needs the default one.
     monkeypatch.setenv("OTEL_EXPORTER_PROMETHEUS_PORT", "0")
@@ -169,7 +167,7 @@ class Launched:
 
 @pytest.fixture
 def launcher(launcher_env, tmp_path):
-    started: list[subprocess.Popen[bytes]] = []
+    started: list[Launched] = []
 
     def start(
         *args: str,
@@ -177,7 +175,12 @@ def launcher(launcher_env, tmp_path):
         **env: str,
     ) -> Launched:
         log = tmp_path / f"launcher-{len(started)}.log"
-        with log.open("wb") as sink:
+        # Uvicorn gets the open socket: another process could take a port that is only chosen here.
+        with (
+            socket.create_server(("127.0.0.1", 0)) as listener,
+            log.open("wb") as sink,
+        ):
+            port = listener.getsockname()[1]
             process = subprocess.Popen(
                 [
                     sys.executable,
@@ -188,36 +191,35 @@ def launcher(launcher_env, tmp_path):
                     "--reset-contextvars",
                     "--log-config",
                     "log_config.json",
+                    "--fd",
+                    str(listener.fileno()),
                     *args,
                 ],
                 cwd=BACKEND,
-                # Another process could take a port chosen here before Uvicorn binds it.
-                env=launcher_env(UVICORN_PORT="0", **env),
+                env=launcher_env(**env),
+                pass_fds=[listener.fileno()],
                 stdout=sink,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
-        started.append(process)
+        launched = Launched(f"http://127.0.0.1:{port}", process, log)
+        started.append(launched)
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             assert process.poll() is None, log.read_text()
-            if running := re.search(
-                r"Uvicorn running on (http://\S+)", log.read_text()
-            ):
-                url = running[1]
-                with contextlib.suppress(httpx2.TransportError):
-                    if httpx2.get(f"{url}/healthz").status_code == 200:
-                        return Launched(url, process, log)
+            with contextlib.suppress(httpx2.TransportError):
+                if httpx2.get(f"{launched.url}/healthz").status_code == 200:
+                    return launched
             time.sleep(0.1)
         pytest.fail(f"launcher did not answer within 20 seconds:\n{log.read_text()}")
 
     yield start
-    for process in started:
+    for launched in started:
         # The group includes the --reload worker, which outlives a killed reloader.
         # macOS reports a group left with only an unreaped zombie as EPERM.
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
+            os.killpg(launched.process.pid, signal.SIGKILL)
+        launched.process.wait()
 
 
 @dataclass
