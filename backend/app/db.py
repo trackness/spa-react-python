@@ -31,11 +31,14 @@ def create_engine_for(settings: Settings) -> Engine:
     # transaction takes the write lock at its start, so one that reads before it
     # writes waits for another writer instead of failing at once with "database is
     # locked". The write-ahead log lets readers and the writer proceed without
-    # blocking each other; the mode persists in the database file.
+    # blocking each other; the mode persists in the database file. In that mode
+    # synchronous=NORMAL is SQLite's recommended setting: commits stay atomic and
+    # consistent, but the last ones may roll back after a power loss or system crash.
     @event.listens_for(engine, "connect")
     def configure(dbapi_connection: Any, connection_record: Any) -> None:
         dbapi_connection.isolation_level = None
         dbapi_connection.execute("PRAGMA journal_mode=WAL")
+        dbapi_connection.execute("PRAGMA synchronous=NORMAL")
         dbapi_connection.execute("PRAGMA foreign_keys=ON")
 
     @event.listens_for(engine, "begin")

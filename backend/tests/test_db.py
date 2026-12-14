@@ -21,6 +21,13 @@ def test_engine_creates_a_missing_database_directory(tmp_path):
     assert settings.database_path.is_file()
 
 
+def test_the_write_engine_syncs_at_normal_in_write_ahead_log_mode(app):
+    with app.state.engine.connect() as connection:
+        mode = connection.exec_driver_sql("PRAGMA journal_mode").scalar_one()
+        synchronous = connection.exec_driver_sql("PRAGMA synchronous").scalar_one()
+    assert (mode, synchronous) == ("wal", 1)
+
+
 def test_a_transaction_that_reads_before_writing_waits_for_another_writer(
     app, settings
 ):
