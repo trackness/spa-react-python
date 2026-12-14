@@ -179,6 +179,20 @@ def test_path_and_query_errors_carry_their_location(problems):
     }
 
 
+def test_invalid_input_to_a_frontend_dependency_is_still_a_422(app, tmp_path):
+    def read_version(version: int) -> None: ...
+
+    (tmp_path / "index.html").touch()
+    frontend = APIRouter(dependencies=[Depends(read_version)])
+    frontend.frontend("/", directory=tmp_path)
+    app.include_router(frontend)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        body = problem_body(client.get("/", params={"version": "x"}), 422)
+    assert [(e["location"], e["pointer"]) for e in body["errors"]] == [
+        ("query", "#/version")
+    ]
+
+
 def test_unknown_path_is_a_404_problem(problems):
     assert problem_body(problems.get("/no/such/path"), 404)["detail"] == "Not Found"
 

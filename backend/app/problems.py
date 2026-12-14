@@ -7,6 +7,7 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
 from fastapi.utils import is_body_allowed_for_status_code
 from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import models_json_schema
@@ -107,8 +108,10 @@ async def _validation_problem(
 ) -> JSONResponse:
     errors = exc.errors()
     body_schema: dict[str, Any] = {}
+    # Only an APIRoute has a body field; a frontend route is not in the scope at all.
+    route = request.scope.get("route")
     # shortcut: body parameters contributed by include-time dependencies, and a route body combined with them, are walked without their effective schema, so their discriminator tags are not stripped; upgrade when FastAPI exposes the effective body field publicly.
-    body_field = request.scope["route"].body_field
+    body_field = route.body_field if isinstance(route, APIRoute) else None
     if body_field and any(error["loc"][0] == "body" for error in errors):
         # The full FieldInfo keeps a discriminator declared on the parameter itself.
         info = body_field.field_info
