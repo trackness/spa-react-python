@@ -30,11 +30,9 @@ updates:
       docker:
         patterns: ["*"]
     ignore:
-      # This project stays on CPython 3.15 and pnpm 12; moving to a new line is a deliberate manual change.
+      # This project stays on CPython 3.15; moving to a new line is a deliberate manual change.
       - dependency-name: python
         update-types: [version-update:semver-major, version-update:semver-minor]
-      - dependency-name: pnpm/pnpm
-        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"] # the workflow files and every composite action
     schedule:

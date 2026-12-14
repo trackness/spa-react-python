@@ -20,7 +20,7 @@
     },
     "packageManager": {
       "name": "pnpm",
-      "version": ">=12.25.1 <13",
+      "version": ">=12.25.1",
       "onFail": "ignore"
     }
   },
