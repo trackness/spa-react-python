@@ -17,30 +17,12 @@ tasks:
     cmds:
       - task: backend:setup
       - task: frontend:setup
-      # setup:if-needed's marker, written only once every step above has succeeded.
-      - mkdir -p .task
-      - touch .task/setup.stamp
 
   dev:
-    desc: Run Uvicorn and Vite with reload, running setup first if its inputs changed (Ctrl-C stops both)
-    deps: [setup:if-needed]
+    desc: Run setup, then Uvicorn and Vite with reload (Ctrl-C stops both)
+    deps: [setup]
     cmds:
       - task: dev:servers
-
-  setup:if-needed:
-    internal: true
-    method: timestamp
-    sources:
-      - backend/pyproject.toml
-      - backend/uv.lock
-      - backend/migrations/**/*.py
-      - frontend/package.json
-      - frontend/pnpm-lock.yaml
-      - frontend/pnpm-workspace.yaml
-    generates:
-      - .task/setup.stamp
-    cmds:
-      - task: setup
 
   dev:servers:
     internal: true
