@@ -1,1 +1,11 @@
-pyproject configuration, based on the generic configuration.
+Alembic revisions for the application's SQLite database, configured in backend/pyproject.toml.
+
+After changing a model, run in backend/:
+
+    uv run alembic revision --autogenerate -m "<change>"
+
+Review the revision, then run `task check`, which fails on any model change no revision covers.
+
+A revision whose upgrade or downgrade recreates a table that foreign keys reference sets `foreign_keys_off = True` at module level. env.py then turns enforcement off and back on around it, so no revision runs PRAGMA foreign_keys itself.
+
+Offline mode (--sql) is refused: these migrations need a live connection.

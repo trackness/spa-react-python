@@ -1,4 +1,5 @@
 import pytest
+import structlog
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -72,6 +73,8 @@ def test_api_routing_keeps_its_normal_responses(client):
     not_allowed = client.delete("/api/owners")
     assert (not_allowed.status_code, not_allowed.headers["allow"]) == (405, "GET, POST")
     assert client.get("/healthz").json() == {"status": "ok"}
+    asset = client.post("/assets/index-abc123.js", headers=ANY)
+    assert (asset.status_code, asset.headers["allow"]) == (405, "GET, HEAD")
 
 
 def test_the_frontend_changes_nothing_in_openapi_and_needs_static_dir(app, settings):
@@ -88,3 +91,30 @@ def test_docs_is_the_api_documentation_and_loads_the_schema_from_api(client):
     response = client.get("/docs", headers=HTML)
     assert response.status_code == 200
     assert "/api/openapi.json" in response.text
+
+
+def test_fields_bound_in_an_async_route_reach_the_server(app):
+    @app.get("/test/bound")
+    async def bound() -> dict[str, str]:
+        structlog.contextvars.bind_contextvars(marker="m1")
+        return {}
+
+    seen = []
+
+    async def server(scope, receive, send):
+        await app(scope, receive, send)
+        if scope["type"] == "http":
+            seen.append(structlog.contextvars.get_contextvars())
+
+    with TestClient(server) as client:
+        assert client.get("/test/bound").status_code == 200
+    assert seen == [{"marker": "m1"}]
+
+
+def test_a_mounted_app_that_sends_no_headers_is_accepted(app):
+    async def bare(scope, receive, send):
+        await send({"type": "http.response.start", "status": 204})
+        await send({"type": "http.response.body"})
+
+    app.mount("/bare", bare)
+    assert TestClient(app).get("/bare/x").status_code == 204

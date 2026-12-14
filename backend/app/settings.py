@@ -20,8 +20,7 @@ class Settings(BaseSettings):
     shutdown_cleanup_timeout: int = Field(15, ge=0)
     static_dir: Path | None = None
     forwarded_allow_ips: str = Field(
-        "127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7",
-        validation_alias="FORWARDED_ALLOW_IPS",
+        "127.0.0.1,::1", validation_alias="FORWARDED_ALLOW_IPS"
     )
 
     @field_validator("database_path", "static_dir", mode="before")

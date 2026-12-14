@@ -3,9 +3,12 @@ from http import HTTPStatus
 from typing import Annotated, Literal
 
 import pytest
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, FastAPI, HTTPException, Query
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
+from starlette.staticfiles import StaticFiles
+
+from app.problems import add_problem_details
 
 router = APIRouter(prefix="/test")
 raised: list[Exception] = []
@@ -82,6 +85,11 @@ def no_allow() -> None:
     raise HTTPException(405)
 
 
+@router.post("/no-allow-post")
+def no_allow_post() -> None:
+    raise HTTPException(405)
+
+
 @router.get("/not-modified")
 def not_modified() -> None:
     raise HTTPException(304)
@@ -113,7 +121,18 @@ def guarded_action() -> None: ...
 
 
 @pytest.fixture
-def problems(app):
+def problems(app, tmp_path):
+    (tmp_path / "file.txt").write_text("x", encoding="utf-8")
+    app.mount("/static", StaticFiles(directory=tmp_path))
+    mounted = FastAPI()
+    add_problem_details(mounted)
+    mounted.get("/pair")(lambda: None)
+    mounted.post("/pair")(lambda: None)
+    app.mount("/mounted", mounted)
+
+    @app.delete("/file.txt")
+    def top_level_delete() -> None: ...
+
     app.include_router(router)
     app.include_router(guarded, dependencies=[Depends(require_token)])
     with TestClient(app, raise_server_exceptions=False) as client:
@@ -207,8 +226,19 @@ def test_405_allows_every_method_on_the_path(problems):
     assert response.headers["allow"] == "GET, POST"
 
 
-def test_405_without_allow_gets_get_and_head(problems):
-    assert problems.get("/test/no-allow").headers["allow"] == "GET, HEAD"
+@pytest.mark.parametrize(
+    ("method", "path", "allow"),
+    [
+        ("GET", "/test/no-allow", "GET"),
+        ("POST", "/test/no-allow-post", "POST"),
+        ("POST", "/static/file.txt", "GET, HEAD"),
+        ("DELETE", "/mounted/pair", "GET, POST"),
+    ],
+)
+def test_a_405_lists_what_the_resource_supports(problems, method, path, allow):
+    response = problems.request(method, path)
+    problem_body(response, 405)
+    assert response.headers["allow"] == allow
 
 
 def test_405_allow_header_is_matched_in_any_case(problems):
