@@ -25,6 +25,10 @@ export default defineConfig({
         cwd: "..",
         url: `${baseURL}/healthz`,
         reuseExistingServer: !process.env.CI,
+        // task dev runs the whole setup first.
+        timeout: 120_000,
+        // The default, SIGKILL, would skip the application's cleanup.
+        gracefulShutdown: { signal: "SIGINT", timeout: 15_000 },
       },
   projects: [
     { name: "dev", testIgnore: ["packaged/**"] },
