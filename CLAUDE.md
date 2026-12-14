@@ -8,19 +8,11 @@
 ## API changes
 
 - After changing API routes, request or response models, or anything else that affects OpenAPI, run `task api:generate` before adapting or checking frontend consumers.
-- Review the generated changes.
 - Never edit `frontend/openapi.json`, `frontend/src/client/`, `frontend/src/routeTree.gen.ts` or `.github/workflows/actions.lock` by hand. Run `task actions:lock` after changing any `uses:`.
-- Generation neither stages nor commits files.
 
 ## Production image
 
-- Run `task image:check` before committing changes to:
-  - the image's own files: `Dockerfile`, `.dockerignore`, `compose.yaml` and `THIRD-PARTY-NOTICES`
-  - migrations
-  - dependency manifests and lockfiles: `backend/pyproject.toml`, `backend/uv.lock`, `frontend/package.json`, `frontend/pnpm-lock.yaml` and `frontend/pnpm-workspace.yaml`
-  - `frontend/vite.config.ts` (`task check` never runs the production build)
-  - `frontend.py`, `serve.py`, `healthcheck.py`, `backup.py` and `restore.py` in `backend/app/`
-  - the packaged checks: `backend/tests/packaged/`, `frontend/e2e/packaged/` and the `image:` tasks
+- Run `task image:check` before committing a change to the image, `compose.yaml`, migrations, dependencies, `frontend/vite.config.ts`, the packaged checks, or, in `backend/app/`, `backup.py`, `restore.py`, `frontend.py`, the health check or how the server starts.
 - A backend path family that a browser may navigate to, as `/api/` is, belongs in `RESERVED_PREFIXES` in `backend/app/frontend.py`, so unknown paths under it return the API's 404 instead of the SPA.
 - The image writes only to `/data` and temporary files.
 - The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image (see [Deployment](README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows the API documentation in the image.

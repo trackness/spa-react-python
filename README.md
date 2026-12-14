@@ -8,7 +8,7 @@ A template for a React single-page application and a FastAPI backend, served fro
 - **Backend:** a FastAPI application with settings, structured logging, one launcher, Problem Details errors, SQLite through SQLAlchemy and Alembic, an `owners` example, a shared outbound client and `GET /healthz`.
 - **Frontend:** a React SPA that talks to FastAPI only through a client generated from the backend's OpenAPI schema, with type, lint, format, unit, browser and contract checks, and `task dev` for local development.
 - **Production image and Compose deployment:** one non-root container image that serves the SPA and the API from one origin, migrates its SQLite database on a named volume before serving, recovers on its own, stops within its budget and can be backed up and restored. `compose.yaml` runs it from a download, and `task image:check` checks the image itself.
-- **Observability:** Prometheus metrics on a port of their own, which is not published, and traces, metrics and logs exported to your own OpenTelemetry backend once the standard `OTEL_*` variables name it. Every log line written during a request carries its trace, and authentication parameters in URLs never reach logs or telemetry. The browser sends its own logs and traces to a destination configured at run time.
+- **Observability:** Prometheus metrics on a port of their own, which is not published, and traces, metrics and logs exported to your own OpenTelemetry backend once the standard `OTEL_*` variables name it. Every log line written during a request carries its trace, and authentication parameters are redacted from the URLs in spans, the access log and the log of outbound requests (see [Sensitive data](#sensitive-data)). The browser sends its own logs and traces to a destination configured at run time.
 - **Scheduled jobs:** an APScheduler `AsyncIOScheduler` inside the single Uvicorn process, started and stopped by the lifespan. Every job is registered through one helper that requires an explicit timezone, overlap, missed-run and coalescing policy, and job failures land in the structured logs.
 - **CI, release and dependency automation:** GitHub Actions checks every change, and the image, on Linux on amd64. Each merge to `main` publishes the tested image as `ghcr.io/<owner>/<repo>:latest` with provenance and an SPDX SBOM, and Dependabot's updates merge themselves only after every check passes.
 
@@ -111,23 +111,18 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - On Linux, Chromium also needs system libraries: run `pnpm --dir frontend exec playwright install-deps chromium` once (it asks for `sudo`).
 - pnpm asks before a dependency may run build scripts or provide agent skills. The answers are in `frontend/pnpm-workspace.yaml`. When pnpm reports packages awaiting approval, answer with `pnpm approve` in `frontend/` and commit the file. The same file's `trustPolicy` refuses a release with weaker proof of origin than the package's earlier ones, and its `overrides` replace two vulnerable versions that Hey API pins.
 - `task dev` runs setup first whenever a manifest, lockfile or migration has changed since it last succeeded, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
-- First-page check: open that URL. The page shows the application's name at once, then "API connected". "Connecting to API…" means the request is in flight, and "Couldn’t reach the API" means the browser could not reach FastAPI through Vite's proxy.
 - Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api/`, `/healthz` and `/runtime-config.js` to the backend's `PORT`, so the browser always uses origin-relative URLs. To run the backend on another port, set `PORT` in the environment (`PORT=8001 task dev`), not in `backend/.env`, which Vite does not read.
 - Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the [shutdown budget](#shutdown-budget). A second Ctrl-C forces an immediate exit and skips that cleanup.
 
 ## Checks
 
-- `task check` runs every check that needs no Docker, in order: the backend checks; ESLint; Prettier; the TypeScript 7 type check (route tree generated first); the Vitest `unit` and `browser` projects with coverage; `check:api` (the committed schema and client match a fresh export); `check:actions-lock` (every action a workflow uses, directly or through a composite action, has an entry in `.github/workflows/actions.lock`); `check:workflows` (zizmor over the workflows, composite actions and Dependabot config); and `check:dev` (`task dev` at a pseudo-terminal on free ports, the first page in Chromium, then Ctrl-C, and again with one server failing).
-- `task --list` shows every task with its description, and any single check can run on its own, for example `task frontend:test`.
-- Coverage is informational: from `frontend/`, `pnpm exec vitest run --coverage` prints line and branch coverage, without the generated client and route tree.
+- `task check` runs every check that needs no Docker. `task --list` describes every task, and any check can run on its own, for example `task frontend:test`.
 - Browser tests run headless. The contract tests start their own backend on a free port, against a temporary database.
-- `task frontend:e2e` runs the Playwright `dev` project against a running instance at `BASE_URL`, by default `task dev` at `http://localhost:5173`, or at `FRONTEND_PORT` when that is set, so start `task dev` first.
 - `task image:check` builds the production image (`task image:build`) and runs the packaged checks against it through `compose.yaml`:
   - the Playwright `packaged` project: UI and API together, and a nested-route direct link;
   - the pytest `packaged` suite: non-root user, metrics only inside the Docker network, stop within the budget, backup and restore.
 
   It publishes the application on a free port, and removes its containers and volume afterwards. `CHECK_IMAGE=<image> task image:check` checks an existing image instead of building one.
-- `task format` applies Ruff and Prettier.
 
 ## API client
 
@@ -135,7 +130,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 
 ## Configuration
 
-The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`, which the backend loads into its own environment at startup without overriding a variable already set, so a variable set in the environment wins over the file. An invalid value stops startup with an error naming the setting. So does an empty one, except for `FORWARDED_ALLOW_IPS` (see [Reverse proxy](#reverse-proxy)) and the `OTEL_*` and `FRONTEND_OTEL_*` variables, where empty means unset.
+The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`, which the backend loads into its own environment at startup without overriding a variable already set, so a variable set in the environment wins over the file. An invalid or empty value in this table stops startup with an error, except in `FORWARDED_ALLOW_IPS`, which is not checked and may be empty (see [Reverse proxy](#reverse-proxy)).
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -148,7 +143,7 @@ The backend reads its settings from environment variables when it starts. In dev
 | `FORWARDED_ALLOW_IPS` | see [Reverse proxy](#reverse-proxy) | The proxies whose forwarded headers are trusted. |
 | `STATIC_DIR` | unset | The directory of the built SPA that FastAPI serves at every path the API does not claim. It stays unset in development, where Vite serves the SPA. |
 
-Each feature keeps its own prefixed settings, described in its own section.
+Each feature keeps its own prefixed settings, described in its own section. An empty `OTEL_*` or `FRONTEND_OTEL_*` variable counts as unset.
 
 The production image sets `DATABASE_PATH=/data/app.db`, `HOST=0.0.0.0`, `STATIC_DIR=/app/static` and `OTEL_EXPORTER_PROMETHEUS_HOST=0.0.0.0`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. `PORT` also moves the port the application listens on inside the container, and `compose.yaml` publishes it on host port `HOST_PORT`, 8000 unless set.
 
@@ -190,8 +185,6 @@ Request validation failures return 422 with the detail `Request validation faile
 }
 ```
 
-Clients must ignore extension members they do not recognize.
-
 An outbound call that fails, and that the application lets propagate, returns 504 (Gateway Timeout) when it timed out and 502 (Bad Gateway) otherwise, with no upstream details in the body.
 
 ## Deployment
@@ -204,7 +197,7 @@ On the published port, FastAPI answers the API under `/api/`, whose OpenAPI sche
 
 Copy this repository's `compose.yaml` into an empty directory on the Docker host, optionally create `.env` beside it (see Configuration), then run `docker compose up -d` in that directory. Compose pulls the image and creates the named volume for the database. No source checkout or build is needed. If the package is private, [sign the host in to ghcr.io](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry) with `docker login ghcr.io` first. The host needs Docker Compose 2.24.0 or later, for the optional `.env` entry in `compose.yaml`.
 
-The host port, `HOST_PORT`, is published on every host interface, so other machines reach `http://<docker-host>:<HOST_PORT>`. A published port is open to other machines, and Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"`.
+The host port, `HOST_PORT`, is published on every host interface, so other machines reach `http://<docker-host>:<HOST_PORT>`. Docker diverts its traffic before it reaches `ufw`, so `ufw` rules do not block it. To keep the application local, for example behind a reverse proxy on the same host, change the mapping in `compose.yaml` to `"127.0.0.1:${HOST_PORT:-8000}:${PORT:-8000}"`.
 
 ### Startup and health
 
@@ -217,10 +210,6 @@ Every start runs `alembic upgrade head` before the server begins serving. If a m
 Note the digest of the image you run, which `docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/trackness/spa-react-python:latest` prints as `ghcr.io/trackness/spa-react-python@sha256:<digest>`. Run `docker compose pull`, then back up the database (see Backup and restore), because a new image may migrate it in place, then run `docker compose up -d`. It stops the running container within the [shutdown budget](#shutdown-budget) before the new one starts, migrates and serves. `docker compose up -d` alone keeps a `latest` image already on the host.
 
 Every published image stays in the package under its digest after `latest` moves on. To go back to the image you noted, set `image:` in `compose.yaml` to it and run `docker compose up -d`. If the newer image migrated the database, the older one fails its startup migration, so restore the backup you took before the update (see Backup and restore). While `image:` names a digest, `docker compose pull` keeps that image; set it back to `:latest` to update again.
-
-### Restarts and stopping
-
-With `restart: unless-stopped`, the container starts again after it exits for any reason and after Docker or the host restarts. After `docker compose stop` or `docker compose down` it stays stopped, across Docker restarts too, until you run `docker compose up -d`. `docker compose stop` lets requests drain and cleanup run within the [shutdown budget](#shutdown-budget).
 
 ### Data
 
@@ -298,10 +287,10 @@ These are OpenTelemetry's standard variables, read by its libraries: see its [ex
 | Variable | Default | Purpose |
 |---|---|---|
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | The base URL for every signal; `/v1/traces`, `/v1/metrics` and `/v1/logs` are appended. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, and the same for `METRICS` and `LOGS`, is the full URL for one signal. |
-| `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | `otlp` | `none` stops the export of that signal. Use no other value. |
+| `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | `otlp` | `none` stops the export of that signal. |
 | `OTEL_SERVICE_NAME` | `spa-react-python` | The backend's service name; the browser's is the same with `-web` added, so a trace shows which side each span ran on. A `service.name` in `OTEL_RESOURCE_ATTRIBUTES` works too. |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | `3` | Seconds one export may take. A Collector that is down, or accepts connections and never answers, delays a stop by several times this. If that outlasts `stop_grace_period`, Docker kills the container, and only unsent telemetry is lost. |
-| `OTEL_EXPORTER_PROMETHEUS_HOST`, `OTEL_EXPORTER_PROMETHEUS_PORT` | `localhost`, `9464` | The address [Prometheus metrics](#metrics) are served on. The image sets the host to `0.0.0.0`. |
+| `OTEL_EXPORTER_PROMETHEUS_HOST`, `OTEL_EXPORTER_PROMETHEUS_PORT` | `localhost`, `9464` | The address [Prometheus metrics](#metrics) are served on. The image sets the host to `0.0.0.0`; an empty one means `localhost` there too. |
 | `OTEL_SEMCONV_STABILITY_OPT_IN` | `http,database` | Gives spans OpenTelemetry's current attribute names, such as `db.query.text`. |
 
 **Do not set `OTEL_METRICS_EXPORTER=prometheus`.** The [metrics port](#metrics) is always on and needs no variable. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, any value but `otlp` or `none` stops the export of traces and logs as well. So does a protocol other than `http/protobuf`, or an endpoint without `http://` or `https://`. The application starts all the same and logs `FastAPI automatic telemetry configuration failed` with the reason.
@@ -342,7 +331,7 @@ To scrape from another machine, publish the port on a private address of the Doc
 
 If the port is taken, for example by a second `task dev`, the application runs without serving metrics and logs `metrics server not started`. Set `OTEL_EXPORTER_PROMETHEUS_PORT` to give it another. If you publish the port and the host's is taken, Docker refuses to start the container instead: change the host side of the mapping, such as `10.0.0.5:9465:9464`, and the target with it.
 
-The launcher runs exactly one Uvicorn process, because the OpenTelemetry Prometheus exporter does not support several. Do not add workers.
+The application always runs as one Uvicorn process, whatever `WEB_CONCURRENCY` says. Do not add workers: the OpenTelemetry Prometheus exporter does not support several, and each would run every scheduled job again.
 
 ### Logs
 
@@ -361,7 +350,7 @@ processors:
       - replace_pattern(span.attributes["url.query"], "((?:^|&)email=)[^&]*", "$${1}REDACTED")
 ```
 
-Add `transform` to the `processors` of the Collector's traces pipeline. Exception messages and stack traces are exported as they are.
+Add `transform` to the `processors` of the Collector's traces pipeline.
 
 ### Browser telemetry
 
@@ -376,11 +365,7 @@ Logs hold the page's errors: uncaught ones and those React recovers from. Those 
 
 To verify receipt, open the page, watch the browser's network panel for `POST …/v1/traces` after API requests, and find the spans in the backend: a browser request and the backend request it caused share one trace ID.
 
-### Updating telemetry dependencies
-
-The OpenTelemetry Python packages are released together, so update them together, then run `task check` and `task image:check`.
-
-The browser packages are pre-1.0, so any minor release may break them; the same two tasks test them. Keep `@opentelemetry/api` inside their peer range (1.10 today).
+Keep `@opentelemetry/api` inside the range that the browser packages accept (1.10 today): pnpm only warns about a version outside it.
 
 ## Scheduled jobs
 
@@ -422,12 +407,9 @@ def register_jobs(scheduler: Scheduler, app: FastAPI) -> None:
 
 - `trigger`: APScheduler's built-in `"cron"`, `"interval"` or `"date"`. `trigger_args` holds that trigger's own arguments, for example `{"hour": 3}` or `{"minutes": 30}`.
 - `timezone`: the IANA zone the trigger computes run times in. Every job states its own, and the scheduler's own zone is never used for it. A misspelt zone stops startup.
-- `max_instances`: how many runs of the job may overlap. A run that would exceed it is skipped, with a warning.
-- `misfire_grace_time`: how many whole seconds late a run may still start, or `None` for no limit. A later run is skipped and logged as missed.
-- `coalesce`: when several run times were missed, for example because the event loop was busy, `True` runs the job once for all of them and `False` once for each.
+- `max_instances`, `misfire_grace_time` and `coalesce`: whether runs may overlap, how many seconds late one may start, and whether several missed runs become one, as [APScheduler's guide](https://apscheduler.readthedocs.io/en/3.x/userguide.html) explains.
 - `kwargs`: passed to the job. Pass `app.state.session_factory`, and open the job's own session and transaction with `owned_session(session_factory)`: committed on success, rolled back on error, always closed. Never hand a request's session to a job. The job's transaction holds SQLite's write lock from its first statement until it ends; other writes, and reads outside `ReadSessionDep`, wait for it at most five seconds and then fail with "database is locked", so keep the transaction short.
 - Plain `def` jobs run in a worker thread, off the event loop, so synchronous database work is safe. An `async def` job runs on the event loop and must not block it.
-- `add_job` refuses a keyword the job does not take, and a `timezone` inside `trigger_args`.
 
 ### Failures and missed runs
 
@@ -458,7 +440,7 @@ It is read like every other setting (see [Configuration](#configuration)).
 
 Beyond [Required checks](#required-checks), GitHub needs only the lockfile policy applied and Dependabot alerts and security updates turned on, which init does. If it could not, run `gh api repos/<owner>/<repo>/actions/policies --input .github/lockfile-policy.json` from the repository's root for the policy, and `gh api -X PUT repos/<owner>/<repo>/vulnerability-alerts`, then the same for `automated-security-fixes`. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
-GitHub's other security features depend on the repository. A public one has secret scanning, push protection, code scanning and private vulnerability reporting for free; turn on those you want under **Settings → Advanced Security**. A private one has no private vulnerability reporting, and has the others only in an organization on GitHub Team or Enterprise Cloud that pays for GitHub Secret Protection and GitHub Code Security.
+Turn on the other security features you want under **Settings → Advanced Security**. [GitHub's overview](https://docs.github.com/en/code-security/getting-started/github-security-features) says which of them are free for a public repository and which need a paid plan.
 
 `.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand (`workflow_dispatch`). Its `checks` job verifies `.github/workflows/actions.lock` against the workflows and the locked commits, then runs `task setup` and `task check`, and its `image` job lints the Dockerfile with hadolint, then runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. Both jobs keep Playwright's report, with a trace of any retried test, as an artifact for 30 days, and so does `release.yml`. The `image` job runs on pull requests only; on `main`, `release.yml` checks the image it publishes (see [Publishing](#publishing)).
 
