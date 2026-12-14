@@ -406,7 +406,7 @@ The job stays scheduled and runs again at its next time; nothing retries it. A r
 
 When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler starts no more runs and waits up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds (15 by default) for the ones in progress, which can still use the database and the shared client.
 
-An interrupted run is not resumed or retried. An `async def` run still going after that time is cancelled, and the log shows its `CancelledError`. A `def` run logs the same error, but its thread cannot be stopped: under `task dev` it ends with the server process, and in a container it keeps the process alive until it returns or `stop_grace_period` runs out (see [Shutdown budget](#shutdown-budget)).
+An interrupted run is not resumed or retried. An `async def` run still going after that time is cancelled and gets up to one more second to clean up, and the log shows its `CancelledError`. A `def` run logs the same error, but its thread cannot be stopped: under `task dev` it ends with the server process, and in a container it keeps the process alive until it returns or `stop_grace_period` runs out (see [Shutdown budget](#shutdown-budget)).
 
 Keep every run well within the budget; longer work belongs in a separate worker or service.
 
