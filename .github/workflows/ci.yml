@@ -112,6 +112,11 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA"
+          # When two updates finish together, GitHub refuses the second merge for a moment.
+          until out=$(gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA" 2>&1); do
+            echo "$out"
+            [[ $out == *"Base branch was modified"* ]] && (( ++tries < 5 )) || exit 1
+            sleep 10
+          done
           gh workflow run release.yml
           gh workflow run ci.yml
