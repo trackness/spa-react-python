@@ -7,7 +7,6 @@ import httpx2
 import pytest
 
 from app.project import PROJECT_SLUG
-from app.telemetry import PrometheusSettings, metrics_server
 
 
 @pytest.fixture
@@ -79,17 +78,6 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
     assert "http_server_request_duration_seconds_count" in scraped
     resource = otlp_receiver.requests[0].message.resource_spans[0].resource
     assert otlp_receiver.attributes(resource.attributes)["service.name"] == PROJECT_SLUG
-
-
-def test_the_metrics_server_closes_with_the_application():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    url = f"http://127.0.0.1:{port}/metrics"
-    with metrics_server(PrometheusSettings(host="127.0.0.1", port=port)):
-        assert httpx2.get(url).status_code == 200
-    with pytest.raises(httpx2.ConnectError):
-        httpx2.get(url)
 
 
 def test_the_application_runs_without_metrics_when_their_port_is_taken(launcher):

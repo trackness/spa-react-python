@@ -340,7 +340,7 @@ scrape_configs:
 
 To scrape from another machine, publish the port on a private address of the Docker host, by adding a line such as `- "10.0.0.5:9464:9464"` under `ports:` in the application's `compose.yaml`, and use `10.0.0.5:9464` as the target. Every machine that reaches that address can read the metrics. For a Prometheus that runs on the Docker host itself, outside a container, use `127.0.0.1` instead.
 
-If the port is taken, for example by a second `task dev`, the application runs without serving metrics and logs `metrics server not started`. Set `OTEL_EXPORTER_PROMETHEUS_PORT` to give it another.
+If the port is taken, for example by a second `task dev`, the application runs without serving metrics and logs `metrics server not started`. Set `OTEL_EXPORTER_PROMETHEUS_PORT` to give it another. If you publish the port and the host's is taken, Docker refuses to start the container instead: change the host side of the mapping, such as `10.0.0.5:9465:9464`, and the target with it.
 
 The launcher runs exactly one Uvicorn process, because the OpenTelemetry Prometheus exporter does not support several. Do not add workers.
 

@@ -50,8 +50,6 @@ export default async function setup(project: TestProject) {
     PYTHON_DOTENV_DISABLED: "1",
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${project.getProvidedContext().otlpReceiverUrl}/v1/traces`,
     OTEL_BSP_SCHEDULE_DELAY: "100",
-    // Any free port, so that task dev keeps the default one.
-    OTEL_EXPORTER_PROMETHEUS_PORT: "0",
   };
   const cwd = path.resolve(import.meta.dirname, "../../../backend");
   let server: ChildProcess | undefined;

@@ -6,8 +6,7 @@ variables name an endpoint for. This adds what it leaves to the application.
 
 import logging
 import os
-from collections.abc import Generator, MutableMapping
-from contextlib import contextmanager
+from collections.abc import MutableMapping
 
 import httpx2
 import structlog
@@ -82,10 +81,8 @@ class PrometheusSettings(BaseSettings):
     port: int = Field(9464, ge=0, le=65535)
 
 
-@contextmanager
-def metrics_server(settings: PrometheusSettings) -> Generator[None]:
+def start_metrics_server(settings: PrometheusSettings) -> None:
     """Serve metrics on a port of their own, because they need no login."""
-    server = None
     try:
         server, _ = start_http_server(settings.port, settings.host)
         log.info("metrics server started", host=settings.host, port=server.server_port)
@@ -97,12 +94,6 @@ def metrics_server(settings: PrometheusSettings) -> Generator[None]:
             port=settings.port,
             reason=str(error),
         )
-    try:
-        yield
-    finally:
-        if server is not None:
-            server.shutdown()
-            server.server_close()
 
 
 def add_telemetry(

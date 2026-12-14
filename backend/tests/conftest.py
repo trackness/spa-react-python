@@ -57,12 +57,6 @@ def isolated_environment(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_metrics_server(monkeypatch):
-    # Closing it takes half a second, which every TestClient would wait for. Launched processes run it.
-    monkeypatch.setattr("app.main.metrics_server", contextlib.nullcontext)
-
-
-@pytest.fixture(autouse=True)
 def restored_logging():
     # pytest attaches the same capture handlers in every phase, so the list saved
     # during setup is exactly what teardown must keep.
