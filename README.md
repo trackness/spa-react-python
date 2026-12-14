@@ -110,6 +110,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 ## Checks
 
 - `task check` runs every check that needs no Docker. `task --list` describes every task, and any check can run on its own, for example `task frontend:test`.
+- zizmor audits the workflows offline in `task check`, and online in a CI step of its own. To run the online audits locally: `GH_TOKEN=$(gh auth token) task check:workflows`.
 - Browser tests run headless. The contract tests start their own backend on a free port, against a temporary database.
 - `task image:check` builds the production image (`task image:build`) and runs the packaged checks against it through `compose.yaml`:
   - the Playwright `packaged` project: UI and API together, and a nested-route direct link;
@@ -132,7 +133,7 @@ The backend reads its settings from environment variables when it starts. In dev
 | `PORT` | `8000` | The port the server listens on. |
 | `LOG_LEVEL` | `INFO` | The log level, applied to every logger. |
 | `SHUTDOWN_DRAIN_TIMEOUT` | `10` | Seconds to wait for in-flight requests after a stop signal; see [Shutdown budget](#shutdown-budget). |
-| `SHUTDOWN_CLEANUP_TIMEOUT` | `15` | Seconds allowed for application cleanup after in-flight requests drain; see [Shutdown budget](#shutdown-budget). |
+| `SHUTDOWN_CLEANUP_TIMEOUT` | `15` | Seconds that scheduled jobs get to finish after in-flight requests drain; see [Shutdown budget](#shutdown-budget). |
 | `FORWARDED_ALLOW_IPS` | see [Reverse proxy](#reverse-proxy) | The proxies whose forwarded headers are trusted. |
 | `STATIC_DIR` | unset | The directory of the built SPA that FastAPI serves at every path the API does not claim. It stays unset in development, where Vite serves the SPA. |
 
@@ -144,7 +145,7 @@ A change takes effect only when the server starts, so restart `task dev` or recr
 
 ### Shutdown budget
 
-On a stop signal the server stops accepting requests and waits up to `SHUTDOWN_DRAIN_TIMEOUT` seconds for in-flight requests, then gives application cleanup up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds. The budget is their sum, 25 seconds by default; work still running when it is spent may be interrupted. Telemetry not yet exported is sent last.
+On a stop signal the server stops accepting requests and waits up to `SHUTDOWN_DRAIN_TIMEOUT` seconds for in-flight requests, then gives scheduled jobs up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds to finish. The budget is their sum, 25 seconds by default; work still running when it is spent may be interrupted. Telemetry not yet exported is sent last.
 
 `compose.yaml` sets `stop_grace_period: 30s`, which exceeds the default 25-second budget. Docker kills anything still running after 30 seconds. If you raise either timeout so that their sum reaches 30 seconds, raise `stop_grace_period` above it.
 
@@ -207,6 +208,8 @@ Every published image stays in the package under its digest after `latest` moves
 ### Data
 
 The database is `/data/app.db` on the named volume `data`. `docker compose down` keeps the volume; `docker compose down --volumes` deletes it. Compose prefixes the volume's name with the deployment directory's name, so after a rename of that directory the application starts with a new, empty volume. The old one remains, and returns with the old name. To rename for good, back up before and restore after.
+
+SQLite runs in write-ahead-log mode with `synchronous=NORMAL`: the database stays consistent and committed transactions survive a crash of the application, but a committed transaction [might roll back following a power loss or system crash](https://www.sqlite.org/pragma.html#pragma_synchronous).
 
 Run without Compose and without a mount at `/data`, the image keeps the database in an anonymous volume. Removing the container leaves that volume behind (`docker run --rm` and `docker rm --volumes` delete it), but a new container gets a new, empty one, so name a volume to keep the data: `docker run -v <name>:/data …`.
 
@@ -398,7 +401,7 @@ def register_jobs(scheduler: AsyncIOScheduler, app: FastAPI) -> None:
 - An `async def` job can make outbound calls with the shared client, `app.state.http_client`.
 - Open the job's own session with `session_factory.begin()`: committed on success, rolled back on error, always closed. Never hand a request's session to a job. The job's transaction holds SQLite's write lock from its first statement until it ends; other writes, and reads outside `ReadSessionDep`, wait for it at most five seconds and then fail with "database is locked", so keep the transaction short.
 - A trigger's times are in UTC unless it names a `timezone`.
-- `job_defaults` in `backend/app/scheduler/lifespan.py` sets how many seconds late a run may still start. A job that needs another limit passes its own `misfire_grace_time`.
+- A run may start up to 60 seconds late; a later one is skipped. Set `misfire_grace_time` on a job to change that.
 
 ### Failures and missed runs
 
@@ -408,9 +411,9 @@ The job stays scheduled and runs again at its next time; nothing retries it. A r
 
 ### Stopping
 
-When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler starts no more runs and waits up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds (15 by default) for the ones in progress, which can use the database and the shared client until they end.
+When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler starts no more runs and waits up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds (15 by default) for the ones in progress, which can still use the database and the shared client.
 
-An interrupted run is not resumed or retried. An `async def` run still going after that time is cancelled, and the cancellation is logged. A `def` run cannot be cancelled: under `task dev` it ends with the server process, and in a container it keeps the process alive until it returns or `stop_grace_period` runs out (see [Shutdown budget](#shutdown-budget)).
+An interrupted run is not resumed or retried. An `async def` run still going after that time is cancelled, and the log shows its `CancelledError`. A `def` run logs the same error, but its thread cannot be stopped: under `task dev` it ends with the server process, and in a container it keeps the process alive until it returns or `stop_grace_period` runs out (see [Shutdown budget](#shutdown-budget)).
 
 Keep every run well within the budget; longer work belongs in a separate worker or service.
 

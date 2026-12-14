@@ -28,6 +28,6 @@ paths:
 ## Scheduled jobs
 
 - Follow [Adding a job](../../README.md#adding-a-job) and [Stopping](../../README.md#stopping).
-- Add jobs with the scheduler's own `add_job`, in `register_jobs` in `backend/app/scheduler/jobs.py`. Database work goes in a plain `def` job, because the sessions are synchronous and would block the event loop.
+- Add jobs with the scheduler's own `add_job`, in `register_jobs` in `backend/app/scheduler/jobs.py`. Database work goes in a plain `def` job, because the sessions are synchronous and would block the event loop; outbound requests go in an `async def` job.
 - Never create another scheduler or configure a persistent job store.
 - Test jobs live in `backend/tests/scheduler/` and are added with `app.state.scheduler.add_job` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
