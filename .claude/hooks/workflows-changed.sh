@@ -1,6 +1,6 @@
 #!/bin/sh
 # After Claude edits a file under .github/: relock the actions and audit the workflows with zizmor, telling Claude what failed (exit 2).
-file=$(uv run --no-project --python 3.15 python -c 'import json, sys; print(json.load(sys.stdin)["tool_input"].get("file_path", ""))')
+file=$(uv run --project "$CLAUDE_PROJECT_DIR/backend" --no-project python -c 'import json, sys; print(json.load(sys.stdin)["tool_input"].get("file_path", ""))')
 case "$file" in
   "$CLAUDE_PROJECT_DIR"/.github/*) ;;
   *) exit 0 ;;

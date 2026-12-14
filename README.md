@@ -48,7 +48,7 @@ Until init runs, a repository made this way publishes no image: `release.yml` bu
 
 ## What init does
 
-Before writing anything, init refuses to run, and changes nothing, if the working tree is not clean, if `origin` is not a GitHub repository it can read, if a template marker is unpaired or nested, or if the owner and repository break the rules under [Identifiers](#identifiers). It then:
+Before writing anything, init refuses to run, and changes nothing, if the working tree is not clean, if `origin` is not a GitHub repository it can read (over HTTPS or SSH, an SSH host alias included), if a template marker is unpaired or nested, or if the owner and repository break the rules under [Identifiers](#identifiers). It then:
 
 - removes the template layer (see [How the template is laid out](#how-the-template-is-laid-out));
 - replaces the image `ghcr.io/trackness/spa-react-python`, the name `SPA React Python` and the slug `spa-react-python` with the application's own, leaving `trackness/spa-react-python` alone;

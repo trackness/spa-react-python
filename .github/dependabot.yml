@@ -1,11 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: uv
-    directories:
-      - /backend
-      # >>> template
-      - /initializer
-      # <<< template
+    directory: /backend
     schedule:
       interval: weekly
     cooldown:
@@ -14,6 +10,18 @@ updates:
       uv:
         patterns: ["*"]
         update-types: [minor, patch]
+  # >>> template
+  - package-ecosystem: uv
+    directory: /initializer
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      initializer:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  # <<< template
   - package-ecosystem: npm # pnpm's ecosystem value
     directory: /frontend
     schedule:

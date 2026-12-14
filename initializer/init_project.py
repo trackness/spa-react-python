@@ -25,6 +25,8 @@ OCI_COMPONENT = r"[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*"
 SLUG = r"[a-z0-9]+(-[a-z0-9]+)*"
 MAX_LENGTH = 64
 
+GITHUB_HOSTS = ("github.com", "ssh.github.com")
+
 # The canonical template identity; mode selection never reads the directory name or the current remote.
 TEMPLATE_IDENTITY = ("trackness", "spa-react-python")
 
@@ -70,19 +72,32 @@ def _origin_error(url: str) -> InitError:
         f"origin: cannot determine a GitHub owner and repository from {redact(url)!r}. "
         "Set origin to one of https://github.com/<owner>/<repo>, git@github.com:<owner>/<repo>, "
         "ssh://git@github.com/<owner>/<repo> or ssh://git@ssh.github.com:443/<owner>/<repo>, "
-        "for example with `git remote set-url origin <url>`."
+        "for example with `git remote set-url origin <url>`. An SSH host alias for github.com also works."
     )
 
 
+def resolve_host(host: str) -> str:
+    """The host name `ssh -G` reports for an SSH host alias, or host itself when ssh cannot say."""
+    reason, output = attempt(Path.cwd(), ["ssh", "-G", host])
+    if reason is None:
+        for line in output.splitlines():
+            if line.startswith("hostname "):
+                return line.removeprefix("hostname ").strip()
+    return host
+
+
 def parse_origin(url: str) -> tuple[str, str]:
-    """Return the (owner, repo) of a GitHub origin URL, in origin's case."""
+    """Return the (owner, repo) of a GitHub origin URL, in origin's case; an SSH host alias counts when ssh resolves it to GitHub."""
     ssh_user = r"(?:[^@/:]+@)?"
-    host = r"(?i:(?:ssh\.)?github\.com)"
+    # starts with a letter or digit, so ssh never reads it as an option
+    host = r"([A-Za-z0-9][\w.-]*)"
     path = rf"({SEGMENT})/({SEGMENT})/?"
-    if match := re.fullmatch(rf"https://(?i:github\.com)/{path}", url):
+    if match := re.fullmatch(rf"https://(?:[^@/]+@)?(?i:github\.com)/{path}", url):
         owner, repo = match.groups()
     elif match := re.fullmatch(rf"ssh://{ssh_user}{host}(?::\d+)?/{path}", url) or re.fullmatch(rf"{ssh_user}{host}:{path}", url):
-        owner, repo = match.groups()
+        name, owner, repo = match.groups()
+        if name.lower() not in GITHUB_HOSTS and resolve_host(name).lower() not in GITHUB_HOSTS:
+            raise _origin_error(url)
     else:
         raise _origin_error(url)
     repo = repo.removesuffix(".git")
@@ -165,7 +180,7 @@ VISIBILITY = ("public", "private")
 
 
 def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
-    """Run one gh or git step in cwd with stdin closed; return why it failed (None if it did not) and what it printed."""
+    """Run one gh or git step in cwd with stdin closed; return why it failed, credentials in URLs masked (None if it did not) and what it printed."""
     try:
         result = subprocess.run(command, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
     except FileNotFoundError:
@@ -175,7 +190,7 @@ def attempt(cwd: Path, command: Sequence[str]) -> tuple[str | None, str]:
     if result.returncode == 0:
         return None, result.stdout.decode(errors="replace")
     said = (result.stderr if result.stderr.strip() else result.stdout).decode(errors="replace").strip()
-    return said or f"{command[0]} exited with status {result.returncode}", result.stdout.decode(errors="replace")
+    return redact(said or f"{command[0]} exited with status {result.returncode}"), result.stdout.decode(errors="replace")
 
 
 def run_steps(cwd: Path, steps: Sequence[Sequence[str]], *later: str) -> list[str] | None:
