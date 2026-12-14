@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db import owned_session
 from app.main import create_app
 from app.owners.models import Owner
 from app.scheduler import jobs
@@ -28,7 +27,7 @@ def fail() -> None:
 def add_scheduled_owner(
     session_factory: sessionmaker[Session], ran: threading.Event
 ) -> None:
-    with owned_session(session_factory) as session:
+    with session_factory.begin() as session:
         session.add(Owner(name=f"Scheduled {uuid.uuid4()}"))
     ran.set()
 
@@ -196,7 +195,7 @@ def test_an_interval_job_writes_through_its_own_session_off_the_event_loop(
         assert ran.wait(timeout=5)
     assert sessions.begun
     assert sessions.on_event_loop == 0
-    with owned_session(app.state.session_factory) as session:
+    with app.state.session_factory.begin() as session:
         names = session.scalars(select(Owner.name)).all()
     assert names
     assert all(name.startswith("Scheduled ") for name in names)

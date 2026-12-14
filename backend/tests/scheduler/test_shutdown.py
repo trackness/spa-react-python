@@ -8,13 +8,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db import owned_session
 from app.owners.models import Owner
 from app.scheduler.registration import add_job
 
 
 def add_owner(session_factory: sessionmaker[Session], name: str) -> None:
-    with owned_session(session_factory) as session:
+    with session_factory.begin() as session:
         session.add(Owner(name=name))
 
 
@@ -96,7 +95,7 @@ def test_a_run_in_flight_at_shutdown_completes_and_commits_before_the_deadline(
         )
         assert started.wait(timeout=5)
     assert time.monotonic() < app.state.shutdown_deadline
-    with owned_session(app.state.session_factory) as session:
+    with app.state.session_factory.begin() as session:
         assert session.scalars(select(Owner.name)).all() == ["Finished in flight"]
     (stopped,) = [record for record in logs() if record["event"] == "scheduler stopped"]
     assert stopped["level"] == "info"
