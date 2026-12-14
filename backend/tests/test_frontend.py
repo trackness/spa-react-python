@@ -109,3 +109,12 @@ def test_fields_bound_in_an_async_route_reach_the_server(app):
     with TestClient(server) as client:
         assert client.get("/test/bound").status_code == 200
     assert seen == [{"marker": "m1"}]
+
+
+def test_a_mounted_app_that_sends_no_headers_is_accepted(app):
+    async def bare(scope, receive, send):
+        await send({"type": "http.response.start", "status": 204})
+        await send({"type": "http.response.body"})
+
+    app.mount("/bare", bare)
+    assert TestClient(app).get("/bare/x").status_code == 204

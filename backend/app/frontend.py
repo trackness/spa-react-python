@@ -26,6 +26,7 @@ class NoCacheEntryHtml:
 
         async def send_with_no_cache(message: Message) -> None:
             if message["type"] == "http.response.start":
+                message.setdefault("headers", [])
                 headers = MutableHeaders(scope=message)
                 if headers.get("content-type", "").startswith("text/html"):
                     headers["Cache-Control"] = "no-cache"
