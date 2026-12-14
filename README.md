@@ -103,6 +103,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - `task check` runs every check that needs no Docker. `task --list` describes every task, and any check can run on its own, for example `task frontend:test`.
 - zizmor audits the workflows offline in `task check`, and online in a CI step of its own. To run the online audits locally: `GH_TOKEN=$(gh auth token) task check:workflows`.
 - Browser tests run headless. The contract tests start their own backend on a free port, against a temporary database.
+- `task frontend:e2e` runs Playwright's development tests against `task dev`, which it starts unless it is already running, or against the instance that `BASE_URL` names.
 - `task image:check` builds the production image (`task image:build`) and runs the packaged checks against it through `compose.yaml`:
   - the Playwright `packaged` project: UI and API together, and a nested-route direct link;
   - the pytest `packaged` suite: non-root user, metrics only inside the Docker network, stop within the budget, backup and restore.
