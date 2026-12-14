@@ -7,6 +7,7 @@ from app.logging import configure_logging
 from app.owners import routes as owners_routes
 from app.problems import add_problem_details, error_responses
 from app.project import PROJECT_NAME
+from app.runtime_config import get_frontend_telemetry_settings
 from app.runtime_config import router as runtime_config_router
 from app.scheduler.jobs import register_jobs
 from app.scheduler.lifespan import run_scheduler
@@ -24,6 +25,8 @@ def create_app() -> FastAPI:
         generate_unique_id_function=lambda route: route.name,
         responses=error_responses(500),
         dependencies=[
+            # First, so that a bad value stops the start before any job runs.
+            Depends(get_frontend_telemetry_settings, scope="lifespan"),
             Depends(start_metrics_server, scope="lifespan"),
             Depends(instrument_clients, scope="lifespan"),
             # In this order, so that runs finish before what the jobs use closes.
