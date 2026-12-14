@@ -4,5 +4,4 @@ __pycache__/
 .coverage.*
 backend/data/
 node_modules/
-.task/
 .claude/settings.local.json
