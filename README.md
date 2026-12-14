@@ -19,12 +19,13 @@ The repository is the application. The template is layered on top of it in two w
 - `initializer/` (the initializer and its tests) and `LICENSE` are deleted.
 - Marked blocks in other files are removed, markers included. A marker is a whole line holding only a comment prefix (`#` in YAML and Taskfiles, `<!--` and `-->` in Markdown), then `>>> template` to open a block or `<<< template` to close it. Blocks do not nest, and nothing else shares a marker's line. This section of the README is one such block.
 
-## Prerequisites
+## Template prerequisites
 
 - [git](https://git-scm.com/)
 - [Task](https://taskfile.dev/)
 - [uv](https://docs.astral.sh/uv/)
 - The GitHub CLI, [gh](https://cli.github.com/), signed in.
+- [jq](https://jqlang.org/), only for `task template:test`.
 
 ## Path 1: from a clone of the template
 
@@ -58,7 +59,7 @@ Before writing anything, init refuses to run, and changes nothing, if the workin
 - closes the open Dependabot pull requests that touch `initializer/`, and no others, because their directory is gone;
 - commits the result as `feat: initial application` and pushes it with `git push -u origin HEAD`.
 
-When a `gh` or `git` step fails, init says which one and prints the commands that finish the job, then carries on with the steps that do not depend on it. A refusal before writing leaves the tree as it was. A run that fails while writing stops with an error and leaves what it wrote: running init again is then refused because the working tree is not clean, and `git reset --hard && git clean -fd` undoes the partial write.
+When a `gh` or `git` step fails, init says which one and prints the commands that finish the job, then carries on with the steps that do not depend on it. A refusal before writing leaves the tree as it was. A run that fails while writing stops with an error and leaves what it wrote, the `init` task already removed: `git reset --hard && git clean -fd` undoes the partial write, and `task init` can then run again.
 
 ## Identifiers
 
@@ -113,7 +114,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - pnpm asks before a dependency may run build scripts or provide agent skills. This project's answers are in `frontend/pnpm-workspace.yaml`, which declines the agent skills that `@tanstack/react-router` and `@tanstack/router-plugin` offer. When pnpm reports packages awaiting approval after a dependency is added or updated, answer with `pnpm approve` in `frontend/` and commit the file. The same file's `trustPolicy` refuses a release with weaker proof of origin than the package's earlier ones, and its `overrides` replace two vulnerable versions that Hey API pins.
 - `task dev` runs setup first whenever a manifest, lockfile or migration has changed since it last succeeded, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
 - First-page check: open that URL. The page shows the application's name at once, then "API connected". "Connecting to API…" means the request is in flight, and "Couldn’t reach the API" means the browser could not reach FastAPI through Vite's proxy. The status describes browser-to-API connectivity only.
-- Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api` and `/healthz` to the backend's `PORT`, so the browser always uses origin-relative URLs. Vite reads `PORT` from the environment only, not from `backend/.env` (see [Configuration](#configuration)). To run the backend on another port under `task dev`, set `PORT` in the environment (`PORT=8001 task dev`), not in `backend/.env`.
+- Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api/`, `/healthz` and `/runtime-config.js` to the backend's `PORT`, so the browser always uses origin-relative URLs. Vite reads `PORT` from the environment only, not from `backend/.env` (see [Configuration](#configuration)). To run the backend on another port under `task dev`, set `PORT` in the environment (`PORT=8001 task dev`), not in `backend/.env`.
 - Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the [shutdown budget](#shutdown-budget). A second Ctrl-C forces an immediate exit and skips that cleanup.
 
 ## Checks
@@ -392,7 +393,7 @@ The job stays scheduled and runs again at its next time; nothing retries it. Ski
 
 ### Stopping
 
-When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler stops starting runs and waits for the ones in progress until 5 seconds before the cleanup budget ends, that is `SHUTDOWN_CLEANUP_TIMEOUT` − 5 seconds (10 by default). It then shuts down and logs `scheduler stopped`, with `in_flight` set to the runs it gave up on.
+When the server stops, it first drains requests, and the scheduler keeps running meanwhile. Then the scheduler stops starting runs and waits for the ones in progress until 5 seconds before the cleanup budget ends, that is `SHUTDOWN_CLEANUP_TIMEOUT` − 5 seconds (10 by default). It then shuts down and logs `scheduler stopped`: as a warning with `in_flight`, the number of runs it gave up on, if there were any, and otherwise at info without that field.
 
 Execution stops with the application. An interrupted run is not resumed or retried, and nothing is queued durably. An `async def` job still running at that point is cancelled. A `def` job cannot be: its thread carries on after the scheduler has given up, and what happens to it depends on how the process ends:
 
