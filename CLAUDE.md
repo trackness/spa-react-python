@@ -12,7 +12,7 @@
 ## Frontend
 
 - Call the backend only through the generated client: `useQuery(<operation>Options())`, mutations from `<operation>Mutation()` invalidating `<operation>QueryKey()`, never a hand-written `fetch`.
-- A route that preloads data does it in its loader with `context.queryClient.ensureQueryData(<operation>Options())` and reads the same options in its component.
+- A route that preloads data does it in its loader with `context.queryClient.query({ ...<operation>Options(), staleTime: "static" })` and reads it in its component with `useSuspenseQuery(<operation>Options())`.
 - Nontrivial forms use TanStack Form with shadcn's `Field` components, as `frontend/src/test/pets-form.tsx` does. FastAPI stays the authority.
 - A form's `onSubmit` validator is `({ formApi }) => formErrorsFromSchema(formApi, <schema>)`, from `@/lib/problem-errors`, with a generated `z*` schema and any form-only rules composed locally.
 - A form sends its request in `onSubmitAsync`, because only validators can put the server's errors on fields. It returns `null` on success and `formErrorsFromProblem(error, formApi)` on failure. `onSubmit` holds only what follows success, such as navigation.
