@@ -18,7 +18,7 @@ import type { RouterContext } from "@/routes/__root";
 import { PetsForm } from "@/test/pets-form";
 import { renderWithQuery, testQueryClient } from "@/test/render";
 import { initTelemetry, type TelemetryHandle } from "./init";
-import { reportCaughtError } from "./report";
+import { reportCaughtError, reportRecoverableError } from "./report";
 
 type Received = {
   path: string;
@@ -142,6 +142,7 @@ function mount(path: string): () => void {
   const reactRoot = createRoot(container, {
     onCaughtError: reportCaughtError,
     onUncaughtError: reportCaughtError,
+    onRecoverableError: reportRecoverableError,
   });
   reactRoot.render(
     <QueryClientProvider client={queryClient}>
@@ -276,6 +277,34 @@ test("a notFound() thrown by a route component gives no record", async () => {
   await stop();
   expect(logRecords(await received())).toEqual([]);
   expect(errors).not.toHaveBeenCalled();
+});
+
+test("an error React recovers from gives one record of the original error", async () => {
+  handle = initTelemetry(config);
+  vi.spyOn(console, "error");
+  let calls = 0;
+  function FlakyOnce() {
+    calls += 1;
+    if (calls === 1) throw new Error("first render failed");
+    return <p>Recovered</p>;
+  }
+  const container = document.body.appendChild(document.createElement("div"));
+  const reactRoot = createRoot(container, {
+    onCaughtError: reportCaughtError,
+    onUncaughtError: reportCaughtError,
+    onRecoverableError: reportRecoverableError,
+  });
+  reactRoot.render(<FlakyOnce />);
+  await expect.element(page.getByText("Recovered")).toBeVisible();
+  reactRoot.unmount();
+  container.remove();
+  await stop();
+  const records = logRecords(await received());
+  expect(records).toHaveLength(1);
+  expect(attributes(records[0])).toMatchObject({
+    "exception.message": "first render failed",
+  });
+  expect(attributes(records[0])["react.component_stack"]).toBeDefined();
 });
 
 test("a failing receiver leaves the application and the console working", async () => {

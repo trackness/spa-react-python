@@ -12,8 +12,11 @@
 ## Frontend
 
 - Call the backend only through the generated client: `useQuery(<operation>Options())`, mutations from `<operation>Mutation()` invalidating `<operation>QueryKey()`, never a hand-written `fetch`.
-- A route that preloads data does it in its loader with `context.queryClient.ensureQueryData(<operation>Options())` and reads the same options in its component.
-- Nontrivial forms use TanStack Form with shadcn's `Field` components. Validators reuse the generated `z*` schemas, composing form-only rules locally, and `onSubmitAsync` returns `formErrorsFromProblem(error)` from `@/lib/problem-errors` so FastAPI's messages land on their fields. Render the form-level error with `FieldError` as well as each field's errors: it is `state.errorMap.onSubmit` when that is a string, and carries a problem's detail such as a 409's, a validation error that names no field, or the generic message for a failure with no detail (as `frontend/src/test/pets-form.tsx` does). FastAPI stays the authority.
+- A route that preloads data does it in its loader with `context.queryClient.query({ ...<operation>Options(), staleTime: "static" })` and reads it in its component with `useSuspenseQuery(<operation>Options())`.
+- Nontrivial forms use TanStack Form with shadcn's `Field` components, as `frontend/src/test/pets-form.tsx` does. FastAPI stays the authority.
+- A form's `onSubmit` validator is `({ formApi }) => formErrorsFromSchema(formApi, <schema>)`, from `@/lib/problem-errors`, with a generated `z*` schema and any form-only rules composed locally.
+- A form sends its request in `onSubmitAsync`, because only validators can put the server's errors on fields. It returns `null` on success and `formErrorsFromProblem(error, formApi)` on failure. `onSubmit` holds only what follows success, such as navigation.
+- Render each field's errors and the form-level error with `FieldError`. The form-level error is `state.errorMap.onSubmit` when that is a string: a problem's detail such as a 409's, an error on a field the form does not render, or the generic message.
 - Any route that reads URL search parameters validates them with a Zod schema through the route's `validateSearch`.
 - Add shadcn components with `pnpm dlx shadcn@latest add <name>` in `frontend/`, then run `task format`.
 - Test placement: `*.test.ts` run in Node, `*.test.tsx` in Chromium, `*.contract.test.tsx` against the real backend, and Playwright tests in `frontend/e2e/`. Nothing under `src/routes/` is a test, because every file there becomes a route.
@@ -38,7 +41,7 @@
 
 - Log with structlog and keyword fields (`log.info("owner created", owner_id=owner.id)`); fields become OTLP attributes. Bind request-scoped fields with `structlog.contextvars.bind_contextvars`; they are cleared at the start of every request.
 - Never log credentials, tokens, cookies or form values. A new sensitive query parameter goes into both `SENSITIVE_QUERY_PARAMETERS` lists, in `backend/app/logging.py` and `frontend/src/telemetry/redact.ts`.
-- Errors caught by React or router boundaries are reported by `reportCaughtError`; error components must not report or log them again.
+- Errors caught by React or router boundaries, and errors React recovers from, are reported by `frontend/src/telemetry/report.ts`; error components must not report or log them again.
 - Add no frontend metrics SDK, metric exporter or web-vitals instrumentation.
 
 ## Scheduled jobs

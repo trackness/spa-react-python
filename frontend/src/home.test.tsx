@@ -46,3 +46,9 @@ test("shows the failure when the API cannot be reached", async () => {
     .element(page.getByRole("status"))
     .toHaveTextContent("Couldn’t reach the API");
 });
+
+test("the application's router restores scroll positions", () => {
+  expect(createAppRouter(testQueryClient()).options.scrollRestoration).toBe(
+    true,
+  );
+});

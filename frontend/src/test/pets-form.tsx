@@ -7,7 +7,10 @@ import { zOwnerCreate } from "@/client/zod.gen";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { formErrorsFromProblem } from "@/lib/problem-errors";
+import {
+  formErrorsFromProblem,
+  formErrorsFromSchema,
+} from "@/lib/problem-errors";
 
 export function PetsForm({
   clientValidation,
@@ -24,13 +27,15 @@ export function PetsForm({
   const form = useForm({
     defaultValues,
     validators: {
-      onSubmit: clientValidation ? zOwnerCreate : undefined,
-      onSubmitAsync: async ({ value }) => {
+      onSubmit: clientValidation
+        ? ({ formApi }) => formErrorsFromSchema(formApi, zOwnerCreate)
+        : undefined,
+      onSubmitAsync: async ({ value, formApi }) => {
         try {
           await createOwner.mutateAsync({ body: value });
           return null;
         } catch (error) {
-          return formErrorsFromProblem(error);
+          return formErrorsFromProblem(error, formApi);
         }
       },
     },
@@ -72,7 +77,6 @@ export function PetsForm({
       </form.Field>
       <form.Subscribe selector={(state) => state.errorMap.onSubmit}>
         {(error) =>
-          // The schema's issues land here too, keyed by field; only the form's own message is a string.
           typeof error === "string" && (
             <FieldError errors={[{ message: error }]} />
           )

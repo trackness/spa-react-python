@@ -41,7 +41,8 @@ const slow = createRoute({
 const flaky = createRoute({
   getParentRoute: () => root,
   path: "/flaky",
-  loader: ({ context }) => context.queryClient.ensureQueryData(flakyQuery),
+  loader: ({ context }) =>
+    context.queryClient.query({ ...flakyQuery, staleTime: "static" }),
   component: Flaky,
 });
 const flakyWithoutLoader = createRoute({
