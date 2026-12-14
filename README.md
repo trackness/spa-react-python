@@ -21,7 +21,7 @@ The repository is the application. The template is layered on top of it in two w
 
 ## Template prerequisites
 
-- [git](https://git-scm.com/)
+- [git](https://git-scm.com/), with your `user.name` and `user.email` set.
 - [Task](https://taskfile.dev/) 3.47 or later, the first that asks for missing values.
 - [uv](https://docs.astral.sh/uv/)
 - The GitHub CLI, [gh](https://cli.github.com/), signed in with `gh auth login`.
