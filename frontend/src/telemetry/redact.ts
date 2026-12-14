@@ -1,4 +1,4 @@
-// The same names and rule as the backend's app.logging.
+// The same names as the backend's app.logging.
 export const SENSITIVE_QUERY_PARAMETERS: ReadonlySet<string> = new Set([
   "code",
   "state",
@@ -17,27 +17,11 @@ export const SENSITIVE_QUERY_PARAMETERS: ReadonlySet<string> = new Set([
   "sig",
 ]);
 
-function sensitive(key: string): boolean {
-  try {
-    return SENSITIVE_QUERY_PARAMETERS.has(
-      decodeURIComponent(key.replaceAll("+", " ")),
-    );
-  } catch {
-    return false; // app.logging's unquote_plus keeps a malformed escape, so it never matches either
-  }
-}
-
 export function redactUrl(url: string): string {
-  const start = url.indexOf("?") + 1;
-  if (start === 0) return url;
-  const query = url
-    .slice(start)
-    .split("&")
-    .map((part) => {
-      const separator = part.indexOf("=");
-      return separator !== -1 && sensitive(part.slice(0, separator))
-        ? `${part.slice(0, separator)}=REDACTED`
-        : part;
-    });
-  return url.slice(0, start) + query.join("&");
+  const redacted = new URL(url);
+  for (const name of SENSITIVE_QUERY_PARAMETERS) {
+    if (redacted.searchParams.has(name))
+      redacted.searchParams.set(name, "REDACTED");
+  }
+  return redacted.href;
 }
