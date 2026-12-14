@@ -116,7 +116,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 
 ## Configuration
 
-The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`; a variable set in the environment wins over the file. Every `task` command loads the file. If you start `uvicorn` by hand, the application still loads it, but too late for [Uvicorn's own settings](https://uvicorn.dev/settings/), the `UVICORN_*` variables and `FORWARDED_ALLOW_IPS`.
+The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`; a variable set in the environment wins over the file. `task dev` loads the file. If you start `uvicorn` by hand, the application still loads it, but too late for [Uvicorn's own settings](https://uvicorn.dev/settings/), the `UVICORN_*` variables and `FORWARDED_ALLOW_IPS`.
 
 An invalid value in this table stops startup with an error, except in `FORWARDED_ALLOW_IPS`, which is not checked. So does an empty one, except in Uvicorn's settings: an empty `UVICORN_*` variable counts as unset, and for `FORWARDED_ALLOW_IPS` see [Reverse proxy](#reverse-proxy). In the container an empty `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` means no limit, so a request that hangs keeps it running until Docker kills it. Compose refuses a `UVICORN_PORT` above 65535, but the server does not: started with `docker run`, it runs and cannot be reached.
 
