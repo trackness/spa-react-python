@@ -1,3 +1,5 @@
+import time
+
 import httpx2
 
 LOG_KEYS = {"event", "level", "logger", "timestamp"}
@@ -29,4 +31,8 @@ def test_invalid_setting_stops_the_launcher_before_serving(run_module):
 def test_one_process_serves_whatever_web_concurrency_says(launcher):
     # Every extra process would start its own scheduler and run every job again.
     launched = launcher(WEB_CONCURRENCY="2")
-    assert not [r for r in launched.stop() if "parent process" in r["event"]]
+    # The launcher returns once the first process answers; a second one starts
+    # within 0.2 s of it, 1 s of margin on a loaded machine.
+    time.sleep(1)
+    started = [r for r in launched.stop() if r["event"] == "scheduler started"]
+    assert len(started) == 1
