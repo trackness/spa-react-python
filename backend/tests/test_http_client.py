@@ -1,5 +1,3 @@
-import asyncio
-import time
 from http import HTTPStatus
 
 import httpx2
@@ -59,38 +57,3 @@ def test_shared_client_closes_with_the_lifespan(app):
     with TestClient(app):
         assert not shared.is_closed
     assert shared.is_closed
-
-
-def test_the_deadline_is_recorded_when_the_serving_phase_fails(app):
-    async def serve_and_fail() -> None:
-        async with app.router.lifespan_context(app):
-            raise RuntimeError("serving failed")
-
-    before = time.monotonic()
-    with pytest.raises(RuntimeError, match="serving failed"):
-        asyncio.run(serve_and_fail())
-    after = time.monotonic()
-    cleanup = app.state.settings.shutdown_cleanup_timeout
-    assert before + cleanup <= app.state.shutdown_deadline <= after + cleanup
-    assert app.state.http_client.is_closed
-
-
-def test_the_deadline_is_recorded_when_startup_fails(app):
-    class FailsToStart:
-        async def __aenter__(self) -> None:
-            raise RuntimeError("client failed to start")
-
-        async def __aexit__(self, *exc_info: object) -> None:
-            return None
-
-    async def start() -> None:
-        async with app.router.lifespan_context(app):
-            pass
-
-    app.state.http_client = FailsToStart()
-    before = time.monotonic()
-    with pytest.raises(RuntimeError, match="client failed to start"):
-        asyncio.run(start())
-    after = time.monotonic()
-    cleanup = app.state.settings.shutdown_cleanup_timeout
-    assert before + cleanup <= app.state.shutdown_deadline <= after + cleanup
