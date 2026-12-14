@@ -15,7 +15,7 @@ tasks:
       - pnpm run dev || { status=$?; test $status -eq 130 || exit $status; }
 
   lint:
-    desc: Lint the frontend with ESLint's type-aware, React Hooks and TanStack Query rules
+    desc: Lint the frontend with ESLint's type-aware, React Hooks, TanStack Query and TanStack Router rules
     cmds:
       - pnpm run lint
 
@@ -40,7 +40,7 @@ tasks:
       - pnpm run test
 
   e2e:
-    desc: Run the dev-server Playwright tests against BASE_URL (default http://localhost:5173; start task dev first)
+    desc: Run the dev-server Playwright tests against BASE_URL (default http://localhost:5173, or FRONTEND_PORT's port; start task dev first)
     cmds:
       - pnpm run e2e --project dev
 

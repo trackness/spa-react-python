@@ -17,3 +17,4 @@ frontend/coverage
 frontend/.tanstack
 frontend/.vitest
 frontend/test-results
+frontend/playwright-report
