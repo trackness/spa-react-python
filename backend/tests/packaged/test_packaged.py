@@ -26,6 +26,25 @@ def test_the_application_and_its_migrations_run_as_the_dedicated_user(compose):
     )
 
 
+def test_metrics_are_served_only_inside_the_docker_network(compose, inspect):
+    browser = api("GET", "/metrics", headers={"Accept": "text/html"})
+    assert "# TYPE" not in browser.text
+    assert api("GET", "/metrics").status_code == 404
+    assert '"9464/tcp"' not in inspect("{{json .NetworkSettings.Ports}}")
+    # Another container on the same network, as Prometheus would be.
+    scraped = compose(
+        "run",
+        "--rm",
+        "--no-deps",
+        "-T",
+        "app",
+        "python",
+        "-c",
+        "import urllib.request; print(urllib.request.urlopen('http://app:9464/metrics', timeout=5).read().decode())",
+    )
+    assert "# TYPE http_server_request_duration_seconds histogram" in scraped
+
+
 def test_an_intentional_stop_finishes_within_the_shutdown_budget(
     compose, inspect, restore_stack
 ):

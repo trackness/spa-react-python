@@ -40,6 +40,8 @@ COPY --link backend/migrations /app/migrations
 COPY --link --from=frontend /frontend/dist /app/static
 COPY --link THIRD-PARTY-NOTICES /app/
 ENV PATH=/app/.venv/bin:$PATH DATABASE_PATH=/data/app.db HOST=0.0.0.0 STATIC_DIR=/app/static
+# Metrics, on port 9464, are for the container's own networks. EXPOSE leaves the port out, because `docker run -P` publishes what it lists.
+ENV OTEL_EXPORTER_PROMETHEUS_HOST=0.0.0.0
 WORKDIR /app
 USER 10001:10001
 EXPOSE 8000

@@ -1,3 +1,4 @@
+import json
 import socket
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -6,6 +7,7 @@ import httpx2
 import pytest
 
 from app.project import PROJECT_SLUG
+from app.telemetry import PrometheusSettings, metrics_server
 
 
 @pytest.fixture
@@ -22,7 +24,13 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
             f"{launched.url}/api/test/{path}",
             headers={"url": f"{launched.url}/healthz?Signature=SENTINEL"},
         )
-    scraped = httpx2.get(f"{launched.url}/metrics", follow_redirects=True).text
+    (started,) = [
+        line
+        for line in map(json.loads, launched.log.read_text().splitlines())
+        if line["event"] == "metrics server started"
+    ]
+    scraped = httpx2.get(f"http://localhost:{started['port']}/metrics").text
+    assert httpx2.get(f"{launched.url}/metrics").status_code == 404
     stdout = launched.stop()
 
     spans = {span.name: span for span in otlp_receiver.spans()}
@@ -38,7 +46,6 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
     outbound = otlp_receiver.attributes(spans["GET"].attributes)
     assert spans["GET"].trace_id == spans["GET /api/test/outbound"].trace_id
     assert str(outbound["url.full"]).endswith("/healthz?Signature=REDACTED")
-    assert not any("metrics" in name for name in spans)
 
     logs = {
         record.body.string_value: record for _, record in otlp_receiver.log_records()
@@ -72,6 +79,30 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
     assert "http_server_request_duration_seconds_count" in scraped
     resource = otlp_receiver.requests[0].message.resource_spans[0].resource
     assert otlp_receiver.attributes(resource.attributes)["service.name"] == PROJECT_SLUG
+
+
+def test_the_metrics_server_closes_with_the_application():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    url = f"http://127.0.0.1:{port}/metrics"
+    with metrics_server(PrometheusSettings(host="127.0.0.1", port=port)):
+        assert httpx2.get(url).status_code == 200
+    with pytest.raises(httpx2.ConnectError):
+        httpx2.get(url)
+
+
+def test_the_application_runs_without_metrics_when_their_port_is_taken(launcher):
+    with socket.create_server(("127.0.0.1", 0)) as taken:
+        port = taken.getsockname()[1]
+        # It returns once the application answers.
+        launched = launcher(
+            OTEL_EXPORTER_PROMETHEUS_HOST="127.0.0.1",
+            OTEL_EXPORTER_PROMETHEUS_PORT=str(port),
+        )
+        stdout = launched.stop()
+    (warning,) = [line for line in stdout if line["level"] == "warning"]
+    assert (warning["event"], warning["port"]) == ("metrics server not started", port)
 
 
 def test_without_a_destination_log_lines_still_carry_their_trace(telemetry_app):

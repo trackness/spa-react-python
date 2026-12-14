@@ -50,8 +50,16 @@ def isolated_environment(monkeypatch):
         name for name in os.environ if name.startswith(("OTEL_", "FRONTEND_OTEL_"))
     ]:
         monkeypatch.delenv(name)
+    # Any free port, so that no test needs the default one.
+    monkeypatch.setenv("OTEL_EXPORTER_PROMETHEUS_PORT", "0")
     for name in [name for name in os.environ if name.startswith("SCHEDULER_")]:
         monkeypatch.delenv(name)
+
+
+@pytest.fixture(autouse=True)
+def no_metrics_server(monkeypatch):
+    # Closing it takes half a second, which every TestClient would wait for. Launched processes run it.
+    monkeypatch.setattr("app.main.metrics_server", contextlib.nullcontext)
 
 
 @pytest.fixture(autouse=True)

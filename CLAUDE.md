@@ -23,11 +23,11 @@
   - the packaged checks: `backend/tests/packaged/`, `frontend/e2e/packaged/` and the `image:` tasks
 - A backend path family that a browser may navigate to, as `/api/` is, belongs in `RESERVED_PREFIXES` in `backend/app/frontend.py`, so unknown paths under it return the API's 404 instead of the SPA.
 - The image writes only to `/data` and temporary files.
-- The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image, or at or under `/metrics`, where it serves Prometheus metrics (see [Deployment](README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows FastAPI's answer in the image.
+- The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image (see [Deployment](README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows the API documentation in the image.
 
 ## Telemetry
 
-- `backend/app/telemetry.py` follows [FastAPI's documented setup](https://fastapi.tiangolo.com/advanced/opentelemetry/). The libraries read the `OTEL_*` variables: add no setting or exporter of our own.
+- `backend/app/telemetry.py` follows [FastAPI's documented setup](https://fastapi.tiangolo.com/advanced/opentelemetry/). The libraries read the `OTEL_*` variables, except the two in `PrometheusSettings`: add no other setting or exporter of our own.
 - Log with structlog and keyword fields (`log.info("owner created", owner_id=owner.id)`); fields become OTLP attributes. Pass plain values, because OpenTelemetry logs a warning for a `UUID` or a `date`. A field named like a `logging.LogRecord` attribute, such as `name`, is logged as `name_`.
 - Bind request-scoped fields with `structlog.contextvars.bind_contextvars`; every request starts with none.
 - Never log credentials, tokens, cookies or form values. A new sensitive query parameter goes into both `SENSITIVE_QUERY_PARAMETERS` lists, in `backend/app/logging.py` and `frontend/src/telemetry/redact.ts`.

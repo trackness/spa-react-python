@@ -6,7 +6,8 @@ variables name an endpoint for. This adds what it leaves to the application.
 
 import logging
 import os
-from collections.abc import MutableMapping
+from collections.abc import Generator, MutableMapping
+from contextlib import contextmanager
 
 import httpx2
 import structlog
@@ -27,12 +28,16 @@ from opentelemetry.sdk.logs import (
 )
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.trace import Span, SpanProcessor, TracerProvider
-from prometheus_client import make_asgi_app
+from prometheus_client import start_http_server
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Engine
 
 from app.logging import redact_query, redact_url
 from app.problems import skip_logged_exception
 from app.project import PROJECT_SLUG
+
+log = structlog.get_logger(__name__)
 
 URL_ATTRIBUTES = {
     "url.query": redact_query,
@@ -68,6 +73,38 @@ class BoundFields(LogRecordProcessor):
         return True
 
 
+class PrometheusSettings(BaseSettings):
+    """OpenTelemetry's variables for the address metrics are served on, which PrometheusMetricReader leaves to its caller."""
+
+    model_config = SettingsConfigDict(env_prefix="OTEL_EXPORTER_PROMETHEUS_")
+
+    host: str = Field("localhost", min_length=1)
+    port: int = Field(9464, ge=0, le=65535)
+
+
+@contextmanager
+def metrics_server(settings: PrometheusSettings) -> Generator[None]:
+    """Serve metrics on a port of their own, because they need no login."""
+    server = None
+    try:
+        server, _ = start_http_server(settings.port, settings.host)
+        log.info("metrics server started", host=settings.host, port=server.server_port)
+    except OSError as error:
+        # The application works without it, for example as a second copy on one machine.
+        log.warning(
+            "metrics server not started",
+            host=settings.host,
+            port=settings.port,
+            reason=str(error),
+        )
+    try:
+        yield
+    finally:
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+
+
 def add_telemetry(
     app: FastAPI, engines: list[Engine], http_client: httpx2.AsyncClient
 ) -> None:
@@ -87,7 +124,6 @@ def add_telemetry(
     tracer_provider.add_span_processor(UrlRedactor())
     trace.set_tracer_provider(tracer_provider)
     metrics.set_meter_provider(MeterProvider(metric_readers=[PrometheusMetricReader()]))
-    app.mount("/metrics", make_asgi_app())
 
     logger_provider = LoggerProvider()
     logger_provider.add_log_record_processor(BoundFields())

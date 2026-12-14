@@ -8,7 +8,7 @@ A template for a React single-page application and a FastAPI backend, served fro
 - **Backend:** a FastAPI application with settings, structured logging, one launcher, Problem Details errors, SQLite through SQLAlchemy and Alembic, an `owners` example, a shared outbound client and `GET /healthz`.
 - **Frontend:** a React SPA that talks to FastAPI only through a client generated from the backend's OpenAPI schema, with type, lint, format, unit, browser and contract checks, and `task dev` for local development.
 - **Production image and Compose deployment:** one non-root container image that serves the SPA and the API from one origin, migrates its SQLite database on a named volume before serving, recovers on its own, stops within its budget and can be backed up and restored. `compose.yaml` runs it from a download, and `task image:check` checks the image itself.
-- **Observability:** Prometheus metrics at `/metrics`, and traces, metrics and logs exported to your own OpenTelemetry backend once the standard `OTEL_*` variables name it. Every log line written during a request carries its trace, and authentication parameters in URLs never reach logs or telemetry. The browser sends its own logs and traces to a destination configured at run time.
+- **Observability:** Prometheus metrics on a port of their own, which is not published, and traces, metrics and logs exported to your own OpenTelemetry backend once the standard `OTEL_*` variables name it. Every log line written during a request carries its trace, and authentication parameters in URLs never reach logs or telemetry. The browser sends its own logs and traces to a destination configured at run time.
 - **Scheduled jobs:** an APScheduler `AsyncIOScheduler` inside the single Uvicorn process, started and stopped by the lifespan. Every job is registered through one helper that requires an explicit timezone, overlap, missed-run and coalescing policy, and job failures land in the structured logs.
 - **CI, release and dependency automation:** GitHub Actions checks every change, and the image, on Linux on amd64. Each merge to `main` publishes the tested image as `ghcr.io/<owner>/<repo>:latest` with provenance and an SPDX SBOM, and Dependabot's updates merge themselves only after every check passes.
 
@@ -124,7 +124,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - `task frontend:e2e` runs the Playwright `dev` project against a running instance at `BASE_URL`, by default `task dev` at `http://localhost:5173`, or at `FRONTEND_PORT` when that is set, so start `task dev` first.
 - `task image:check` builds the production image (`task image:build`) and runs the packaged checks against it through `compose.yaml`:
   - the Playwright `packaged` project: UI and API together, and a nested-route direct link;
-  - the pytest `packaged` suite: non-root user, stop within the budget, backup and restore.
+  - the pytest `packaged` suite: non-root user, metrics only inside the Docker network, stop within the budget, backup and restore.
 
   It publishes the application on a free port, and removes its containers and volume afterwards. `CHECK_IMAGE=<image> task image:check` checks an existing image instead of building one.
 - `task format` applies Ruff and Prettier.
@@ -150,7 +150,7 @@ The backend reads its settings from environment variables when it starts. In dev
 
 Each feature keeps its own prefixed settings, described in its own section.
 
-The production image sets `DATABASE_PATH=/data/app.db`, `HOST=0.0.0.0` and `STATIC_DIR=/app/static`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. `PORT` also moves the port the application listens on inside the container, and `compose.yaml` publishes it on host port `HOST_PORT`, 8000 unless set.
+The production image sets `DATABASE_PATH=/data/app.db`, `HOST=0.0.0.0`, `STATIC_DIR=/app/static` and `OTEL_EXPORTER_PROMETHEUS_HOST=0.0.0.0`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. `PORT` also moves the port the application listens on inside the container, and `compose.yaml` publishes it on host port `HOST_PORT`, 8000 unless set.
 
 A change takes effect only when the server starts, so restart the launcher (`task backend:dev`, or `python -m app.launcher` in `backend/`) or recreate the container (`docker compose up -d`). Hot reload restarts application code, not server configuration.
 
@@ -198,7 +198,7 @@ An outbound call that fails, and that the application lets propagate, returns 50
 
 The application ships as one image, `ghcr.io/trackness/spa-react-python:latest`, run by one Compose service, `app`, on one Docker host. Reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
 
-On the published port, FastAPI answers the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, with a 404 for unknown paths there. It also answers `/healthz`, `/runtime-config.js`, `/metrics` and the paths under it (see [Metrics](#metrics)), and `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation. Every other path goes to the SPA.
+On the published port, FastAPI answers the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, with a 404 for unknown paths there. It also answers `/healthz`, `/runtime-config.js`, and `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation. Every other path goes to the SPA. [Metrics](#metrics) are on a second port, 9464, which needs no login and which `compose.yaml` does not publish.
 
 ### Running it
 
@@ -284,7 +284,7 @@ Package visibility is a one-time setting. Public Container registry packages can
 
 ## Telemetry
 
-The backend uses [FastAPI's own OpenTelemetry support](https://fastapi.tiangolo.com/advanced/opentelemetry/), and `backend/app/telemetry.py` adds database queries, outbound requests, logs and Prometheus metrics to it. It needs no configuration: until a variable names a destination, nothing is sent anywhere, the log goes to stdout and Prometheus can scrape `/metrics`.
+The backend uses [FastAPI's own OpenTelemetry support](https://fastapi.tiangolo.com/advanced/opentelemetry/), and `backend/app/telemetry.py` adds database queries, outbound requests, logs and Prometheus metrics to it. It needs no configuration: until a variable names a destination, nothing is sent anywhere, the log goes to stdout and Prometheus can scrape [the metrics port](#metrics).
 
 To export traces, metrics and logs, point the application at an OpenTelemetry Collector or any backend that accepts OTLP over HTTP:
 
@@ -301,18 +301,46 @@ These are OpenTelemetry's standard variables, read by its libraries: see its [ex
 | `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | `otlp` | `none` stops the export of that signal. Use no other value. |
 | `OTEL_SERVICE_NAME` | `spa-react-python` | The backend's service name; the browser's is the same with `-web` added, so a trace shows which side each span ran on. A `service.name` in `OTEL_RESOURCE_ATTRIBUTES` works too. |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | `3` | Seconds one export may take. A Collector that is down, or accepts connections and never answers, delays a stop by several times this. If that outlasts `stop_grace_period`, Docker kills the container, and only unsent telemetry is lost. |
+| `OTEL_EXPORTER_PROMETHEUS_HOST`, `OTEL_EXPORTER_PROMETHEUS_PORT` | `localhost`, `9464` | The address [Prometheus metrics](#metrics) are served on. The image sets the host to `0.0.0.0`. |
 | `OTEL_SEMCONV_STABILITY_OPT_IN` | `http,database` | Gives spans OpenTelemetry's current attribute names, such as `db.query.text`. |
 
-**Do not set `OTEL_METRICS_EXPORTER=prometheus`.** `/metrics` is always on and needs no variable. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, any value but `otlp` or `none` stops the export of traces and logs as well. So does a protocol other than `http/protobuf`, or an endpoint without `http://` or `https://`. The application starts all the same and logs `FastAPI automatic telemetry configuration failed` with the reason.
+**Do not set `OTEL_METRICS_EXPORTER=prometheus`.** The [metrics port](#metrics) is always on and needs no variable. With `OTEL_EXPORTER_OTLP_ENDPOINT` set, any value but `otlp` or `none` stops the export of traces and logs as well. So does a protocol other than `http/protobuf`, or an endpoint without `http://` or `https://`. The application starts all the same and logs `FastAPI automatic telemetry configuration failed` with the reason.
 
-To verify, request `/healthz`, copy `otelTraceID` from its line in `docker compose logs app`, and search for that trace in your backend. Requests to `/metrics` are left out of traces and request metrics.
+To verify, request `/healthz`, copy `otelTraceID` from its line in `docker compose logs app`, and search for that trace in your backend.
 
 ### Metrics
 
 Prometheus can get the same metrics by either route. Choose one, or every series arrives twice:
 
-- Scrape: add `<host>:<HOST_PORT>` as a target. Prometheus's default path, `/metrics`, redirects to `/metrics/`, and Prometheus follows it. `/metrics` needs no login, so do not route it through a public reverse proxy; see [Running it](#running-it) to publish the port locally only.
+- Scrape: the application serves metrics at `http://localhost:9464/metrics`, and in a container on port 9464 for the other containers on its networks. They need no login, so never route them through a public reverse proxy.
 - Push: export to a Collector, or straight to Prometheus started with [`--web.enable-otlp-receiver`](https://prometheus.io/docs/guides/opentelemetry/) by setting `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://<prometheus>:9090/api/v1/otlp/v1/metrics`. Metrics are pushed every 60 seconds.
+
+To scrape from a Prometheus container on the same Docker host, put it on the application's network. Compose names the network and the container after the deployment directory, here `my-app`:
+
+```yaml
+# Prometheus's compose.yaml
+services:
+  prometheus:
+    image: prom/prometheus
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [my-app_default]
+networks:
+  my-app_default:
+    external: true
+```
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: my-app
+    static_configs:
+      - targets: ["my-app-app-1:9464"]
+```
+
+To scrape from another machine, publish the port on a private address of the Docker host, by adding a line such as `- "10.0.0.5:9464:9464"` under `ports:` in the application's `compose.yaml`, and use `10.0.0.5:9464` as the target. Every machine that reaches that address can read the metrics. For a Prometheus that runs on the Docker host itself, outside a container, use `127.0.0.1` instead.
+
+If the port is taken, for example by a second `task dev`, the application runs without serving metrics and logs `metrics server not started`. Set `OTEL_EXPORTER_PROMETHEUS_PORT` to give it another.
 
 The launcher runs exactly one Uvicorn process, because the OpenTelemetry Prometheus exporter does not support several. Do not add workers.
 

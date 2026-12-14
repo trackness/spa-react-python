@@ -19,7 +19,7 @@ from app.runtime_config import router as runtime_config_router
 from app.scheduler.lifespan import scheduler_lifespan
 from app.scheduler.settings import SchedulerSettings
 from app.settings import Settings, get_settings
-from app.telemetry import add_telemetry
+from app.telemetry import PrometheusSettings, add_telemetry, metrics_server
 
 
 @asynccontextmanager
@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     async with AsyncExitStack() as stack:
         # Opened before the first entry, so a failed startup records the deadline too.
         try:
+            stack.enter_context(metrics_server(app.state.prometheus_settings))
             await stack.enter_async_context(app.state.http_client)
             await stack.enter_async_context(scheduler_lifespan(app))
             yield
@@ -52,11 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         generate_unique_id_function=lambda route: route.name,
         responses=error_responses(500),
         lifespan=lifespan,
-        telemetry={
-            "auto_configure": True,
-            # Scrapes would bury the requests people make.
-            "exclude": lambda scope: scope["path"].startswith("/metrics"),
-        },
+        telemetry={"auto_configure": True},
     )
     app.state.settings = settings
     app.state.scheduler_settings = SchedulerSettings()
@@ -65,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.read_engine = read_engine
     app.state.read_session_factory = read_session_factory
     app.state.http_client = http_client
+    app.state.prometheus_settings = PrometheusSettings()
     app.state.frontend_telemetry_settings = FrontendTelemetrySettings()
     add_telemetry(app, [engine, read_engine], http_client)
     add_problem_details(app)
