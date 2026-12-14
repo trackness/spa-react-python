@@ -25,6 +25,7 @@ def main() -> None:
                 closing(sqlite3.connect(snapshot)) as target,
             ):
                 source.backup(target)
+                # A damaged database copies without an error.
                 checked = target.execute("PRAGMA integrity_check").fetchall()
         except sqlite3.Error:
             logger.exception("backup failed")

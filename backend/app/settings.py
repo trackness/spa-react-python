@@ -10,6 +10,7 @@ ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
 class Settings(BaseSettings):
+    # Ignored, an empty HOST would leave a container healthy but unreachable.
     model_config = SettingsConfigDict(env_ignore_empty=False)
 
     database_path: Path = Path("data/app.db")

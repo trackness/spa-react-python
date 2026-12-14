@@ -47,6 +47,7 @@ def create_engine_for(settings: Settings) -> Engine:
 
 
 def create_read_engine_for(settings: Settings) -> Engine:
+    # In the write engine's pool, reads would queue behind waiting writers.
     engine = create_engine(
         f"sqlite:///{settings.database_path}",
         connect_args={"autocommit": False},

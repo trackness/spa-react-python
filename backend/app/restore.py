@@ -42,6 +42,7 @@ def main() -> None:
                     raise reject("missing SQLite header")
             try:
                 with closing(sqlite3.connect(staged)) as db:
+                    # A damaged snapshot opens without an error.
                     checked = db.execute("PRAGMA integrity_check").fetchall()
                     (page_count,) = db.execute("PRAGMA page_count").fetchone()
                     (page_size,) = db.execute("PRAGMA page_size").fetchone()

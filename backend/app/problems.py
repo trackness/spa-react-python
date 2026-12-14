@@ -12,6 +12,7 @@ from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import models_json_schema
 from starlette.exceptions import HTTPException
 
+# FastAPI, Starlette and pydantic have no RFC 9457 support.
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 _DEFS = "#/$defs/"
 # RFC 9110 section 15 names each status class; an unregistered code takes its class name.

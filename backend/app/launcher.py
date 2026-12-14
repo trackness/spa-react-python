@@ -18,6 +18,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     # An invalid setting stops the process here, before Uvicorn starts.
     settings = get_settings()
     configure_logging(settings.log_level)
+    # The uvicorn command would need our logging setup as a separate config file.
     uvicorn.run(
         "app.main:create_app",
         factory=True,
