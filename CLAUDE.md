@@ -13,25 +13,6 @@
 ## Production image
 
 - Run `task image:check` before committing a change to the image, `compose.yaml`, migrations, dependencies, `frontend/vite.config.ts`, the packaged checks, or, in `backend/app/`, `backup.py`, `restore.py`, `frontend.py`, the health check or how the server starts.
-- A backend path family that a browser may navigate to, as `/api/` is, belongs in `RESERVED_PREFIXES` in `backend/app/frontend.py`, so unknown paths under it return the API's 404 instead of the SPA.
-- The image writes only to `/data` and temporary files.
-- The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image (see [Deployment](README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows the API documentation in the image.
-
-## Telemetry
-
-- `backend/app/telemetry.py` follows [FastAPI's documented setup](https://fastapi.tiangolo.com/advanced/opentelemetry/). The libraries read the `OTEL_*` variables, except the two in `PrometheusSettings`: add no other setting or exporter of our own.
-- Log with structlog and keyword fields (`log.info("owner created", owner_id=owner.id)`); fields become OTLP attributes. Pass plain values, because OpenTelemetry logs a warning for a `UUID` or a `date`.
-- Bind request-scoped fields with `structlog.contextvars.bind_contextvars`; every request starts with none.
-- Never log credentials, tokens, cookies or form values. A new sensitive query parameter goes into both `SENSITIVE_QUERY_PARAMETERS` lists, in `backend/app/logging.py` and `frontend/src/telemetry/redact.ts`.
-- `productionErrorHandlers` in `frontend/src/telemetry/report.ts` reports the errors that React or router boundaries catch and those React recovers from; error components must not report or log them again.
-- Add no frontend metrics SDK, metric exporter or web-vitals instrumentation.
-
-## Scheduled jobs
-
-- Follow [Adding a job](README.md#adding-a-job) and [Stopping](README.md#stopping).
-- Add jobs with the scheduler's own `add_job`, in `register_jobs` in `backend/app/scheduler/jobs.py`. Database work goes in a plain `def` job, because the sessions are synchronous and would block the event loop.
-- Never create another scheduler or configure a persistent job store.
-- Test jobs live in `backend/tests/scheduler/` and are added with `app.state.scheduler.add_job` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
 
 ## Branches and pull requests
 

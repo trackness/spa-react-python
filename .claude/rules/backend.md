@@ -15,3 +15,19 @@ paths:
 - Make outbound HTTP calls with the shared client from `HttpClientDep`, and never create a client per request.
 - After changing ORM models, run `uv run alembic revision --autogenerate -m "<change>"` in `backend/`, review the revision, and run `task check`; its `backend:migrations:check` fails on any model change no revision covers.
 - `ON DELETE CASCADE` does nothing in a migration: a revision that deletes rows deletes the rows that refer to them too.
+- A backend path family that a browser may navigate to, as `/api/` is, belongs in `RESERVED_PREFIXES` in `backend/app/frontend.py`, so unknown paths under it return the API's 404 instead of the SPA.
+- The image writes only to `/data` and temporary files.
+
+## Telemetry
+
+- `backend/app/telemetry.py` follows [FastAPI's documented setup](https://fastapi.tiangolo.com/advanced/opentelemetry/). The libraries read the `OTEL_*` variables, except the two in `PrometheusSettings`: add no other setting or exporter of our own.
+- Log with structlog and keyword fields (`log.info("owner created", owner_id=owner.id)`); fields become OTLP attributes. Pass plain values, because OpenTelemetry logs a warning for a `UUID` or a `date`.
+- Bind request-scoped fields with `structlog.contextvars.bind_contextvars`; every request starts with none.
+- Never log credentials, tokens, cookies or form values. A new sensitive query parameter goes into both `SENSITIVE_QUERY_PARAMETERS` lists, in `backend/app/logging.py` and `frontend/src/telemetry/redact.ts`.
+
+## Scheduled jobs
+
+- Follow [Adding a job](../../README.md#adding-a-job) and [Stopping](../../README.md#stopping).
+- Add jobs with the scheduler's own `add_job`, in `register_jobs` in `backend/app/scheduler/jobs.py`. Database work goes in a plain `def` job, because the sessions are synchronous and would block the event loop.
+- Never create another scheduler or configure a persistent job store.
+- Test jobs live in `backend/tests/scheduler/` and are added with `app.state.scheduler.add_job` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.

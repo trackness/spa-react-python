@@ -20,3 +20,10 @@ paths:
 - Add shadcn components with `pnpm dlx shadcn@latest add <name>` in `frontend/`, then run `task format`.
 - Test placement: `*.test.ts` run in Node, `*.test.tsx` in Chromium, `*.contract.test.tsx` against the real backend, and Playwright tests in `frontend/e2e/`.
 - Nothing under `src/routes/` is a test, because every file there becomes a route.
+- The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image (see [Deployment](../../README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows the API documentation in the image.
+
+## Telemetry
+
+- Never log credentials, tokens, cookies or form values. A new sensitive query parameter goes into both `SENSITIVE_QUERY_PARAMETERS` lists, in `backend/app/logging.py` and `frontend/src/telemetry/redact.ts`.
+- `productionErrorHandlers` in `frontend/src/telemetry/report.ts` reports the errors that React or router boundaries catch and those React recovers from; error components must not report or log them again.
+- Add no frontend metrics SDK, metric exporter or web-vitals instrumentation.
