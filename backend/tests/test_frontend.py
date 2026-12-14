@@ -1,4 +1,5 @@
 import pytest
+import structlog
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -88,3 +89,21 @@ def test_docs_is_the_api_documentation_and_loads_the_schema_from_api(client):
     response = client.get("/docs", headers=HTML)
     assert response.status_code == 200
     assert "/api/openapi.json" in response.text
+
+
+def test_fields_bound_in_an_async_route_reach_the_server(app):
+    @app.get("/test/bound")
+    async def bound() -> dict[str, str]:
+        structlog.contextvars.bind_contextvars(marker="m1")
+        return {}
+
+    seen = []
+
+    async def server(scope, receive, send):
+        await app(scope, receive, send)
+        if scope["type"] == "http":
+            seen.append(structlog.contextvars.get_contextvars())
+
+    with TestClient(server) as client:
+        assert client.get("/test/bound").status_code == 200
+    assert seen == [{"marker": "m1"}]
