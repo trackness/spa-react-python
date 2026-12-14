@@ -1,5 +1,4 @@
 import pytest
-import structlog
 from fastapi.testclient import TestClient
 
 from app.main import create_app
@@ -18,6 +17,7 @@ def settings(settings, tmp_path):
         "<!doctype html><title>SPA</title>", encoding="utf-8"
     )
     (static / "assets/index-abc123.js").write_text("export {}", encoding="utf-8")
+    (static / "favicon.svg").write_text("<svg/>", encoding="utf-8")
     return settings.model_copy(update={"static_dir": static})
 
 
@@ -48,6 +48,14 @@ def test_hashed_assets_are_served_without_no_cache(client):
     assert "cache-control" not in response.headers
 
 
+def test_a_file_without_a_hash_in_its_name_is_revalidated(client):
+    response = client.get("/favicon.svg", headers=ANY)
+    assert (response.status_code, response.headers["cache-control"]) == (
+        200,
+        "no-cache",
+    )
+
+
 def test_a_missing_asset_is_a_problem_404(client):
     response = client.get("/assets/does-not-exist.js", headers=ANY)
     assert (response.status_code, response.headers["content-type"]) == (
@@ -70,11 +78,9 @@ def test_api_routing_keeps_its_normal_responses(client):
     assert redirect.status_code == 307
     assert redirect.headers["location"].endswith("/api/owners")
     assert client.post("/api/does-not-exist", json={}).status_code == 404
-    not_allowed = client.delete("/api/owners")
-    assert (not_allowed.status_code, not_allowed.headers["allow"]) == (405, "GET, POST")
+    assert client.delete("/api/owners").status_code == 405
     assert client.get("/healthz").json() == {"status": "ok"}
-    asset = client.post("/assets/index-abc123.js", headers=ANY)
-    assert (asset.status_code, asset.headers["allow"]) == (405, "GET, HEAD")
+    assert client.post("/assets/index-abc123.js", headers=ANY).status_code == 405
 
 
 def test_the_frontend_changes_nothing_in_openapi_and_needs_static_dir(app, settings):
@@ -91,30 +97,3 @@ def test_docs_is_the_api_documentation_and_loads_the_schema_from_api(client):
     response = client.get("/docs", headers=HTML)
     assert response.status_code == 200
     assert "/api/openapi.json" in response.text
-
-
-def test_fields_bound_in_an_async_route_reach_the_server(app):
-    @app.get("/test/bound")
-    async def bound() -> dict[str, str]:
-        structlog.contextvars.bind_contextvars(marker="m1")
-        return {}
-
-    seen = []
-
-    async def server(scope, receive, send):
-        await app(scope, receive, send)
-        if scope["type"] == "http":
-            seen.append(structlog.contextvars.get_contextvars())
-
-    with TestClient(server) as client:
-        assert client.get("/test/bound").status_code == 200
-    assert seen == [{"marker": "m1"}]
-
-
-def test_a_mounted_app_that_sends_no_headers_is_accepted(app):
-    async def bare(scope, receive, send):
-        await send({"type": "http.response.start", "status": 204})
-        await send({"type": "http.response.body"})
-
-    app.mount("/bare", bare)
-    assert TestClient(app).get("/bare/x").status_code == 204

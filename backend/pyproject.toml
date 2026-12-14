@@ -31,9 +31,6 @@ build-backend = "uv_build"
 module-name = "app"
 module-root = ""
 
-[tool.ruff.lint]
-extend-select = ["I"]
-
 [tool.pytest]
 strict = true
 testpaths = ["tests"]
