@@ -23,7 +23,7 @@
   - the packaged checks: `backend/tests/packaged/`, `frontend/e2e/packaged/` and the `image:` tasks
 - A backend path family that a browser may navigate to, as `/api/` is, belongs in `RESERVED_PREFIXES` in `backend/app/frontend.py`, so unknown paths under it return the API's 404 instead of the SPA.
 - The image writes only to `/data` and temporary files.
-- The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image (see [Deployment](README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows the API documentation in the image.
+- The SPA never defines routes at `/docs`, `/docs/oauth2-redirect` or `/redoc`, which FastAPI answers in the image, or at or under `/metrics`, which it answers there when Prometheus metrics are on (see [Deployment](README.md#deployment)): under `task dev` Vite does not proxy them, so such a route works in development and shows FastAPI's answer in the image.
 
 ## Telemetry
 

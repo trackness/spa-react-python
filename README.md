@@ -200,7 +200,7 @@ An outbound call that fails, and that the application lets propagate, returns 50
 
 The application ships as one image, `ghcr.io/trackness/spa-react-python:latest`, run by one Compose service, `app`, on one Docker host. Reverse proxies and telemetry destinations stay outside the deployment and are reached through settings.
 
-Besides the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, and `/healthz`, FastAPI itself answers `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation, on the published port too; every other path goes to the SPA.
+On the published port, FastAPI answers the API under `/api/`, whose OpenAPI schema is `/api/openapi.json`, with a 404 for unknown paths there. It also answers `/healthz`, `/runtime-config.js`, `/metrics` and the paths under it when Prometheus metrics are on (see [Metrics](#metrics)), and `/docs`, `/docs/oauth2-redirect` and `/redoc`, its interactive API documentation. Every other path goes to the SPA.
 
 ### Running it
 
