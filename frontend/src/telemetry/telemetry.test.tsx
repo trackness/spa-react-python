@@ -103,8 +103,7 @@ const missing = createRoute({
   getParentRoute: () => root,
   path: "/missing",
   component: function Missing() {
-    notFound({ throw: true }); // throws the plain not-found object, which only-throw-error rejects in a throw statement
-    return null;
+    throw notFound();
   },
   // Only the throwing route's own notFoundComponent catches a notFound() thrown while rendering.
   notFoundComponent: routerDefaults.defaultNotFoundComponent,
