@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from typing import Annotated, Any
 
 from fastapi import Depends, Request
-from sqlalchemy import Connection, Engine, MetaData, create_engine, event
+from sqlalchemy import URL, Connection, Engine, MetaData, create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session
 
 from app.settings import Settings
@@ -25,7 +25,7 @@ class Base(DeclarativeBase):
 
 def create_engine_for(settings: Settings) -> Engine:
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(f"sqlite:///{settings.database_path}")
+    engine = create_engine(URL.create("sqlite", database=str(settings.database_path)))
 
     # SQLAlchemy's recipe for emitting BEGIN itself, as BEGIN IMMEDIATE: a
     # transaction takes the write lock at its start, so one that reads before it
@@ -51,7 +51,7 @@ def create_engine_for(settings: Settings) -> Engine:
 def create_read_engine_for(settings: Settings) -> Engine:
     # In the write engine's pool, reads would queue behind waiting writers.
     engine = create_engine(
-        f"sqlite:///{settings.database_path}",
+        URL.create("sqlite", database=str(settings.database_path)),
         connect_args={"autocommit": False},
         # Names the pool apart from the write engine's in telemetry.
         pool_logging_name="read",
