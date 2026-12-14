@@ -138,9 +138,9 @@ A change takes effect only when the server starts, so restart `task dev` or recr
 
 ### Shutdown budget
 
-On a stop signal the server stops accepting requests and waits up to `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` seconds for in-flight requests, then gives scheduled jobs up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds to finish. The budget is their sum, 25 seconds by default; work still running when it is spent may be interrupted. Telemetry not yet exported is sent last.
+On a stop signal the server stops accepting requests and waits up to `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` seconds for in-flight requests, then gives scheduled jobs up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds to finish. The budget is their sum, 25 seconds by default; work still running when it is spent may be interrupted. A job cancelled then gets up to one more second to clean up, and telemetry not yet exported is sent last.
 
-`compose.yaml` sets `stop_grace_period: 30s`, which exceeds the default 25-second budget. Docker kills anything still running after 30 seconds. If you raise either timeout so that their sum reaches 30 seconds, raise `stop_grace_period` above it.
+`compose.yaml` sets `stop_grace_period: 30s`, which leaves five seconds after the default budget for these last two steps. Docker kills anything still running after 30 seconds. If you raise either timeout, raise `stop_grace_period` by as much.
 
 ## Reverse proxy
 
