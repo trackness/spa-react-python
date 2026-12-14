@@ -81,7 +81,7 @@ Built on the [trackness/spa-react-python](https://github.com/trackness/spa-react
 ## Prerequisites
 
 - git.
-- [Task](https://taskfile.dev/docs/installation/), the entry point for every command in this application.
+- [Task](https://taskfile.dev/docs/installation/) 3.47 or later, the entry point for every command in this application.
 - [uv](https://docs.astral.sh/uv/), which downloads CPython 3.15 when it is missing.
 - [pnpm](https://pnpm.io/installation) at exactly the version in `frontend/package.json` under `devEngines.packageManager`, installed with pnpm's standalone installer and `PNPM_VERSION` set to that version.
 - [gh](https://cli.github.com), for `task check`, which installs the `github/gh-actions-lock` extension when it is missing.
@@ -96,7 +96,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - pnpm asks before a dependency may run build scripts or provide agent skills. The answers are in `frontend/pnpm-workspace.yaml`. When pnpm reports packages awaiting approval, answer with `pnpm approve` in `frontend/` and commit the file. The same file's `trustPolicy` refuses a release with weaker proof of origin than the package's earlier ones, and its `overrides` replace two vulnerable versions that Hey API pins.
 - `task dev` runs setup first, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
 - Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api/`, `/healthz` and `/runtime-config.js` to the backend's `UVICORN_PORT`, so the browser always uses origin-relative URLs. To run the backend on another port, set it in the environment (`UVICORN_PORT=8001 task dev`), not in `backend/.env`, which Vite does not read.
-- Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the [shutdown budget](#shutdown-budget). A second Ctrl-C forces an immediate exit and skips that cleanup.
+- Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the [shutdown budget](#shutdown-budget). A second Ctrl-C while requests drain stops waiting for them and skips that cleanup; a cleanup that has started runs to its limit.
 
 ## Checks
 
@@ -118,20 +118,20 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 
 The backend reads its settings from environment variables when it starts. In development they can also go in `backend/.env`; a variable set in the environment wins over the file. `task dev` loads the file for every setting. If you start `uvicorn` by hand, the application still loads it, but too late for [Uvicorn's own settings](https://uvicorn.dev/settings/), the `UVICORN_*` variables and `FORWARDED_ALLOW_IPS`.
 
-An invalid value in this table stops startup with an error, except in `FORWARDED_ALLOW_IPS`, which is not checked. So does an empty one, except in Uvicorn's settings: an empty `UVICORN_*` variable counts as unset, which in the container means no limit for `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN`, and for `FORWARDED_ALLOW_IPS` see [Reverse proxy](#reverse-proxy).
+An invalid value in this table stops startup with an error, except in `FORWARDED_ALLOW_IPS`, which is not checked. So does an empty one, except in Uvicorn's settings: an empty `UVICORN_*` variable counts as unset, and for `FORWARDED_ALLOW_IPS` see [Reverse proxy](#reverse-proxy). In the container an empty `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` means no limit, so a request that hangs keeps it running until Docker kills it. Compose refuses a `UVICORN_PORT` above 65535, but the server does not: started with `docker run`, it runs and cannot be reached.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `DATABASE_PATH` | `data/app.db` | The SQLite file, relative to the working directory, which is `backend/` for every task; its directory is created if missing. |
 | `UVICORN_HOST` | `127.0.0.1` | The address the server listens on. The image always listens on `0.0.0.0`. |
 | `UVICORN_PORT` | `8000` | The port the server listens on. |
-| `LOG_LEVEL` | `INFO` | The log level, applied to every logger except the reloader's in development. |
+| `LOG_LEVEL` | `INFO` | The log level, applied to every logger, except the reloader's own lines in development. |
 | `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` | `10` | Seconds to wait for in-flight requests after a stop signal; see [Shutdown budget](#shutdown-budget). |
 | `SHUTDOWN_CLEANUP_TIMEOUT` | `15` | Seconds that scheduled jobs get to finish after in-flight requests drain; see [Shutdown budget](#shutdown-budget). |
 | `FORWARDED_ALLOW_IPS` | see [Reverse proxy](#reverse-proxy) | The proxies whose forwarded headers are trusted. |
 | `STATIC_DIR` | unset | The directory of the built SPA that FastAPI serves at every path the API does not claim. It stays unset in development, where Vite serves the SPA. |
 
-Each feature keeps its own prefixed settings, described in its own section. An empty `OTEL_*` or `FRONTEND_OTEL_*` variable counts as unset.
+Each feature keeps its own prefixed settings, described in its own section. An empty `OTEL_*` or `FRONTEND_OTEL_*` variable counts as unset, but empty `OTEL_EXPORTER_OTLP_TIMEOUT` and `OTEL_SEMCONV_STABILITY_OPT_IN` mean OpenTelemetry's default, not this application's.
 
 The production image sets `DATABASE_PATH=/data/app.db`, `STATIC_DIR=/app/static`, `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=10` and `OTEL_EXPORTER_PROMETHEUS_HOST=0.0.0.0`. In a deployment, settings go in a `.env` file beside `compose.yaml`, one `NAME=value` per line, and `docker compose up -d` applies them by recreating the container. `UVICORN_PORT` also moves the port the application listens on inside the container, and `compose.yaml` publishes it on host port `HOST_PORT`, 8000 unless set.
 
@@ -139,7 +139,7 @@ A change takes effect only when the server starts, so restart `task dev` or recr
 
 ### Shutdown budget
 
-On a stop signal the server stops accepting requests and waits up to `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` seconds for in-flight requests, then gives scheduled jobs up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds to finish. The budget is their sum, 25 seconds by default; work still running when it is spent may be interrupted. A job cancelled then gets up to one more second to clean up, and telemetry not yet exported is sent last.
+On a stop signal the server stops accepting requests and waits up to `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` seconds for in-flight requests, then gives scheduled jobs up to `SHUTDOWN_CLEANUP_TIMEOUT` seconds to finish. The budget is their sum, 25 seconds by default; work still running when it is spent may be interrupted. On top of the budget, a job cancelled at its end gets up to one second to clean up, and telemetry not yet exported is sent last.
 
 `compose.yaml` sets `stop_grace_period: 30s`, which leaves five seconds after the default budget for these last two steps. Docker kills anything still running after 30 seconds. If you raise either timeout, raise `stop_grace_period` by as much.
 
@@ -321,17 +321,17 @@ To scrape from another machine, publish the port on a private address of the Doc
 
 If the port is taken, for example by a second `task dev`, the application runs without serving metrics and logs `metrics server not started`. Set `OTEL_EXPORTER_PROMETHEUS_PORT` to give it another. If you publish the port and the host's is taken, Docker refuses to start the container instead: change the host side of the mapping, such as `10.0.0.5:9465:9464`, and the target with it.
 
-The image and `task dev` run one Uvicorn process, whatever `WEB_CONCURRENCY` says. Do not add workers: the OpenTelemetry Prometheus exporter does not support several, and each would run every scheduled job again.
+Under `task dev` and in the image the application runs as one Uvicorn process, whatever `WEB_CONCURRENCY` says. Do not add workers: the OpenTelemetry Prometheus exporter does not support several, and each would run every scheduled job again.
 
 ### Logs
 
-In the container the server writes JSON lines to stdout; a failed migration also writes plain text. Read them with `docker compose logs app` (`-f` to follow). Docker keeps the last 100 MB of them. A line written during a request carries its trace as `otelTraceID` and `otelSpanID`, which are `0` elsewhere.
+In the container the migration and the server write JSON lines to stdout; only an exception that stops the start, such as an unexpected one in a migration, is a plain traceback. Read them with `docker compose logs app` (`-f` to follow). Docker keeps the last 100 MB of them. A line written during a request carries its trace as `otelTraceID` and `otelSpanID`, which are `0` elsewhere.
 
 Over OTLP the same records arrive with their fields as attributes, with two differences. FastAPI exports its own record of an unhandled exception in an HTTP request, `Unhandled exception in FastAPI request`, and the application's `unhandled exception` line, with the same trace and bound fields, stays on stdout. Fields bound inside a `def` handler are on neither: it runs in a thread with its own copy of the context. A failed export is reported on stdout only. If you also collect the container's output into the same backend, every record is stored twice: choose one.
 
 ### Sensitive data
 
-Sign-in parameters (`code`, `state`, tokens and `client_secret`) and the keys of signed URLs are redacted from the URLs in spans, the access log, WebSocket connections included, and the log of outbound requests before they leave the application. The list is `SENSITIVE_QUERY_PARAMETERS` in `backend/app/logging.py`. Exception messages are not redacted, and httpx2's `raise_for_status()` puts the full URL in its message. For anything else, OpenTelemetry's [guidance](https://opentelemetry.io/docs/security/handling-sensitive-data/) is not to collect it, or to redact it in a Collector. For example, to redact an `email` parameter:
+Sign-in parameters (`code`, `state`, tokens and `client_secret`) and the keys of signed URLs are redacted from the URLs in spans, the access log, WebSocket connections included, and the log of outbound requests before they leave the application. The list is `SENSITIVE_QUERY_PARAMETERS`, in `backend/app/logging.py` and, for the browser, `frontend/src/telemetry/redact.ts`; change both. Exception messages are not redacted, and httpx2's `raise_for_status()` puts the full URL in its message. For anything else, OpenTelemetry's [guidance](https://opentelemetry.io/docs/security/handling-sensitive-data/) is not to collect it, or to redact it in a Collector. For example, to redact an `email` parameter:
 
 ```yaml
 processors:
@@ -415,7 +415,7 @@ Keep every run well within the budget; longer work belongs in a separate worker 
 
 Beyond [Required checks](#required-checks), GitHub needs only the lockfile policy applied and Dependabot alerts and security updates turned on, which init does. If it could not, run `gh api repos/<owner>/<repo>/actions/policies --input .github/lockfile-policy.json` from the repository's root for the policy, and `gh api -X PUT repos/<owner>/<repo>/vulnerability-alerts`, then the same for `automated-security-fixes`. The workflows run as soon as the repository has them, and Dependabot starts from `.github/dependabot.yml`.
 
-Turn on the other security features you want under **Settings → Advanced Security**. [GitHub's overview](https://docs.github.com/en/code-security/getting-started/github-security-features) says which of them are free for a public repository and which need a paid plan.
+Turn on the other security features you want under **Settings → Advanced Security**, such as private vulnerability reporting on a public repository. [GitHub's overview](https://docs.github.com/en/code-security/getting-started/github-security-features) says which of them are free for a public repository and which need a paid plan.
 
 `.github/workflows/ci.yml` checks every pull request and every push to `main` with the same tasks contributors run, and can be started by hand (`workflow_dispatch`). Its `checks` job verifies `.github/workflows/actions.lock` against the workflows and the locked commits, then runs `task setup` and `task check`, and its `image` job lints the Dockerfile with hadolint, then runs `task setup` and `task image:check`, each on Ubuntu 26.04 on amd64. Both jobs keep Playwright's report, with a trace of any retried test, as an artifact for 30 days, and so does `release.yml`. The `image` job runs on pull requests only; on `main`, `release.yml` checks the image it publishes (see [Publishing](#publishing)).
 
