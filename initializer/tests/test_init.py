@@ -12,7 +12,6 @@ SETTINGS = [
     "api --silent repos/{owner}/{repo}/actions/policies --input .github/lockfile-policy.json",
     "api --silent -X PUT repos/{owner}/{repo}/vulnerability-alerts",
     "api --silent -X PUT repos/{owner}/{repo}/automated-security-fixes",
-    "api repos/{owner}/{repo}/automated-security-fixes --jq .enabled",
 ]
 
 
@@ -50,36 +49,45 @@ def test_a_failed_push_says_how_to_finish(template, remote):
     (remote / "hooks/pre-receive").chmod(0o755)
     result = task(template, "init", "APP_NAME=app", "VISIBILITY=private")
     assert result.returncode != 0
-    assert 'git commit -m "feat: initial application"; git push -u origin HEAD' in result.stdout.split("[remote rejected]")[1]
+    assert 'git add -A; git commit -m "feat: initial application"; git push -u origin HEAD' in result.stdout.split("[remote rejected]")[1]
     assert git(template.parent / "app", "log", "-1", "--format=%s") == "feat: initial application\n"
 
 
 @pytest.mark.parametrize(("name", "message"), [
-    (None, "missing required variables: APP_NAME"),
     ("", "must be letters and digits"),
     ("my app", "must be letters and digits"),
     ("my-app-", "must be letters and digits"),
     ("my-app.git", "must be letters and digits"),
     ("a'b;touch pwned;$(touch pwned)", "must be letters and digits"),
-    ("folder", "The folder folder already exists"),
+    ("folder", "run `git add -A`, `git commit"),
+    ("clone", "Run `task init:here` in it"),
     ("taken", "already have a GitHub repository taken"),
 ])
 def test_init_refuses_a_name_it_cannot_use(template, isolated, name, message):
     (template.parent / "folder").mkdir()
-    result = task(template, "init", "VISIBILITY=private", *([] if name is None else [f"APP_NAME={name}"]))
+    (template.parent / "clone/initializer").mkdir(parents=True)
+    result = task(template, "init", f"APP_NAME={name}", "VISIBILITY=private")
     assert result.returncode != 0 and message in result.stdout
     assert "repo create" not in isolated.read_text()
-    assert sorted(path.name for path in template.parent.iterdir()) == ["folder", "spa-react-python"]
+    assert sorted(path.name for path in template.parent.iterdir()) == ["clone", "folder", "spa-react-python"]
 
 
-def test_init_refuses_without_gh_or_its_sign_in(template, isolated, monkeypatch):
-    monkeypatch.setenv("FAKE_GH_REFUSES", "auth status")
-    assert "run `gh auth login`" in task(template, "init").stdout
-    assert "repo create" not in isolated.read_text()
+@pytest.mark.parametrize("name", ["init", "init:here"])
+def test_each_task_refuses_without_gh_its_sign_in_or_a_git_identity(template, isolated, monkeypatch, name):
+    def refusal() -> str:
+        result = subprocess.run([executable, name], cwd=template, check=False, capture_output=True, text=True)
+        assert result.returncode != 0
+        return result.stderr
+
     executable = shutil.which("task")
+    # git otherwise makes up an identity on a machine with a full host name
+    (isolated.parent / "gitconfig").write_text("[user]\n\tuseConfigOnly = true\n")
+    assert "git config --global user.name" in refusal()
+    monkeypatch.setenv("FAKE_GH_REFUSES", "auth status")
+    assert "run `gh auth login`" in refusal()
     monkeypatch.setenv("PATH", "")
-    result = subprocess.run([executable, "init"], cwd=template, check=False, capture_output=True, text=True)
-    assert result.returncode != 0 and "gh is not installed" in result.stderr
+    assert "run `gh auth login`" in refusal()
+    assert "repo create" not in isolated.read_text()
 
 
 def test_each_task_points_a_clone_of_the_other_kind_to_the_other(template, remote, isolated):

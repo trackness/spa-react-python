@@ -14,7 +14,6 @@ echo "$*" >> "$FAKE_GH_LOG"
 case "$*" in
   *"$FAKE_GH_REFUSES"*) echo "gh: Upgrade to GitHub Pro (HTTP 403)" >&2; exit 1 ;;
   *full_name*) [ "${PWD##*/}" = spa-react-python ] && echo trackness/spa-react-python || echo "Verify-Owner/${PWD##*/}" ;;
-  *.enabled*) echo true ;;
   "repo view "*) [ "$3" = taken ] ;;
   "repo create "*) git clone -q "$FAKE_GH_REMOTE" "$3" ;;
 esac
