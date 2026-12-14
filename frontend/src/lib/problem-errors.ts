@@ -1,10 +1,11 @@
+import type { AnyFormApi } from "@tanstack/react-form";
 import { zProblem, zValidationProblem } from "@/client/zod.gen";
 
 export const GENERIC_ERROR = "The request could not be completed. Try again.";
 
 export type FormErrors = {
   form?: string;
-  fields: Record<string, { message: string }>;
+  fields: Record<string, { message: string } | { message: string }[]>;
 };
 
 export function pointerToFieldName(pointer: string): string {
@@ -23,14 +24,25 @@ export function pointerToFieldName(pointer: string): string {
     );
 }
 
-export function formErrorsFromProblem(error: unknown): FormErrors {
+// Nothing shows or clears an error under an unrendered name in `fields`, so it would block every later submit.
+function isRendered(
+  formApi: Pick<AnyFormApi, "fieldInfo">,
+  name: string,
+): boolean {
+  return Boolean(formApi.fieldInfo[name]?.instance);
+}
+
+export function formErrorsFromProblem(
+  error: unknown,
+  formApi: Pick<AnyFormApi, "fieldInfo">,
+): FormErrors {
   const validation = zValidationProblem.safeParse(error);
   if (validation.success) {
     const fields: [string, { message: string }][] = [];
     const other: string[] = [];
     for (const { detail, pointer, location } of validation.data.errors) {
       const name = location === "body" ? pointerToFieldName(pointer) : "";
-      if (name) fields.push([name, { message: detail }]);
+      if (isRendered(formApi, name)) fields.push([name, { message: detail }]);
       else other.push(detail);
     }
     const form = other.length > 0 ? { form: other.join(" ") } : {};
@@ -41,4 +53,20 @@ export function formErrorsFromProblem(error: unknown): FormErrors {
     form: (problem.success && problem.data.detail) || GENERIC_ERROR,
     fields: {},
   };
+}
+
+export function formErrorsFromSchema(
+  formApi: Pick<AnyFormApi, "fieldInfo" | "parseValuesWithSchema">,
+  schema: Parameters<AnyFormApi["parseValuesWithSchema"]>[0],
+): FormErrors | undefined {
+  const issues = formApi.parseValuesWithSchema(schema);
+  if (!issues) return undefined;
+  const fields: FormErrors["fields"] = {};
+  const other: string[] = [];
+  for (const [name, fieldIssues] of Object.entries(issues.fields)) {
+    if (isRendered(formApi, name)) fields[name] = fieldIssues;
+    else other.push(...fieldIssues.map((issue) => issue.message));
+  }
+  const form = other.length > 0 ? { form: other.join(" ") } : {};
+  return { ...form, fields };
 }
