@@ -8,8 +8,9 @@ def test_derive_computes_slug_and_image():
     assert derive(EXAMPLE_OWNER, EXAMPLE_REPO) == Identifiers(EXAMPLE_REPO, EXAMPLE_SLUG, EXAMPLE_IMAGE)
 
 
-def test_derive_accepts_maximum_lengths():
-    assert derive("o", "r" * 64) == Identifiers("r" * 64, "r" * 64, "ghcr.io/o/" + "r" * 64)
+@pytest.mark.parametrize("repo", ["my__app", "my--app", "My_App"])
+def test_derive_normalizes_the_slug_as_python_does(repo):
+    assert derive("o", repo) == Identifiers(repo, "my-app", f"ghcr.io/o/{repo.lower()}")
 
 
 @pytest.mark.parametrize("owner", ["", "bad owner", "a/b", "-lead", "a..b"])
@@ -18,7 +19,7 @@ def test_derive_rejects_owner(owner):
         derive(owner, EXAMPLE_REPO)
 
 
-@pytest.mark.parametrize("repo", ["", "x/y", "a..b", "my__app", "r" * 65])
+@pytest.mark.parametrize("repo", ["", "x/y", "a..b"])
 def test_derive_rejects_repo(repo):
     with pytest.raises(InitError, match="--repo"):
         derive(EXAMPLE_OWNER, repo)

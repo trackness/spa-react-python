@@ -219,8 +219,7 @@ def without_gh(checkout, monkeypatch):
     (without_gh, EXAMPLE_REPO, "gh is not installed. Install it from https://cli.github.com"),
     (lambda c, m: (c.parent / EXAMPLE_REPO).mkdir(), EXAMPLE_REPO, EXAMPLE_REPO),
     (None, "a..b", "--repo"),
-    (None, "my__app", "--repo"),
-], ids=["gh-not-signed-in", "gh-not-installed", "destination-exists", "invalid-repo", "invalid-slug"])
+], ids=["gh-not-signed-in", "gh-not-installed", "destination-exists", "invalid-repo"])
 def test_from_the_template_rejections_create_nothing(make_checkout, monkeypatch, capsys, fake_gh, setup, repo, message):
     checkout = from_template(make_checkout, monkeypatch)
     if setup:

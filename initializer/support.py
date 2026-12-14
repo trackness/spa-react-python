@@ -8,7 +8,7 @@ from pathlib import Path
 
 from init_project import TEMPLATE_ONLY, Identifiers, git, transform
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 EXAMPLE_OWNER = "Example-Owner"
 EXAMPLE_REPO = "Example.App_Name"
@@ -19,7 +19,7 @@ TEMPLATE_ORIGIN = "https://github.com/trackness/spa-react-python.git"
 APP_ORIGIN = "https://github.com/Example-Owner/Example.App_Name.git"
 
 VERIFY_OWNER = "Verify-Owner"
-VERIFY_REPO = "Verify.Max_Length-Repository-" + "x" * 35
+VERIFY_REPO = "Verify.Max__Length--Repository-" + "x" * 69  # 100 characters
 
 EXTRA_FILES = {
     ".github/workflows/identity-fixture.yml": (b"name: SPA React Python\nenv:\n  IMAGE: ghcr.io/trackness/spa-react-python\n  SLUG: spa-react-python\n", 0o644),

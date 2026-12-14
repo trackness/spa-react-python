@@ -15,15 +15,13 @@ NAME_SENTINEL = "SPA React Python"
 SLUG_SENTINEL = "spa-react-python"
 
 # What init deletes; every other tracked file is the application's.
-TEMPLATE_ONLY = ("initializer/", "LICENSE")
+TEMPLATE_ONLY = ("initializer/", "LICENSE", "SECURITY.md")
 # A line holding only a comment prefix and a template marker; prose that mentions the syntax never matches.
 MARKER = re.compile(r"\s*(?:#|<!--) (>>>|<<<) template(?: -->)?\s*")
 
 # GitHub path-segment shape for owner and repo.
 SEGMENT = r"[A-Za-z0-9._-]+"
 OCI_COMPONENT = r"[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*"
-SLUG = r"[a-z0-9]+(-[a-z0-9]+)*"
-MAX_LENGTH = 64
 
 GITHUB_HOSTS = ("github.com", "ssh.github.com")
 
@@ -49,18 +47,13 @@ def _check_segment(flag: str, value: str, advice: str | None = None) -> None:
         raise InitError(f"{flag}: {value!r} must start and end with a letter or digit, and separate them only with '.', '_', '__' or one or more '-'. {advice or 'Pass a value that follows this rule.'}")
 
 
-def _derive_slug(flag: str, repo: str, advice: str | None = None) -> str:
-    slug = repo.lower().replace(".", "-").replace("_", "-")
-    if len(slug) > MAX_LENGTH or not re.fullmatch(SLUG, slug):
-        raise InitError(f"{flag}: {repo!r} gives the slug {slug!r}, which must be at most {MAX_LENGTH} characters of lowercase letters and digits joined by single '-'. {advice or 'Choose a repository name that derives a valid slug.'}")
-    return slug
-
-
 def derive(owner: str, repo: str, owner_label: str = "owner", repo_label: str = "--repo", advice: str | None = None) -> Identifiers:
     """The application's identifiers; its name is the repository's name exactly as given."""
     _check_segment(owner_label, owner, advice)
     _check_segment(repo_label, repo, advice)
-    return Identifiers(repo, _derive_slug(repo_label, repo, advice), f"ghcr.io/{owner.lower()}/{repo.lower()}")
+    # https://packaging.python.org/en/latest/specifications/name-normalization/
+    slug = re.sub(r"[-_.]+", "-", repo).lower()
+    return Identifiers(repo, slug, f"ghcr.io/{owner.lower()}/{repo.lower()}")
 
 
 def redact(url: str) -> str:

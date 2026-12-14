@@ -16,7 +16,7 @@ MARKED_FILES = {
 def test_init_removes_template_only_files(make_checkout):
     checkout = make_checkout(APP_ORIGIN)
     assert main([], root=checkout) == 0
-    assert not (checkout / "initializer").exists() and not (checkout / "LICENSE").exists()
+    assert not any((checkout / path).exists() for path in ("initializer", "LICENSE", "SECURITY.md"))
 
 
 def test_init_leaves_no_marker_lines(make_checkout):

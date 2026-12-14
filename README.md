@@ -16,7 +16,7 @@ A template for a React single-page application and a FastAPI backend, served fro
 
 The repository is the application. The template is layered on top of it in two ways, and `task init` removes both:
 
-- `initializer/` (the initializer and its tests) and `LICENSE` are deleted.
+- `initializer/` (the initializer and its tests), `LICENSE` and `SECURITY.md` are deleted.
 - Marked blocks in other files are removed, markers included. A marker is a whole line holding only a comment prefix (`#` in YAML and Taskfiles, `<!--` and `-->` in Markdown), then `>>> template` to open a block or `<<< template` to close it. Blocks do not nest, and nothing else shares a marker's line. This section of the README is one such block.
 
 ## Template prerequisites
@@ -65,7 +65,7 @@ When a `gh` or `git` step fails, init says which one and prints the commands tha
 
 - The owner and the repository use only letters, digits, `.`, `_` and `-`, start and end with a letter or digit, and separate them only with `.`, `_`, `__` or a run of `-`.
 - The application is named after the repository exactly as written in `origin`.
-- The slug is the repository name lowercased, with `.` and `_` turned into `-`. It must be at most 64 characters of letters and digits joined by single `-`, so `my__app` is rejected. It names the Python and npm projects and the default telemetry service name.
+- The slug is the repository name by [Python's name normalization](https://packaging.python.org/en/latest/specifications/name-normalization/): lowercased, with each run of `.`, `_` and `-` turned into one `-`, so `my__app` gives `my-app`. It names the Python and npm projects and the default telemetry service name.
 - The image is `ghcr.io/<owner>/<repo>`, lowercased.
 
 ## Template tasks
@@ -79,7 +79,7 @@ The root `Taskfile.yml` holds these in a marked block:
 
 ## Template repository setup
 
-The repository's **Template repository** setting must be on, which needs admin permission. The template jobs below run only when it is.
+The repository's **Template repository** setting must be on, which needs admin permission. The template jobs below run only when it is. **Private vulnerability reporting** must be on too, because `SECURITY.md` sends reporters there.
 
 `.github/workflows/ci.yml` runs as described under [Repository setup](#repository-setup), plus two jobs that exist only in the template repository: `template` runs `task template:test` and `task template:verify`, and `template-image` runs `task template:verify:image` (see [Template tasks](#template-tasks)). Here the `auto-merge` job waits for all four.
 

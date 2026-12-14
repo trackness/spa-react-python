@@ -37,9 +37,8 @@ def test_in_place_refuses_the_flags_that_apply_only_from_the_template(make_check
 
 @pytest.mark.parametrize(("path", "rule"), [
     ("Example-Owner/my-app-", "origin's repository: 'my-app-' must start and end with a letter or digit"),
-    ("Example-Owner/my__app", "origin's repository: 'my__app' gives the slug 'my--app', which must be at most 64 characters"),
     ("example..owner/app", "origin's owner: 'example..owner' must start and end with a letter or digit"),
-], ids=["separators", "slug", "owner-separators"])  # parse_origin admits only the character set, so that rule cannot fail here
+], ids=["separators", "owner-separators"])  # parse_origin admits only the character set, so that rule cannot fail here
 def test_invalid_origin_repository_is_reported_as_an_origin_problem(make_checkout, capsys, path, rule):
     checkout = make_checkout(f"https://github.com/{path}.git")
     before = tree_digest(checkout)

@@ -12,7 +12,8 @@ dev = [
 [tool.pytest]
 strict = true
 testpaths = ["tests"]
-pythonpath = [".", "tests"]
+addopts = ["--import-mode=importlib"]
+pythonpath = ["."]
 markers = [
     "verify: materializes an application and runs its own setup and check tasks (task template:verify)",
     "image: materializes an application and runs its own setup and image:check tasks (task template:verify:image)",
