@@ -27,7 +27,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       coverage: {
-        include: ["src/**"],
+        include: ["src/**/*.{ts,tsx}"],
         exclude: [
           "src/client/**",
           "src/routeTree.gen.ts",
