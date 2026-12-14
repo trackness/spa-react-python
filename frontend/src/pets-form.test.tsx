@@ -1,39 +1,31 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { http, HttpResponse } from "msw/http";
+import { expect, vi } from "vitest";
 import { page } from "vitest/browser";
-import { client } from "@/client/client.gen";
+import { test } from "@/test/extend";
 import { PetsForm } from "@/test/pets-form";
 import { renderWithQuery } from "@/test/render";
 
-afterEach(() => {
-  client.setConfig({ fetch: undefined });
-});
-
-function respondWith(errors: { detail: string; pointer: string }[]) {
-  const fetch = vi.fn(() =>
-    Promise.resolve(
-      Response.json(
-        {
-          type: "about:blank",
-          title: "Unprocessable Content",
-          status: 422,
-          detail: "Request validation failed.",
-          errors: errors.map((error) => ({ ...error, location: "body" })),
-        },
-        {
-          status: 422,
-          headers: { "Content-Type": "application/problem+json" },
-        },
-      ),
+const problem = (errors: { detail: string; pointer: string }[]) =>
+  vi.fn(() =>
+    HttpResponse.json(
+      {
+        type: "about:blank",
+        title: "Unprocessable Content",
+        status: 422,
+        detail: "Request validation failed.",
+        errors: errors.map((error) => ({ ...error, location: "body" })),
+      },
+      { status: 422, headers: { "Content-Type": "application/problem+json" } },
     ),
   );
-  client.setConfig({ fetch });
-  return fetch;
-}
 
-test("a server error on an unrendered field shows and does not block the next submit", async () => {
-  const fetch = respondWith([
+test("a server error on an unrendered field shows and does not block the next submit", async ({
+  network,
+}) => {
+  const respond = problem([
     { detail: "Unable to extract tag", pointer: "#/pets/0" },
   ]);
+  network.use(http.post("/api/owners", respond));
   await renderWithQuery(<PetsForm clientValidation={false} name="Ada" />);
   const save = page.getByRole("button", { name: "Save" });
   await save.click();
@@ -41,14 +33,17 @@ test("a server error on an unrendered field shows and does not block the next su
     .element(page.getByRole("alert"))
     .toHaveTextContent("pets[0]: Unable to extract tag");
   await save.click();
-  await expect.poll(() => fetch).toHaveBeenCalledTimes(2);
+  await expect.poll(() => respond).toHaveBeenCalledTimes(2);
 });
 
-test("two server errors on one field both show until it changes", async () => {
-  respondWith([
+test("two server errors on one field both show until it changes", async ({
+  network,
+}) => {
+  const respond = problem([
     { detail: "Too many lives", pointer: "#/pets/0/lives" },
     { detail: "Lives must be odd", pointer: "#/pets/0/lives" },
   ]);
+  network.use(http.post("/api/owners", respond));
   await renderWithQuery(<PetsForm clientValidation name="Ada" />);
   const save = page.getByRole("button", { name: "Save" });
   const lives = page.getByLabelText("Lives");
