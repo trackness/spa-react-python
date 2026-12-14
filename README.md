@@ -315,7 +315,7 @@ To verify receipt, `curl http://<host>:<HOST_PORT>/metrics/` lists `http_server_
 
 The container always writes JSON lines to stdout; read them with `docker compose logs app` (`-f` to follow). A line written during a request carries `trace_id`, `span_id` and `trace_flags`.
 
-To export them over OTLP as well, set `OTEL_LOGS_EXPORTER=otlp` (the default) and the endpoint, headers and timeout variables, in their `_LOGS_` forms for this signal only (`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_HEADERS`, `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT`). Application, Uvicorn and library records are exported once each, structlog fields become attributes, and exceptions carry `exception.type`, `exception.message` and `exception.stacktrace`. OpenTelemetry's own error messages stay on stdout.
+To export them over OTLP as well, set `OTEL_LOGS_EXPORTER=otlp` (the default) and the endpoint, headers and timeout variables, in their `_LOGS_` forms for this signal only (`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_HEADERS`, `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT`). Application, Uvicorn and library records are exported once each, structlog fields become attributes, exceptions carry `exception.type`, `exception.message` and `exception.stacktrace`, and a stack requested with `stack_info=True` is `code.stacktrace`. OpenTelemetry's own error messages stay on stdout.
 
 Collecting the container's output (a Docker logging driver or an agent) and exporting OTLP logs into the same backend stores every event twice. Choose one, or deduplicate in the pipeline.
 

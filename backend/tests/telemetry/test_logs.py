@@ -68,6 +68,26 @@ def test_records_are_exported_once_with_fields_and_exceptions(
     assert set(BODIES) <= {line["event"] for line in telemetry_apps.lines()}
 
 
+@pytest.mark.parametrize(
+    "log", [structlog.get_logger("app.example"), logging.getLogger("tests.stdlib")]
+)
+def test_a_requested_stack_is_exported_under_its_semantic_name(
+    telemetry_apps, otlp_receiver, log
+):
+    app = telemetry_apps.build(**otlp_receiver.env("logs"))
+    with TestClient(app):
+        log.info("with stack", stack_info=True)
+    (attributes,) = [
+        otlp_receiver.attributes(record.attributes)
+        for _, record in otlp_receiver.log_records()
+        if record.body.string_value == "with stack"
+    ]
+    assert 'log.info("with stack", stack_info=True)' in str(
+        attributes["code.stacktrace"]
+    )
+    assert "stack" not in attributes
+
+
 def test_records_gain_no_opentelemetry_attributes(telemetry_apps):
     app = telemetry_apps.build(router)
     with TestClient(app):

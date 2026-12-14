@@ -22,6 +22,7 @@ NOT_ATTRIBUTES = frozenset(
         "trace_flags",
         "exc_info",
         "stack_info",
+        "stack",
     }
 )
 RECORD_ATTRIBUTES = frozenset({*vars(logging.makeLogRecord({})), "message", "asctime"})
@@ -52,6 +53,7 @@ def otlp_record(record: logging.LogRecord) -> bool | logging.LogRecord:
         exported = copy.copy(record)
         for name in DROPPED_ATTRIBUTES:
             vars(exported).pop(name, None)
+        stack = record.stack_info
         # wrap_for_formatter's _logger marks a structlog event; a library may log a plain dict.
         if isinstance(event := record.msg, dict) and hasattr(record, "_logger"):
             # structlog leaves out the key when a call passes no event.
@@ -63,6 +65,8 @@ def otlp_record(record: logging.LogRecord) -> bool | logging.LogRecord:
                 exported.exc_info = exc_info
             elif exc_info:
                 exported.exc_info = sys.exc_info()
+            # StackInfoRenderer has replaced stack_info with the rendered stack.
+            stack = event.get("stack")
             for key, value in event.items():
                 if key not in NOT_ATTRIBUTES:
                     setattr(
@@ -72,6 +76,8 @@ def otlp_record(record: logging.LogRecord) -> bool | logging.LogRecord:
                         if isinstance(value, str | bool | int | float)
                         else str(value),
                     )
+        if stack is not None:
+            setattr(exported, "code.stacktrace", str(stack))
         # Resolved here because the handler's own getMessage() runs outside any try.
         exported.msg, exported.args = exported.getMessage(), ()
     except Exception:  # noqa: BLE001 - logging the failure would send it back through this handler.
