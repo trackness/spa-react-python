@@ -11,7 +11,10 @@ RUN npm install -g --allow-scripts=pnpm "pnpm@$(node -p "require('./package.json
 # A full install, which also installs the Node.js that devEngines.runtime declares; the build runs on it.
 RUN --mount=type=cache,id=pnpm,target=/var/cache/pnpm pnpm install --store-dir /var/cache/pnpm --frozen-lockfile
 COPY --link frontend/ ./
-RUN pnpm run build && cat node_modules/@fontsource-variable/geist/LICENSE >> dist/.vite/license.md
+RUN pnpm run build && cat \
+    node_modules/@fontsource-variable/geist/LICENSE \
+    node_modules/tailwindcss/LICENSE \
+    node_modules/tw-animate-css/LICENSE >> dist/.vite/license.md
 
 FROM python:3.15-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS backend-build
 # Without --link, which cannot follow the base image's /bin symlink.
@@ -39,5 +42,6 @@ ENV PATH=/app/.venv/bin:$PATH DATABASE_PATH=/data/app.db HOST=0.0.0.0 STATIC_DIR
 WORKDIR /app
 USER 10001:10001
 EXPOSE 8000
+VOLUME /data
 HEALTHCHECK --start-period=60s CMD ["python", "-m", "app.healthcheck"]
 CMD ["python", "-m", "app.serve"]

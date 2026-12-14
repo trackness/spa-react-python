@@ -37,7 +37,7 @@ def test_in_place_task_init_requires_the_lockfile(make_checkout, fake_gh):
     after = fake_gh.read_text(encoding="utf-8").split(f"{POLICY}\n", 1)[1]
     policy, end = json.JSONDecoder().raw_decode(after)
     assert policy == json.loads((checkout / ".github/lockfile-policy.json").read_text(encoding="utf-8"))
-    assert policy == {"name": "Require lockfile", "enforcement": "active", "conditions": {"workflow_path": {"include": [".github/workflows/*.yml"], "exclude": []}}, "rules": [{"type": "require_lockfile"}]}
+    assert policy == {"name": "Require lockfile", "enforcement": "active", "conditions": {"workflow_path": {"include": [".github/workflows/*"], "exclude": []}}, "rules": [{"type": "require_lockfile"}]}
     assert after[end:].startswith("\napi -X PUT ")  # then Dependabot alerts
     assert "Workflows now run only with their actions locked in .github/workflows/actions.lock." in out
 

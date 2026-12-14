@@ -7,6 +7,8 @@ on:
 
 permissions: {}
 
+cache-mode: none # a release never builds from a cache that another workflow could have written
+
 env:
   UV_LOCKED: 1 # no uv command in CI may relock
 

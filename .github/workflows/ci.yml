@@ -96,7 +96,7 @@ jobs:
       - run: task template:verify:image
   # <<< template
 
-  # Merges here instead of with GitHub's auto-merge, which would need a repository setting.
+  # Merges here instead of with GitHub's auto-merge, which merges after the job has ended: no step would be left to start the release and CI.
   auto-merge:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     needs:

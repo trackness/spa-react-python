@@ -31,6 +31,5 @@ runs:
         platforms: linux/amd64
         outputs: type=image,push-by-digest=true,name-canonical=true,push=true
         tags: ${{ steps.image.outputs.name }}
-        provenance: mode=min
         sbom: true
         labels: ${{ steps.meta.outputs.labels }}
