@@ -47,4 +47,4 @@ USER 10001:10001
 EXPOSE 8000
 VOLUME /data
 HEALTHCHECK --start-period=60s CMD ["python", "-m", "app.healthcheck"]
-CMD ["python", "-m", "app.serve"]
+CMD ["sh", "-c", "alembic upgrade head && exec python -m app.launcher"]
