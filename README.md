@@ -97,6 +97,7 @@ Node.js needs no separate install: pnpm installs the version `devEngines.runtime
 - `task dev` runs setup first, then starts Uvicorn with reload and Vite with hot module replacement, and prints the URL to open, `http://localhost:5173` by default.
 - Ports: `FRONTEND_PORT` changes Vite's port, and Vite stops rather than pick another if it is taken. Vite proxies `/api/`, `/healthz` and `/runtime-config.js` to the backend's `UVICORN_PORT`, so the browser always uses origin-relative URLs. To run the backend on another port, set it in the environment (`UVICORN_PORT=8001 task dev`) or in `backend/.env`.
 - Stopping: Ctrl-C stops both servers, after in-flight requests drain and application cleanup runs within the [shutdown budget](#shutdown-budget). A second Ctrl-C while requests drain stops waiting for them and skips that cleanup; a cleanup that has started runs to its limit.
+- Dark theme: shadcn's dark colours are in the stylesheet, but nothing switches them on: [shadcn's dark mode guide](https://ui.shadcn.com/docs/dark-mode/vite#create-a-theme-provider) shows how to add the switch.
 
 ## Checks
 
