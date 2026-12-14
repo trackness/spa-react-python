@@ -20,7 +20,7 @@ updates:
       npm:
         patterns: ["*"]
         update-types: [minor, patch]
-  - package-ecosystem: docker # the Dockerfile's FROM lines, including the named uv stage
+  - package-ecosystem: docker # the Dockerfile's FROM lines
     directory: /
     schedule:
       interval: weekly
@@ -30,11 +30,9 @@ updates:
       docker:
         patterns: ["*"]
     ignore:
-      # This project stays on CPython 3.15 and Node.js 26; moving to a new line is a deliberate manual change.
+      # This project stays on CPython 3.15; moving to a new line is a deliberate manual change.
       - dependency-name: python
         update-types: [version-update:semver-major, version-update:semver-minor]
-      - dependency-name: node
-        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"] # the workflow files and every composite action
     schedule:
