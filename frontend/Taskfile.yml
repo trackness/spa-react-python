@@ -40,7 +40,7 @@ tasks:
       - pnpm run test
 
   e2e:
-    desc: Run the dev-server Playwright tests against BASE_URL (default http://localhost:5173, or FRONTEND_PORT's port; start task dev first)
+    desc: Run the dev-server Playwright tests against BASE_URL, or against task dev, started if it is not running
     cmds:
       - pnpm run e2e --project dev
 

@@ -1,5 +1,9 @@
 import { defineConfig } from "@playwright/test";
 
+const { BASE_URL } = process.env;
+const baseURL =
+  BASE_URL ?? `http://localhost:${process.env.FRONTEND_PORT || 5173}`;
+
 export default defineConfig({
   testDir: "./e2e",
   forbidOnly: !!process.env.CI,
@@ -10,11 +14,18 @@ export default defineConfig({
   // Only in CI: after a local failure the HTML reporter serves its report and waits.
   reporter: process.env.CI ? [["failures"], ["html"]] : "list",
   use: {
-    baseURL:
-      process.env.BASE_URL ??
-      `http://localhost:${process.env.FRONTEND_PORT || 5173}`,
+    baseURL,
     trace: "on-first-retry",
   },
+  // BASE_URL names an instance that already runs.
+  webServer: BASE_URL
+    ? undefined
+    : {
+        command: "task dev",
+        cwd: "..",
+        url: `${baseURL}/healthz`,
+        reuseExistingServer: !process.env.CI,
+      },
   projects: [
     { name: "dev", testIgnore: ["packaged/**"] },
     { name: "packaged", testDir: "./e2e/packaged" },
