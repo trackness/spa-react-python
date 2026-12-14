@@ -368,9 +368,10 @@ Schedules are declared in code, in `register_jobs` in `backend/app/scheduler/job
 Add the job and its schedule to `backend/app/scheduler/jobs.py`:
 
 ```python
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import FastAPI
 from sqlalchemy.orm import Session, sessionmaker
+
+from app.db import SessionFactoryDep
+from app.scheduler.lifespan import SchedulerDep
 
 
 def nightly_cleanup(session_factory: sessionmaker[Session]) -> None:
@@ -378,21 +379,22 @@ def nightly_cleanup(session_factory: sessionmaker[Session]) -> None:
         ...
 
 
-def register_jobs(scheduler: AsyncIOScheduler, app: FastAPI) -> None:
+def register_jobs(scheduler: SchedulerDep, session_factory: SessionFactoryDep) -> None:
     scheduler.add_job(
         nightly_cleanup,
         "cron",
         hour=3,
         minute=15,
         timezone="Europe/London",
-        kwargs={"session_factory": app.state.session_factory},
+        kwargs={"session_factory": session_factory},
     )
 ```
 
 `add_job` is APScheduler's own: its [user guide](https://apscheduler.readthedocs.io/en/3.x/userguide.html) describes the triggers and options. For this application:
 
 - Put database work in a plain `def` job. It runs in a worker thread, while an `async def` job runs on the event loop, which the synchronous sessions would block.
-- An `async def` job can make outbound calls with the shared client, `app.state.http_client`.
+- What a job uses is a parameter of `register_jobs`, a [lifespan dependency](https://fastapi.tiangolo.com/advanced/lifespan/), so it closes only after [the wait for the runs in progress](#stopping).
+- An `async def` job can make outbound calls with the shared client, `HttpClientDep`.
 - Open the job's own session with `session_factory.begin()`: committed on success, rolled back on error, always closed. Never hand a request's session to a job. The job's transaction holds SQLite's write lock from its first statement until it ends; other writes, and reads outside `ReadSessionDep`, wait for it at most five seconds and then fail with "database is locked", so keep the transaction short.
 - A trigger's times are in UTC unless it names a `timezone`.
 - A run may start up to 60 seconds late; a later one is skipped. Set `misfire_grace_time` on a job to change that.

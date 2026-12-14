@@ -1,59 +1,38 @@
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
-
-import httpx2
-from fastapi import FastAPI
-from sqlalchemy.orm import sessionmaker
+from fastapi import Depends, FastAPI
 
 from app import health
-from app.db import create_engine_for, create_read_engine_for
 from app.frontend import add_frontend
 from app.http_client import add_outbound_error_handlers
 from app.logging import configure_logging
 from app.owners import routes as owners_routes
 from app.problems import add_problem_details, error_responses
 from app.project import PROJECT_NAME
-from app.runtime_config import FrontendTelemetrySettings
 from app.runtime_config import router as runtime_config_router
-from app.scheduler.lifespan import scheduler_lifespan
-from app.settings import Settings, get_settings
-from app.telemetry import PrometheusSettings, add_telemetry, start_metrics_server
+from app.scheduler.jobs import register_jobs
+from app.scheduler.lifespan import run_scheduler
+from app.settings import get_settings
+from app.telemetry import add_telemetry, instrument_clients, start_metrics_server
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    start_metrics_server(app.state.prometheus_settings)
-    # In this order, so that jobs finish before the client closes.
-    async with app.state.http_client, scheduler_lifespan(app):
-        yield
-
-
-def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = settings if settings is not None else get_settings()
+def create_app() -> FastAPI:
+    settings = get_settings()
     configure_logging(settings.log_level)
-    engine = create_engine_for(settings)
-    session_factory = sessionmaker(engine, expire_on_commit=False)
-    read_engine = create_read_engine_for(settings)
-    read_session_factory = sessionmaker(read_engine, expire_on_commit=False)
-    http_client = httpx2.AsyncClient()
     app = FastAPI(
         title=PROJECT_NAME,
         # Under the API's own prefix, which the dev proxy and the SPA's reserved paths already cover.
         openapi_url="/api/openapi.json",
         generate_unique_id_function=lambda route: route.name,
         responses=error_responses(500),
-        lifespan=lifespan,
+        dependencies=[
+            Depends(start_metrics_server, scope="lifespan"),
+            Depends(instrument_clients, scope="lifespan"),
+            # In this order, so that runs finish before what the jobs use closes.
+            Depends(register_jobs, scope="lifespan"),
+            Depends(run_scheduler, scope="lifespan"),
+        ],
         telemetry={"auto_configure": True},
     )
-    app.state.settings = settings
-    app.state.engine = engine
-    app.state.session_factory = session_factory
-    app.state.read_engine = read_engine
-    app.state.read_session_factory = read_session_factory
-    app.state.http_client = http_client
-    app.state.prometheus_settings = PrometheusSettings()
-    app.state.frontend_telemetry_settings = FrontendTelemetrySettings()
-    add_telemetry([engine, read_engine], http_client)
+    add_telemetry()
     add_problem_details(app)
     add_outbound_error_handlers(app)
     app.include_router(health.router)

@@ -1,11 +1,12 @@
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from typing import Annotated, Any
 
-from fastapi import Depends, Request
+from fastapi import Depends
 from sqlalchemy import URL, Connection, Engine, MetaData, create_engine, event
-from sqlalchemy.orm import DeclarativeBase, Session
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.settings import Settings
+from app.settings import SettingsDep
 
 
 class Base(DeclarativeBase):
@@ -23,7 +24,8 @@ class Base(DeclarativeBase):
     )
 
 
-def create_engine_for(settings: Settings) -> Engine:
+@contextmanager
+def get_engine(settings: SettingsDep) -> Generator[Engine]:
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(URL.create("sqlite", database=str(settings.database_path)))
 
@@ -47,10 +49,17 @@ def create_engine_for(settings: Settings) -> Engine:
     def begin_immediate(connection: Connection) -> None:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
 
-    return engine
+    try:
+        yield engine
+    finally:
+        engine.dispose()
 
 
-def create_read_engine_for(settings: Settings) -> Engine:
+EngineDep = Annotated[Engine, Depends(get_engine, scope="lifespan")]
+
+
+@contextmanager
+def get_read_engine(settings: SettingsDep) -> Generator[Engine]:
     # In the write engine's pool, reads would queue behind waiting writers.
     engine = create_engine(
         URL.create("sqlite", database=str(settings.database_path)),
@@ -64,21 +73,36 @@ def create_read_engine_for(settings: Settings) -> Engine:
         dbapi_connection.execute("PRAGMA trusted_schema=OFF")
         dbapi_connection.execute("PRAGMA query_only=1")
 
-    return engine
+    try:
+        yield engine
+    finally:
+        engine.dispose()
 
 
-def get_session(request: Request) -> Iterator[Session]:
+ReadEngineDep = Annotated[Engine, Depends(get_read_engine, scope="lifespan")]
+
+
+def get_session_factory(engine: EngineDep) -> sessionmaker[Session]:
+    return sessionmaker(engine, expire_on_commit=False)
+
+
+SessionFactoryDep = Annotated[
+    sessionmaker[Session], Depends(get_session_factory, scope="lifespan")
+]
+
+
+def get_session(session_factory: SessionFactoryDep) -> Iterator[Session]:
     """Yield a request-scoped session that always closes. It begins no transaction: the code that writes owns `with session.begin():`."""
-    with request.app.state.session_factory() as session:
+    with session_factory() as session:
         yield session
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
-def get_read_session(request: Request) -> Iterator[Session]:
+def get_read_session(engine: ReadEngineDep) -> Iterator[Session]:
     """Yield a request-scoped session that cannot write and whose reads neither wait for nor block a writer."""
-    with request.app.state.read_session_factory() as session:
+    with Session(engine, expire_on_commit=False) as session:
         yield session
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from app.db import create_read_engine_for
+from app.db import get_read_engine
 from app.owners.models import Owner
 from app.restore import SQLITE_HEADER
 from app.settings import Settings
@@ -44,12 +44,11 @@ def test_server_backup_and_restore_agree_on_a_path_with_url_characters(
     target = tmp_path / "restored" / "a%20b?c.db"
     restore = run_module("app.restore", DATABASE_PATH=str(target), stdin=backup.stdout)
     assert restore.returncode == 0, restore.stderr
-    engine = create_read_engine_for(Settings(database_path=target))
-    try:
-        with engine.connect() as connection:
-            assert connection.scalars(select(Owner.name)).all() == ["Ada"]
-    finally:
-        engine.dispose()
+    with (
+        get_read_engine(Settings(database_path=target)) as engine,
+        engine.connect() as connection,
+    ):
+        assert connection.scalars(select(Owner.name)).all() == ["Ada"]
 
 
 def test_backup_of_a_missing_database_fails_and_writes_nothing(run_module, tmp_path):

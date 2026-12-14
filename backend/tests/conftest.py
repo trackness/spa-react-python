@@ -35,9 +35,10 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+from app.db import get_engine, get_session_factory
 from app.logging import configure_logging
 from app.main import create_app
-from app.settings import Settings
+from app.settings import Settings, get_settings
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -65,28 +66,40 @@ def restored_logging():
 
 
 @pytest.fixture
-def settings(tmp_path):
-    return Settings(database_path=tmp_path / "app.db")
+def settings(tmp_path, monkeypatch):
+    # Off a developer's backend/.env.
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "app.db"))
+    get_settings.cache_clear()
+    yield get_settings()
+    get_settings.cache_clear()
 
 
 @pytest.fixture
-def alembic_config(settings, monkeypatch):
-    # env.py imports it anew for each command.
-    monkeypatch.setattr("app.settings.get_settings", lambda: settings)
+def alembic_config(settings):
     return Config(toml_file=BACKEND / "pyproject.toml")
 
 
 @pytest.fixture
-def app(settings, alembic_config):
+def app(alembic_config):
     command.upgrade(alembic_config, "head")
-    app = create_app(settings)
-    yield app
-    app.state.engine.dispose()
-    app.state.read_engine.dispose()
+    return create_app()
 
 
 @pytest.fixture
-def sessions(app, monkeypatch):
+def engine(app, settings):
+    """An engine of the test's own, on the application's database."""
+    with get_engine(settings) as engine:
+        yield engine
+
+
+@pytest.fixture
+def session_factory(engine):
+    return get_session_factory(engine)
+
+
+@pytest.fixture
+def sessions(monkeypatch):
     seen = SimpleNamespace(begun=[], closed=[], on_event_loop=0)
 
     def record_begin(session, transaction, connection):
@@ -95,8 +108,7 @@ def sessions(app, monkeypatch):
             asyncio.get_running_loop()
             seen.on_event_loop += 1
 
-    for factory in (app.state.session_factory, app.state.read_session_factory):
-        event.listen(factory, "after_begin", record_begin)
+    event.listen(Session, "after_begin", record_begin)
 
     close = Session.close
 
@@ -106,13 +118,14 @@ def sessions(app, monkeypatch):
 
     # SQLAlchemy has no session close event.
     monkeypatch.setattr(Session, "close", record_close)
-    return seen
+    yield seen
+    event.remove(Session, "after_begin", record_begin)
 
 
 @pytest.fixture
-def logs(app):
+def logs(app, settings):
     stream = io.StringIO()
-    configure_logging(app.state.settings.log_level, stream)
+    configure_logging(settings.log_level, stream)
     return lambda: [json.loads(line) for line in stream.getvalue().splitlines()]
 
 

@@ -1,6 +1,7 @@
 import json
+from typing import Annotated
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Response
 from opentelemetry.sdk.resources import Resource
 from pydantic import AnyHttpUrl, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,9 +28,17 @@ class FrontendTelemetrySettings(BaseSettings):
         return value
 
 
+def get_frontend_telemetry_settings() -> FrontendTelemetrySettings:
+    return FrontendTelemetrySettings()
+
+
 @router.get("/runtime-config.js", include_in_schema=False)
-def runtime_config(request: Request) -> Response:
-    settings: FrontendTelemetrySettings = request.app.state.frontend_telemetry_settings
+def runtime_config(
+    settings: Annotated[
+        FrontendTelemetrySettings,
+        Depends(get_frontend_telemetry_settings, scope="lifespan"),
+    ],
+) -> Response:
     endpoints = settings.model_dump(mode="json")
     config = {
         "telemetry": {

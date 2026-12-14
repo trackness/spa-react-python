@@ -1,8 +1,10 @@
 import logging
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from dotenv import load_dotenv
+from fastapi import Depends
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings
 
@@ -37,3 +39,6 @@ def get_settings() -> Settings:
     # Loads backend/.env into the environment without overriding variables already set.
     load_dotenv(ENV_FILE)
     return Settings()
+
+
+SettingsDep = Annotated[Settings, Depends(get_settings, scope="lifespan")]

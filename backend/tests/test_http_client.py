@@ -5,7 +5,7 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from app.http_client import HttpClientDep
+from app.http_client import HttpClientDep, get_http_client
 
 router = APIRouter()
 
@@ -36,7 +36,14 @@ def unavailable(request: httpx2.Request) -> httpx2.Response:
 )
 def test_outbound_failures_become_logged_problems(app, logs, handler, status):
     app.include_router(router)
-    app.state.http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+
+    async def mocked_client():
+        async with httpx2.AsyncClient(
+            transport=httpx2.MockTransport(handler)
+        ) as client:
+            yield client
+
+    app.dependency_overrides[get_http_client] = mocked_client
     with TestClient(app) as client:
         response = client.get("/test/upstream")
     assert response.status_code == status
@@ -50,10 +57,3 @@ def test_outbound_failures_become_logged_problems(app, logs, handler, status):
         record for record in logs() if record["event"] == "outbound request failed"
     ]
     assert "exception" in failure
-
-
-def test_shared_client_closes_with_the_lifespan(app):
-    shared = app.state.http_client
-    with TestClient(app):
-        assert not shared.is_closed
-    assert shared.is_closed

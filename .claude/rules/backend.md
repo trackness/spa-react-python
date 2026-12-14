@@ -11,7 +11,8 @@ paths:
 - The handler or service that writes owns the transaction with `with session.begin():`.
 - A pure-read endpoint may take `ReadSessionDep` instead: it reads without waiting for or blocking a writer, and refuses writes.
 - Use FastAPI `BackgroundTasks` only for short, best-effort work after a response.
-- Each background task opens its own session in a transaction with `request.app.state.session_factory.begin()`, which commits, rolls back on error and closes; never hand the request's session to a task.
+- Each background task takes the `SessionFactoryDep` of its endpoint as an argument and opens its own session in a transaction with `session_factory.begin()`, which commits, rolls back on error and closes; never hand the request's session to a task.
+- What is created once at startup and shared, such as a client or a pool, is a [lifespan dependency](https://fastapi.tiangolo.com/advanced/lifespan/) with its own `...Dep` alias; keep nothing on `app.state`. Close it in a `with` block or a `finally`, because a failed startup skips plain code after `yield`. Tests replace it through `app.dependency_overrides`.
 - Make outbound HTTP calls with the shared client from `HttpClientDep`, and never create a client per request.
 - After changing ORM models, run `uv run alembic revision --autogenerate -m "<change>"` in `backend/`, review the revision, and run `task check`; its `backend:migrations:check` fails on any model change no revision covers.
 - `ON DELETE CASCADE` does nothing in a migration: a revision that deletes rows deletes the rows that refer to them too.
@@ -30,4 +31,4 @@ paths:
 - Follow [Adding a job](../../README.md#adding-a-job) and [Stopping](../../README.md#stopping).
 - Add jobs with the scheduler's own `add_job`, in `register_jobs` in `backend/app/scheduler/jobs.py`. Database work goes in a plain `def` job, because the sessions are synchronous and would block the event loop; outbound requests go in an `async def` job.
 - Never create another scheduler or configure a persistent job store.
-- Test jobs live in `backend/tests/scheduler/` and are added with `app.state.scheduler.add_job` inside a `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.
+- Test jobs live in `backend/tests/scheduler/` and are added by a function that replaces `register_jobs` in `app.dependency_overrides`, set before the `TestClient` context. Never add a demonstration job, or any production hook that loads test jobs.

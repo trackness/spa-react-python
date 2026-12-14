@@ -1,5 +1,7 @@
 import pytest
 
+from app.settings import get_settings
+
 HTML = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 }  # a browser navigation
@@ -7,7 +9,7 @@ ANY = {"Accept": "*/*"}  # how a browser loads a script
 
 
 @pytest.fixture
-def settings(settings, tmp_path):
+def settings(settings, tmp_path, monkeypatch):
     static = tmp_path / "static"
     (static / "assets").mkdir(parents=True)
     (static / "index.html").write_text(
@@ -15,7 +17,9 @@ def settings(settings, tmp_path):
     )
     (static / "assets/index-abc123.js").write_text("export {}", encoding="utf-8")
     (static / "favicon.svg").write_text("<svg/>", encoding="utf-8")
-    return settings.model_copy(update={"static_dir": static})
+    monkeypatch.setenv("STATIC_DIR", str(static))
+    get_settings.cache_clear()
+    return get_settings()
 
 
 @pytest.mark.parametrize(

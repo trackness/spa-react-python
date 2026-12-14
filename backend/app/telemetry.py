@@ -8,7 +8,6 @@ import logging
 import os
 from collections.abc import MutableMapping
 
-import httpx2
 import structlog
 from opentelemetry import metrics, trace
 from opentelemetry.context import Context
@@ -30,8 +29,9 @@ from opentelemetry.sdk.trace import Span, SpanProcessor, TracerProvider
 from prometheus_client import start_http_server
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import Engine
 
+from app.db import EngineDep, ReadEngineDep
+from app.http_client import HttpClientDep
 from app.logging import redact_query, redact_url
 from app.problems import skip_logged_exception
 from app.project import PROJECT_SLUG
@@ -83,8 +83,9 @@ class PrometheusSettings(BaseSettings):
     port: int = Field(9464, ge=0, le=65535)
 
 
-def start_metrics_server(settings: PrometheusSettings) -> None:
+def start_metrics_server() -> None:
     """Serve metrics on a port of their own, because they need no login."""
+    settings = PrometheusSettings()
     try:
         server, _ = start_http_server(settings.port, settings.host)
         log.info("metrics server started", host=settings.host, port=server.server_port)
@@ -98,7 +99,14 @@ def start_metrics_server(settings: PrometheusSettings) -> None:
         )
 
 
-def add_telemetry(engines: list[Engine], http_client: httpx2.AsyncClient) -> None:
+def instrument_clients(
+    engine: EngineDep, read_engine: ReadEngineDep, http_client: HttpClientDep
+) -> None:
+    SQLAlchemyInstrumentor().instrument(engines=[engine, read_engine])
+    HTTPX2ClientInstrumentor.instrument_client(http_client)
+
+
+def add_telemetry() -> None:
     # First in the list, so a service.name there wins, and OTEL_SERVICE_NAME wins over both.
     attributes = os.environ.get("OTEL_RESOURCE_ATTRIBUTES")
     os.environ["OTEL_RESOURCE_ATTRIBUTES"] = ",".join(
@@ -129,5 +137,3 @@ def add_telemetry(engines: list[Engine], http_client: httpx2.AsyncClient) -> Non
             handler.addFilter(skip_logged_exception)
             # A failed export is logged; exporting that line would fail and log again, and the server would never stop.
             handler.addFilter(lambda record: is_instrumentation_enabled())
-    SQLAlchemyInstrumentor().instrument(engines=engines)
-    HTTPX2ClientInstrumentor.instrument_client(http_client)

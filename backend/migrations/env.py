@@ -5,7 +5,7 @@ from alembic.util import CommandError
 from sqlalchemy import event
 
 import app.owners.models  # noqa: F401
-from app.db import Base, create_engine_for
+from app.db import Base, get_engine
 from app.logging import configure_logging
 from app.settings import get_settings
 
@@ -24,17 +24,14 @@ if context.is_offline_mode():
 
 settings = get_settings()
 configure_logging(settings.log_level)
-engine = create_engine_for(settings)
 
+with get_engine(settings) as engine:
+    # Batch mode recreates a table by dropping the old one, which, with enforcement on,
+    # deletes or rejects the rows that refer to it. Only this engine has it off.
+    @event.listens_for(engine, "connect")
+    def foreign_keys_off(dbapi_connection: Any, connection_record: Any) -> None:
+        dbapi_connection.execute("PRAGMA foreign_keys=OFF")
 
-# Batch mode recreates a table by dropping the old one, which, with enforcement on,
-# deletes or rejects the rows that refer to it. Only this engine has it off.
-@event.listens_for(engine, "connect")
-def foreign_keys_off(dbapi_connection: Any, connection_record: Any) -> None:
-    dbapi_connection.execute("PRAGMA foreign_keys=OFF")
-
-
-try:
     with engine.connect() as connection:
         context.configure(
             connection=connection,
@@ -48,5 +45,3 @@ try:
             # SQLite's advice after a schema change. 0x10000 examines every table:
             # this new connection has no query history to choose them by.
             connection.exec_driver_sql("PRAGMA optimize=0x10002")
-finally:
-    engine.dispose()
