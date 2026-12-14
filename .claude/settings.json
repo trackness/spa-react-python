@@ -15,14 +15,12 @@
           {
             "type": "command",
             "if": "Edit(/.github/**)",
-            "command": "sh",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/workflows-changed.sh"]
+            "command": "task --dir \"$CLAUDE_PROJECT_DIR\" actions:lock check:workflows >&2 || exit 2"
           },
           {
             "type": "command",
             "if": "Write(/.github/**)",
-            "command": "sh",
-            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/workflows-changed.sh"]
+            "command": "task --dir \"$CLAUDE_PROJECT_DIR\" actions:lock check:workflows >&2 || exit 2"
           }
         ]
       }
