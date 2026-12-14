@@ -64,7 +64,7 @@ def derive(owner: str, repo: str, owner_label: str = "owner", repo_label: str = 
 
 
 def redact(url: str) -> str:
-    return re.sub(r"(?<=://)[^/]*@", "***@", url)
+    return re.sub(r"""(?<=://)[^/]*@|[^\s/:@'"]*:[^\s/]*@""", "***@", url)
 
 
 def _origin_error(url: str) -> InitError:

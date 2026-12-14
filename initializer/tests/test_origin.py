@@ -46,6 +46,20 @@ def test_redact_masks_through_the_last_at_before_the_path():
     assert redact("https://u:p@ss@h/x") == "https://***@h/x"
 
 
+def test_a_password_before_an_ssh_host_is_refused_and_masked():
+    with pytest.raises(InitError) as error:
+        parse_origin("user:p@ss:word@github.com:o/r.git")
+    assert "'***@github.com:o/r.git'" in str(error.value)
+    assert "word" not in str(error.value)
+
+
+@pytest.mark.parametrize("text", [
+    "git@github.com:o/r.git", "fatal: 'git@github.com:o/r.git' does not appear to be a git repository", "git@github.com: Permission denied (publickey).",
+])
+def test_redact_keeps_an_ssh_origin_without_a_password(text):
+    assert redact(text) == text
+
+
 def test_parse_origin_accepts_an_uppercase_https_host():
     assert parse_origin("https://GitHub.COM/Example-Owner/Example.App_Name.git") == APP
 
