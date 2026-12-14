@@ -1,4 +1,5 @@
 import logging
+import os
 import threading
 import time
 from collections.abc import Generator, Sequence
@@ -76,6 +77,8 @@ def setup_telemetry(
     engines: list[Engine],
     http_client: httpx2.AsyncClient,
 ) -> None:
+    # The instrumentations read this once, at the first instrument call.
+    os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", "http")
     resource = Resource.create({"service.name": settings.service_name})
     # The lifespan owns a bounded shutdown; the SDK's atexit one waits 30 s per processor.
     tracer_provider = TracerProvider(resource=resource, shutdown_on_exit=False)

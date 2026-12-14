@@ -6,7 +6,7 @@ from opentelemetry import trace
 from opentelemetry.instrumentation.utils import is_instrumentation_enabled
 from structlog.typing import EventDict, WrappedLogger
 
-# The OTLP record carries the trace natively; structlog's own keys are not fields.
+# structlog's own keys are not fields.
 DROPPED_ATTRIBUTES = (
     "_logger",
     "_name",

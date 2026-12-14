@@ -308,7 +308,7 @@ The OpenTelemetry Prometheus exporter does not support multiprocessing, so the l
 
 With both delivery methods on and pointed at the same backend, every series arrives twice: send them to different backends, or turn one off.
 
-To verify receipt, `curl http://<host>:<HOST_PORT>/metrics/` lists `http_server_duration_milliseconds_count`, and the OTLP backend shows `http.server.duration`.
+To verify receipt, `curl http://<host>:<HOST_PORT>/metrics/` lists `http_server_request_duration_seconds_count`, and the OTLP backend shows `http.server.request.duration`.
 
 ### Logs
 
