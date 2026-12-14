@@ -26,7 +26,12 @@ def test_an_empty_address_means_the_default(monkeypatch):
 
 def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
     launched = telemetry_app(OTEL_EXPORTER_OTLP_ENDPOINT=otlp_receiver.url)
-    for path in ("queries", "log", "error", "outbound"):
+    callers_trace = "4bf92f3577b34da6a3ce929d0e0e4736"
+    httpx2.get(
+        f"{launched.url}/api/test/queries",
+        headers={"traceparent": f"00-{callers_trace}-00f067aa0ba902b7-01"},
+    )
+    for path in ("log", "error", "outbound"):
         httpx2.get(
             f"{launched.url}/api/test/{path}",
             headers={"url": f"{launched.url}/healthz?Signature=SENTINEL"},
@@ -47,9 +52,8 @@ def test_one_endpoint_receives_every_signal(telemetry_app, otlp_receiver):
         if otlp_receiver.attributes(span.attributes).get("db.query.text")
         in ("select 1", "select 2")
     ]
-    assert [span.trace_id for span in queries] == [
-        spans["GET /api/test/queries"].trace_id
-    ] * 2
+    assert spans["GET /api/test/queries"].trace_id.hex() == callers_trace
+    assert [span.trace_id.hex() for span in queries] == [callers_trace] * 2
     outbound = otlp_receiver.attributes(spans["GET"].attributes)
     assert spans["GET"].trace_id == spans["GET /api/test/outbound"].trace_id
     assert str(outbound["url.full"]).endswith("/healthz?Signature=REDACTED")
