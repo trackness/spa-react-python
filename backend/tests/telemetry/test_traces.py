@@ -121,6 +121,26 @@ def test_span_urls_never_carry_sensitive_parameters(
     )
 
 
+def test_an_encoded_query_in_the_path_is_redacted_and_other_paths_are_not(
+    telemetry_apps, otlp_receiver
+):
+    app = telemetry_apps.build(router, **otlp_receiver.env("traces"))
+    with TestClient(app) as client:
+        client.get("/nope%3Faccess_token=SENTINEL-PATH")
+        client.get("/caf%C3%A9/a%20b%25")
+    paths = [
+        otlp_receiver.attributes(span.attributes).get("url.path")
+        for span in otlp_receiver.spans()
+        if span.kind == Span.SPAN_KIND_SERVER
+    ]
+    assert "/nope?access_token=REDACTED" in paths
+    assert "/café/a b%" in paths
+    assert not any(
+        b"SENTINEL" in request.message.SerializeToString()
+        for request in otlp_receiver.requests
+    )
+
+
 def test_flushing_into_a_hung_destination_stops_at_the_telemetry_reserve(
     telemetry_apps, black_hole
 ):

@@ -36,7 +36,7 @@ from app.telemetry.settings import TelemetrySettings
 
 logger = structlog.get_logger(__name__)
 
-URL_ATTRIBUTES = ("http.url", "url.full", "http.target")
+URL_ATTRIBUTES = ("http.url", "url.full", "url.path", "http.target")
 
 
 @dataclass
