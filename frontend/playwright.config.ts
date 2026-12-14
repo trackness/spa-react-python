@@ -7,9 +7,7 @@ export default defineConfig({
   // Below the jobs' 15-minute limit, so Playwright stops first and still writes its report.
   globalTimeout: process.env.CI ? 5 * 60 * 1000 : undefined,
   // Only in CI: after a local failure the HTML reporter serves its report and waits.
-  reporter: process.env.CI
-    ? [["list", { printOnlyFailures: true }], ["html"]]
-    : "list",
+  reporter: process.env.CI ? [["failures"], ["html"]] : "list",
   use: {
     baseURL:
       process.env.BASE_URL ??
