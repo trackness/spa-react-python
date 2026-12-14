@@ -1,6 +1,5 @@
-import time
 from collections.abc import AsyncGenerator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 
 import httpx2
 from fastapi import FastAPI
@@ -17,25 +16,16 @@ from app.project import PROJECT_NAME
 from app.runtime_config import FrontendTelemetrySettings
 from app.runtime_config import router as runtime_config_router
 from app.scheduler.lifespan import scheduler_lifespan
-from app.scheduler.settings import SchedulerSettings
 from app.settings import Settings, get_settings
 from app.telemetry import PrometheusSettings, add_telemetry, start_metrics_server
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-    """Compose feature lifespans: the scheduler enters after the outbound client, so its jobs finish before the client closes."""
-    async with AsyncExitStack() as stack:
-        # Opened before the first entry, so a failed startup records the deadline too.
-        try:
-            start_metrics_server(app.state.prometheus_settings)
-            await stack.enter_async_context(app.state.http_client)
-            await stack.enter_async_context(scheduler_lifespan(app))
-            yield
-        finally:
-            app.state.shutdown_deadline = (
-                time.monotonic() + app.state.settings.shutdown_cleanup_timeout
-            )
+    start_metrics_server(app.state.prometheus_settings)
+    # In this order, so that jobs finish before the client closes.
+    async with app.state.http_client, scheduler_lifespan(app):
+        yield
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -56,7 +46,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         telemetry={"auto_configure": True},
     )
     app.state.settings = settings
-    app.state.scheduler_settings = SchedulerSettings()
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.read_engine = read_engine

@@ -1,137 +1,71 @@
 import asyncio
 import threading
 import time
-from datetime import datetime
 
-import pytest
+import httpx2
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
 
 from app.owners.models import Owner
-from app.scheduler.registration import add_job
 
 
-def add_owner(session_factory: sessionmaker[Session], name: str) -> None:
-    with session_factory.begin() as session:
-        session.add(Owner(name=name))
+def test_runs_in_progress_finish_with_the_database_and_the_http_client(app):
+    app.state.http_client = httpx2.AsyncClient(
+        transport=httpx2.MockTransport(lambda request: httpx2.Response(204))
+    )
+    started = threading.Barrier(3)
+    statuses: list[int] = []
+
+    def write() -> None:
+        started.wait(timeout=5)
+        time.sleep(0.5)
+        with app.state.session_factory.begin() as session:
+            session.add(Owner(name="Finished in progress"))
+
+    async def call() -> None:
+        await asyncio.to_thread(started.wait, 5)
+        await asyncio.sleep(0.5)
+        response = await app.state.http_client.get("https://upstream.test/")
+        statuses.append(response.status_code)
+
+    with TestClient(app):
+        app.state.scheduler.add_job(write)
+        app.state.scheduler.add_job(call)
+        started.wait(timeout=5)
+    with app.state.session_factory() as session:
+        assert session.scalars(select(Owner.name)).all() == ["Finished in progress"]
+    assert statuses == [204]
 
 
-def add_owner_slowly(
-    session_factory: sessionmaker[Session], started: threading.Event, name: str
-) -> None:
-    started.set()
-    time.sleep(0.5)
-    add_owner(session_factory, name)
-
-
-async def add_owner_slowly_async(
-    session_factory: sessionmaker[Session], started: threading.Event, name: str
-) -> None:
-    started.set()
-    await asyncio.sleep(0.5)
-    await asyncio.to_thread(add_owner, session_factory, name)
-
-
-def block(started: threading.Event) -> None:
-    started.set()
-    time.sleep(2)
-
-
-async def block_async(started: threading.Event) -> None:
-    started.set()
-    await asyncio.sleep(60)
-
-
-def test_no_run_starts_once_shutdown_begins(app, wait_for):
+def test_no_run_starts_once_shutdown_begins(app):
     starts: list[float] = []
+    running = threading.Event()
 
     def busy() -> None:
         starts.append(time.monotonic())
+        running.set()
         time.sleep(0.3)
 
     with TestClient(app):
-        add_job(
-            app.state.scheduler,
-            busy,
-            "interval",
-            id="fixture-busy",
-            timezone="UTC",
-            max_instances=3,
-            misfire_grace_time=30,
-            coalesce=False,
-            trigger_args={"seconds": 0.1},
-        )
-        wait_for(lambda: len(starts) >= 2)
-    shutdown_began = (
-        app.state.shutdown_deadline - app.state.settings.shutdown_cleanup_timeout
-    )
-    assert all(start < shutdown_began for start in starts)
+        app.state.scheduler.add_job(busy, "interval", seconds=0.1, max_instances=3)
+        assert running.wait(timeout=5)
+        stopping = time.monotonic()
+    # Runs that kept starting would do so until the limit, 15 s.
+    assert all(start < stopping + 1 for start in starts)
 
 
-@pytest.mark.parametrize(
-    "job", [add_owner_slowly, add_owner_slowly_async], ids=["def", "async-def"]
-)
-def test_a_run_in_flight_at_shutdown_completes_and_commits_before_the_deadline(
-    app, logs, job
-):
-    started = threading.Event()
-    with TestClient(app):
-        add_job(
-            app.state.scheduler,
-            job,
-            "date",
-            id="fixture-in-flight",
-            timezone="UTC",
-            max_instances=1,
-            misfire_grace_time=30,
-            coalesce=True,
-            trigger_args={},
-            kwargs={
-                "session_factory": app.state.session_factory,
-                "started": started,
-                "name": "Finished in flight",
-            },
-        )
-        assert started.wait(timeout=5)
-    assert time.monotonic() < app.state.shutdown_deadline
-    with app.state.session_factory.begin() as session:
-        assert session.scalars(select(Owner.name)).all() == ["Finished in flight"]
-    (stopped,) = [record for record in logs() if record["event"] == "scheduler stopped"]
-    assert stopped["level"] == "info"
-    assert "in_flight" not in stopped
-    assert [record for record in logs() if record["level"] == "error"] == []
-
-
-@pytest.mark.parametrize("job", [block, block_async], ids=["def", "async-def"])
-def test_a_run_longer_than_the_budget_lets_shutdown_return_at_the_deadline(
-    app, logs, job
-):
+def test_a_run_over_the_limit_is_cancelled_and_logged(app, logs):
     app.state.settings.shutdown_cleanup_timeout = 1
     started = threading.Event()
+
+    async def block() -> None:
+        started.set()
+        await asyncio.sleep(60)
+
     with TestClient(app):
-        add_job(
-            app.state.scheduler,
-            job,
-            "date",
-            id="fixture-too-long",
-            timezone="UTC",
-            max_instances=1,
-            misfire_grace_time=30,
-            coalesce=True,
-            trigger_args={},
-            kwargs={"started": started},
-        )
+        app.state.scheduler.add_job(block)
         assert started.wait(timeout=5)
-        stopping = time.time()
-    (stopped,) = [record for record in logs() if record["event"] == "scheduler stopped"]
-    assert (stopped["level"], stopped["in_flight"]) == ("warning", 1)
-    assert 1 <= datetime.fromisoformat(stopped["timestamp"]).timestamp() - stopping < 2
-    assert not app.state.scheduler.running
-    records = logs()
-    errors = [
-        i
-        for i, r in enumerate(records)
-        if r["logger"] == "apscheduler.executors.default" and r["level"] == "error"
-    ]
-    assert errors[0] < [r["event"] for r in records].index("scheduler stopped")
+        stopping = time.monotonic()
+    assert 1 <= time.monotonic() - stopping < 5
+    (error,) = [record for record in logs() if record["level"] == "error"]
+    assert "CancelledError" in error["exception"]

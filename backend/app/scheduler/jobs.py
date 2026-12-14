@@ -1,7 +1,6 @@
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 
-from app.scheduler.registration import Scheduler
 
-
-def register_jobs(scheduler: Scheduler, app: FastAPI) -> None:
-    """Declare the application's code-defined schedules here, each with `add_job`; they are recreated at every startup."""
+def register_jobs(scheduler: AsyncIOScheduler, app: FastAPI) -> None:
+    """Add the application's jobs here with `scheduler.add_job`; this runs at every startup."""
