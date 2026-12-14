@@ -43,7 +43,7 @@ def test_recreating_a_table_keeps_the_rows_that_refer_to_it(chain, query):
 def test_a_revision_that_breaks_a_reference_is_rolled_back(chain, query):
     config = chain("orphan")
     command.upgrade(config, "a1")
-    with pytest.raises(CommandError, match="b2 breaks foreign keys"):
+    with pytest.raises(CommandError, match="broken foreign keys after b2"):
         command.upgrade(config, "head")
     assert query("SELECT version_num FROM alembic_version") == [("a1",)]
     assert query("SELECT * FROM parent") == [(1, "parent")]

@@ -17,7 +17,7 @@ def launches(monkeypatch, settings):
     monkeypatch.setattr(serve, "get_settings", lambda: settings)
     monkeypatch.setattr(
         "app.settings.get_settings", lambda: settings
-    )  # migrations/env.py takes it when given no connection
+    )  # env.py imports it anew for each command.
     return calls
 
 

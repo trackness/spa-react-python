@@ -10,11 +10,11 @@ from app.logging import configure_logging
 from app.settings import get_settings
 
 
-def check_foreign_keys(*, ctx: Any, step: Any, **_: Any) -> None:
-    """Fail a revision that leaves a row pointing at nothing, which rolls the migration back."""
+def check_foreign_keys(ctx: Any, step: Any, heads: Any, run_args: Any) -> None:
+    """Fail if any row points at nothing, which rolls the migration back."""
     rows = ctx.connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
     if rows:
-        raise CommandError(f"{step.up_revision_id} breaks foreign keys: {rows}")
+        raise CommandError(f"broken foreign keys after {step.up_revision_id}: {rows}")
 
 
 if context.is_offline_mode():
