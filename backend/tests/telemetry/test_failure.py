@@ -79,3 +79,23 @@ def test_shutdown_stays_within_the_budget_when_the_destination_hangs(
     events = [record["event"] for record in records]
     assert "telemetry shutdown ran out of time" in events
     assert "Application shutdown complete." in events
+
+
+def test_shutdown_warns_when_only_logs_are_exported_to_a_hung_destination(
+    launcher, black_hole
+):
+    defaults = Settings()
+    budget = defaults.shutdown_drain_timeout + defaults.shutdown_cleanup_timeout
+    launched = launcher(
+        OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=f"{black_hole}/v1/logs",
+        OTEL_EXPORTER_OTLP_LOGS_TIMEOUT="30",
+        OTEL_BLRP_SCHEDULE_DELAY="100",
+    )
+    for _ in range(5):
+        assert httpx2.get(f"{launched.url}/healthz").status_code == 200
+    time.sleep(1)  # the log processor is now waiting on the black hole
+    started = time.monotonic()
+    records = launched.stop()
+    assert time.monotonic() - started < budget
+    events = [record["event"] for record in records]
+    assert "telemetry shutdown ran out of time" in events

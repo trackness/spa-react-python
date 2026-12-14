@@ -151,12 +151,12 @@ def shutdown_providers(
 ) -> None:
     def shut_down(provider: TracerProvider | MeterProvider | LoggerProvider) -> None:
         try:
-            if isinstance(provider, MeterProvider | LoggerProvider):
+            if isinstance(provider, MeterProvider):
                 provider.shutdown(
                     timeout_millis=max(deadline - time.monotonic(), 0) * 1000
                 )
             else:
-                provider.shutdown()  # the tracer provider takes no timeout, so the join below bounds it
+                provider.shutdown()  # flushes; the join below bounds it
         except Exception:
             logger.exception("telemetry shutdown failed")
 
