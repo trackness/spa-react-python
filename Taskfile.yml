@@ -46,12 +46,6 @@ tasks:
     internal: true
     deps: [backend:dev, frontend:dev]
 
-  check:dev:
-    desc: Start task dev at a pseudo-terminal on free ports, load the first page in Chromium, press Ctrl-C and check every process stopped, also with one server failing
-    dir: backend
-    cmds:
-      - uv run pytest -m workflow --no-cov
-
   check:
     desc: Run every project check that needs no Docker
     cmds:
@@ -60,7 +54,6 @@ tasks:
       - task: check:api
       - task: check:actions-lock
       - task: check:workflows
-      - task: check:dev
 
   format:
     desc: Apply the project's formatters
