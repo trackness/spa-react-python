@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM ghcr.io/pnpm/pnpm:12.29.0@sha256:c1e1c5314d3d41c540c138073b33094f482ebbff3e8b6f80e3ad62157664377c AS frontend
+FROM ghcr.io/pnpm/pnpm:12.30.0@sha256:bdf57aeab28e9ebf9c0f0c56b19f6211c919e2d7b7d485542ec99bd4aa842f37 AS frontend
 WORKDIR /frontend
 COPY --link frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 # Also installs the Node.js that devEngines.runtime declares.
@@ -11,7 +11,7 @@ RUN pnpm run build && cat \
     node_modules/tailwindcss/LICENSE \
     node_modules/tw-animate-css/LICENSE >> dist/.vite/license.md
 
-FROM ghcr.io/astral-sh/uv:0.13.15-python3.15-trixie-slim@sha256:13f26d88c3acd9b155db42e52d4d6e5620d94f5f6617dee5461dfdf550fb4df6 AS backend-build
+FROM ghcr.io/astral-sh/uv:0.13.17-python3.15-trixie-slim@sha256:509ad0cc33c9d3e3f4ffc89548b43e24df0a57e22b4e555e5acd26f1dc8c243c AS backend-build
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_NO_DEV=1 UV_PYTHON_DOWNLOADS=0
 WORKDIR /app
 RUN --mount=type=cache,target=/root/.cache/uv \
